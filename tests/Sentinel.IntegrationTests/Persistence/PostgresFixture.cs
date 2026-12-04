@@ -45,6 +45,13 @@ public sealed class PostgresFixture : IAsyncLifetime
         new(new DbContextOptionsBuilder<SentinelDbContext>()
             .UseNpgsql(connectionString, PersistenceRegistration.ConfigureNpgsql)
             .Options);
+
+    public static IDbContextFactory<SentinelDbContext> CreateFactory(string connectionString) => new Factory(connectionString);
+
+    private sealed class Factory(string connectionString) : IDbContextFactory<SentinelDbContext>
+    {
+        public SentinelDbContext CreateDbContext() => CreateContext(connectionString);
+    }
 }
 
 [CollectionDefinition(Name)]

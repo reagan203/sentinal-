@@ -13,12 +13,17 @@
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sentinel.Contracts\Sentinel.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Domain\Sentinel.Domain.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Infrastructure\Sentinel.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Api\Sentinel.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- One Postgres fixture for both test projects (PL-03); compiled into each. -->
+    <Compile Include="..\Sentinel.IntegrationTests\Persistence\PostgresFixture.cs" Link="Persistence\PostgresFixture.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

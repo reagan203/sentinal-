@@ -23,6 +23,11 @@ public static class PersistenceRegistration
     public static IServiceCollection AddSentinelPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         _ = configuration;
+        if (services.Any(d => d.ServiceType == typeof(IDbContextFactory<SentinelDbContext>)))
+        {
+            return services;
+        }
+
         // Resolved lazily from the final IConfiguration so test hosts can override the connection string.
         services.AddPooledDbContextFactory<SentinelDbContext>((sp, o) => o.UseNpgsql(
             ResolveConnectionString(sp.GetRequiredService<IConfiguration>()), npgsql =>

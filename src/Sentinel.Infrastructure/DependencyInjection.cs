@@ -2,7 +2,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sentinel.Contracts;
+using Microsoft.EntityFrameworkCore;
 using Sentinel.Infrastructure.Fakes;
+using Sentinel.Infrastructure.Persistence;
 
 namespace Sentinel.Infrastructure;
 
@@ -27,9 +29,27 @@ public static class DependencyInjection
         Register<IPatchWorkspace, TempDirWorkspace>(services, adapters.Workspace, "Workspace", "PL-17");
         Register<ISandboxRunner, ScriptedSandboxRunner>(services, adapters.Sandbox, "Sandbox", "PL-17");
         Register<IPipelineGateway, SimulatedPipelineGateway>(services, adapters.Pipeline, "Pipeline", "PL-14");
-        Register<IIncidentStore, InMemoryIncidentStore>(services, adapters.Store, "Store", "PL-04");
+        if (adapters.Store == AdapterMode.Real)
+        {
+            services.EnsurePersistence(configuration);
+            services.TryAddSingleton<IIncidentStore, EfIncidentStore>();
+        }
+        else
+        {
+            Register<IIncidentStore, InMemoryIncidentStore>(services, adapters.Store, "Store", "PL-04");
+        }
+
         Register<IEventPublisher, RecordingEventPublisher>(services, adapters.Events, "Events", "PL-09");
         return services;
+    }
+
+    /// <summary>Adds the DbContext factory once, whichever Real adapter needs it first.</summary>
+    internal static void EnsurePersistence(this IServiceCollection services, IConfiguration configuration)
+    {
+        if (!services.Any(d => d.ServiceType == typeof(IDbContextFactory<SentinelDbContext>)))
+        {
+            services.AddSentinelPersistence(configuration);
+        }
     }
 
     private static void Register<TContract, TFake>(IServiceCollection services, AdapterMode mode, string name, string task)
