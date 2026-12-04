@@ -48,7 +48,7 @@
     <PackageVersion Include="WireMock.Net" Version="2.35.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
-    <PackageVersion Include="coverlet.collector" Version="10.1.1" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <!-- Verify.XunitV3 (snapshot tests, Dev 2) left out: v33 needs a sponsorship/licence declaration the team must decide on. -->
   </ItemGroup>
 </Project>

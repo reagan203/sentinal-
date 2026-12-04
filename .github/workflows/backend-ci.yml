@@ -1,0 +1,145 @@
+name: backend-ci
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "contracts/**"
+      - "fixtures/**"
+      - "Directory.*.props"
+      - "global.json"
+      - "Sentinel.sln"
+      - ".config/dotnet-tools.json"
+      - ".github/workflows/backend-ci.yml"
+      - "scripts/ci/**"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "contracts/**"
+      - "fixtures/**"
+      - "Directory.*.props"
+      - "global.json"
+      - "Sentinel.sln"
+      - ".config/dotnet-tools.json"
+      - ".github/workflows/backend-ci.yml"
+      - "scripts/ci/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write # coverage summary comment only
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true # safe for CI; never for deploys
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+jobs:
+  build-test:
+    name: build-test
+    # GitHub-hosted only: PR code never runs on the self-hosted runner (deep-end S6).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+
+      - name: Restore
+        run: |
+          dotnet tool restore
+          dotnet restore Sentinel.sln --locked-mode
+
+      - name: Build
+        run: dotnet build Sentinel.sln --no-restore -c Release -warnaserror
+
+      - name: Unit + Contract tests
+        run: >
+          dotnet test --solution Sentinel.sln --no-build -c Release
+          --filter "Category=Unit|Category=Contract"
+          --results-directory TestResults/unit-contract --report-xunit-trx
+          --coverage --coverage-output-format cobertura
+
+      - name: Integration tests (Testcontainers)
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: "false"
+        run: >
+          dotnet test --solution Sentinel.sln --no-build -c Release
+          --filter "Category=Integration"
+          --results-directory TestResults/integration --report-xunit-trx
+          --coverage --coverage-output-format cobertura
+
+      - name: Agent tests (replay only, no API keys)
+        run: >
+          dotnet test --solution Sentinel.sln --no-build -c Release
+          --filter "Category=Agent"
+          --results-directory TestResults/agent --report-xunit-trx
+          --coverage --coverage-output-format cobertura
+
+      - name: Coverage report
+        if: always()
+        run: |
+          if ls TestResults/*/*.cobertura.xml >/dev/null 2>&1; then
+            dotnet reportgenerator "-reports:TestResults/*/*.cobertura.xml" "-targetdir:TestResults/coverage" \
+              "-reporttypes:Cobertura;MarkdownSummaryGithub" "-assemblyfilters:+Sentinel.*;-Sentinel.*Tests"
+            cat TestResults/coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No coverage files produced." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Coverage gate (NFR-M1, >= 70% on Application and Agents)
+        if: success()
+        env:
+          COVERAGE_ENFORCE: ${{ vars.COVERAGE_ENFORCE || 'false' }}
+        run: |
+          echo "| Package | Line coverage | Threshold |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/ci/coverage-gate.sh TestResults/coverage/Cobertura.xml 70
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-results
+          path: TestResults/
+          retention-days: 7
+
+  openapi-lint:
+    name: openapi-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Spectral lint contracts/openapi.yaml
+        run: npx --yes @stoplight/spectral-cli@6.17.1 lint contracts/openapi.yaml --fail-severity=warn
+      - name: Compile events.schema.json (JSON Schema 2020-12)
+        run: npx --yes -p ajv-cli@5 -p ajv-formats@3 ajv compile --spec=draft2020 -c ajv-formats -s contracts/events.schema.json
+
+  secrets-scan:
+    name: secrets-scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
