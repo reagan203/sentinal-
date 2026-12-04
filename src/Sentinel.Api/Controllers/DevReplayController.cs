@@ -16,6 +16,7 @@ namespace Sentinel.Api.Controllers;
 /// SignalR traffic without the orchestrator. Returns 404 outside Development.
 /// </summary>
 [ApiController]
+[ApiExplorerSettings(IgnoreApi = true)]
 [Route("api/v1/dev/replay")]
 [AllowAnonymous] // Development only, never mapped to anything in other environments.
 public sealed partial class DevReplayController(

@@ -1,0 +1,11 @@
+meta {
+  name: List incidents
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/incidents?page=1&pageSize=20
+  body: none
+  auth: none
+}

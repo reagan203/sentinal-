@@ -1,0 +1,11 @@
+meta {
+  name: Service health
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/services/{{serviceId}}/health?environment=production
+  body: none
+  auth: none
+}

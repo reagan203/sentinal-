@@ -1,0 +1,11 @@
+meta {
+  name: Agent runs
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/incidents/{{incident}}/agents
+  body: none
+  auth: none
+}

@@ -26,6 +26,9 @@
     <Compile Include="..\Sentinel.IntegrationTests\Persistence\PostgresFixture.cs" Link="Persistence\PostgresFixture.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="ct14-pending.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Shouldly" />
   </ItemGroup>

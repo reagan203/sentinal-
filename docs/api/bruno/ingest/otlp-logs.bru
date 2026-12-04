@@ -1,0 +1,21 @@
+meta {
+  name: OTLP logs
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/ingest/otlp/logs
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{collectorToken}}
+}
+
+body:json {
+  {
+    "resourceLogs": []
+  }
+}

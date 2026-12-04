@@ -9,10 +9,12 @@ public sealed class SystemController(IConfiguration configuration) : ControllerB
 {
     [HttpGet("/health")]
     [HttpGet("/api/v1/health")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult Health() => Ok(new { status = "ok" });
 
     [HttpGet("/version")]
     [HttpGet("/api/v1/version")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult Version()
     {
         var version = typeof(Program).Assembly

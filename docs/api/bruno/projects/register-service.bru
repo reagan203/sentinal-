@@ -1,0 +1,25 @@
+meta {
+  name: Register service
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/projects/{{projectId}}/services
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "orders-api",
+    "language": "C#",
+    "environments": [
+      {
+        "name": "staging",
+        "baseUrl": "http://localhost:6101",
+        "requiresApproval": false
+      }
+    ]
+  }
+}

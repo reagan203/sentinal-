@@ -1,0 +1,21 @@
+meta {
+  name: OTLP traces
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/ingest/otlp/traces
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{collectorToken}}
+}
+
+body:json {
+  {
+    "resourceSpans": []
+  }
+}

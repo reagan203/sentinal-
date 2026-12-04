@@ -1,0 +1,20 @@
+meta {
+  name: Update detection rule
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/services/{{serviceId}}/detection-rules/{{ruleId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "threshold": 0.1,
+    "minRequests": 100,
+    "windows": 2,
+    "enabled": true
+  }
+}

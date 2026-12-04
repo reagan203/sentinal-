@@ -1,0 +1,94 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Sentinel.Contracts;
+using Sentinel.Domain;
+using Sentinel.Domain.Entities;
+
+namespace Sentinel.Infrastructure.Persistence;
+
+/// <summary>
+/// FR-01 demo data, idempotent: project "Acme Payments", service "payments-api" with staging and production, the three
+/// FR-05 detection rules and the repository row. Fixed ids match contracts/openapi.yaml examples and fixtures/inc-1042.
+/// </summary>
+public static class DemoSeeder
+{
+    public static readonly Guid ProjectId = Guid.Parse("5e6d0a2b-0000-4000-8000-000000000001");
+    public static readonly Guid ServiceId = Guid.Parse("5e6d0a2b-0000-4000-8000-000000000101");
+    public static readonly Guid StagingId = Guid.Parse("5e6d0a2b-0000-4000-8000-000000000201");
+    public static readonly Guid ProductionId = Guid.Parse("5e6d0a2b-0000-4000-8000-000000000202");
+    public static readonly Guid RepositoryId = Guid.Parse("5e6d0a2b-0000-4000-8000-000000000301");
+    public static readonly Guid ErrorRateRuleId = Guid.Parse("de7ec700-0000-4000-8000-000000000001");
+    public static readonly Guid LatencyRuleId = Guid.Parse("de7ec700-0000-4000-8000-000000000002");
+    public static readonly Guid PoolRuleId = Guid.Parse("de7ec700-0000-4000-8000-000000000003");
+
+    /// <summary>Additional seeding steps registered by later tasks (PL-06 adds users).</summary>
+    public static async Task SeedAsync(SentinelDbContext db, IConfiguration configuration, IClock clock, ILogger logger, CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var created = 0;
+
+        if (!await db.Projects.AnyAsync(p => p.Id == ProjectId, ct))
+        {
+            db.Projects.Add(new Project { Id = ProjectId, Name = "Acme Payments", CreatedAt = now });
+            created++;
+        }
+
+        if (!await db.Services.AnyAsync(s => s.Id == ServiceId, ct))
+        {
+            db.Services.Add(new Service { Id = ServiceId, ProjectId = ProjectId, Name = "payments-api", Language = "C#", CreatedAt = now });
+            created++;
+        }
+
+        foreach (var (id, name, url, approval) in new[]
+                 {
+                     (StagingId, "staging", configuration["Sentinel:Seed:StagingUrl"] ?? "http://localhost:5101", false),
+                     (ProductionId, "production", configuration["Sentinel:Seed:ProductionUrl"] ?? "http://localhost:5201", true),
+                 })
+        {
+            if (!await db.Environments.AnyAsync(e => e.Id == id, ct))
+            {
+                db.Environments.Add(new ServiceEnvironment { Id = id, ServiceId = ServiceId, Name = name, BaseUrl = url, RequiresApproval = approval });
+                created++;
+            }
+        }
+
+        foreach (var (id, kind, threshold, minRequests) in new[]
+                 {
+                     (ErrorRateRuleId, DetectionRuleKind.ErrorRate, 0.10, 100),
+                     (LatencyRuleId, DetectionRuleKind.LatencyP95, 2000.0, 0),
+                     (PoolRuleId, DetectionRuleKind.PoolUsage, 0.90, 0),
+                 })
+        {
+            if (!await db.DetectionRules.AnyAsync(r => r.Id == id, ct))
+            {
+                db.DetectionRules.Add(new DetectionRule { Id = id, ServiceId = ServiceId, Kind = kind, Threshold = threshold, MinRequests = minRequests, Windows = 2, Enabled = true });
+                created++;
+            }
+        }
+
+        if (!await db.Repositories.AnyAsync(r => r.Id == RepositoryId, ct))
+        {
+            db.Repositories.Add(new Repository
+            {
+                Id = RepositoryId, ProjectId = ProjectId, Provider = "github",
+                Owner = configuration["Sentinel:Seed:RepositoryOwner"] ?? "acme",
+                Name = configuration["Sentinel:Seed:RepositoryName"] ?? "sentinel-demo",
+                DefaultBranch = "main",
+                InstallationId = long.TryParse(configuration["Sentinel:GitHub:InstallationId"], out var installation) ? installation : null,
+            });
+            created++;
+        }
+
+        await db.SaveChangesAsync(ct);
+        foreach (var step in Steps)
+        {
+            created += await step(db, configuration, clock, ct);
+        }
+
+        logger.LogInformation("Seed complete: {Created} row(s) created", created);
+    }
+
+    /// <summary>Extra idempotent seed steps; each returns the number of rows it created.</summary>
+    public static List<Func<SentinelDbContext, IConfiguration, IClock, CancellationToken, Task<int>>> Steps { get; } = [];
+}

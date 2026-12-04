@@ -1,0 +1,71 @@
+using System.Text.Json;
+using Sentinel.Domain;
+
+namespace Sentinel.Infrastructure.Persistence.Queries;
+
+// Response models for the read API (PL-05). Shapes and names follow contracts/openapi.yaml; entities never leave
+// the query layer.
+
+public sealed record Paged<T>(IReadOnlyList<T> Items, int Page, int PageSize, long Total);
+
+public sealed record ProjectDto(Guid Id, string Name, DateTimeOffset CreatedAt);
+
+public sealed record ProjectDetailDto(Guid Id, string Name, DateTimeOffset CreatedAt, IReadOnlyList<ServiceDto> Services, IReadOnlyList<RepositoryDto> Repositories);
+
+public sealed record EnvironmentDto(Guid Id, Guid ServiceId, string Name, string BaseUrl, bool RequiresApproval);
+
+public sealed record ServiceDto(Guid Id, Guid ProjectId, string Name, string Language, DateTimeOffset CreatedAt, IReadOnlyList<EnvironmentDto> Environments);
+
+public sealed record RepositoryDto(Guid Id, Guid ProjectId, string Provider, string Owner, string Name, string DefaultBranch, long? InstallationId);
+
+public sealed record DetectionRuleDto(Guid Id, Guid ServiceId, DetectionRuleKind Kind, double Threshold, int MinRequests, int Windows, bool Enabled);
+
+public enum HealthStatus
+{
+    Healthy,
+    Degraded,
+    Critical,
+}
+
+public sealed record ServiceHealthDto(Guid ServiceId, string Environment, double ErrorRate, double P95Ms, double PoolPct, double RequestRate,
+    HealthStatus Status, bool Simulated, DateTimeOffset ObservedAt);
+
+public sealed record MetricPointDto(DateTimeOffset Timestamp, double Value, IReadOnlyDictionary<string, string> Labels);
+
+public sealed record MetricSeriesDto(Guid ServiceId, string Name, DateTimeOffset From, DateTimeOffset To, bool Simulated, IReadOnlyList<MetricPointDto> Points);
+
+public sealed record EnvironmentStatusDto(Guid Id, Guid ServiceId, string ServiceName, string Name, string BaseUrl, bool RequiresApproval,
+    string? CurrentVersion, string? CurrentCommitSha, DateTimeOffset? LastDeployedAt, HealthStatus Health);
+
+public sealed record IncidentSummaryDto(Guid Id, string Key, Guid ServiceId, string ServiceName, string Title, Severity Severity,
+    IncidentState State, DateTimeOffset StartedAt, DateTimeOffset? ResolvedAt);
+
+public sealed record IncidentDetailDto(Guid Id, string Key, Guid ServiceId, string ServiceName, string Title, Severity Severity,
+    IncidentState State, string Fingerprint, DateTimeOffset StartedAt, DateTimeOffset? ResolvedAt, int LastSequence, int WorkflowVersion,
+    int EvidenceCount, int FindingCount);
+
+public sealed record IncidentEventDto(Guid IncidentId, string IncidentKey, long Sequence, string Type, DateTimeOffset OccurredAt, JsonElement Payload);
+
+public sealed record EvidenceDto(Guid Id, Guid IncidentId, EvidenceType Type, string Source, string ToolCallId, JsonElement Content, DateTimeOffset ObservedAt);
+
+public sealed record FindingDto(Guid Id, Guid IncidentId, Guid? AgentRunId, FindingKind Kind, string Description, decimal Confidence,
+    string? Disproof, IReadOnlyList<Guid> EvidenceIds);
+
+public sealed record AgentRunDto(Guid Id, Guid InvestigationId, string Agent, AgentRunStatus Status, string Model, int InputTokens,
+    int OutputTokens, long DurationMs, DateTimeOffset StartedAt);
+
+public sealed record RemediationDto(Guid Id, Guid IncidentId, RemediationKind Kind, string? BranchName, string Explanation, string Risks,
+    int Attempt, RemediationStatus Status, IReadOnlyList<string> FilesChanged, int LinesChanged, DateTimeOffset CreatedAt);
+
+public sealed record ValidationRunDto(Guid Id, Guid RemediationId, ValidationOutcome Outcome, int Passed, int Failed, JsonElement Report,
+    string Logs, long DurationMs, DateTimeOffset ExecutedAt);
+
+public static class JsonText
+{
+    /// <summary>Stored jsonb text as a JsonElement for responses.</summary>
+    public static JsonElement Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
+        return doc.RootElement.Clone();
+    }
+}

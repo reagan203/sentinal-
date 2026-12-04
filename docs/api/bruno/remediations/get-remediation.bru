@@ -1,0 +1,11 @@
+meta {
+  name: Get remediation
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/remediations/{{remediationId}}
+  body: none
+  auth: none
+}

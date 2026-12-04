@@ -1,4 +1,9 @@
+using System.Text.Json.Serialization;
+using FluentValidation;
 using Microsoft.AspNetCore.Authentication;
+using Scalar.AspNetCore;
+using Sentinel.Api.Http;
+using Sentinel.Infrastructure.Persistence.Queries;
 using Sentinel.Api;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sentinel.Api.Hubs;
@@ -11,13 +16,16 @@ using Sentinel.Infrastructure.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
-builder.Services.AddProblemDetails();
+builder.Services.AddControllers()
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddSentinelProblemDetails();
+builder.Services.AddValidatorsFromAssemblyContaining<PageQueryValidator>();
 builder.Services.AddOpenApi();
 builder.Services.AddRequestDecompression();
 builder.Services.AddSentinelPersistence(builder.Configuration);
 builder.Services.AddSentinelAdapters(builder.Configuration);
 builder.Services.AddSentinelTelemetryIngest(builder.Configuration);
+builder.Services.AddSentinelReadModels(builder.Configuration);
 
 // Realtime (PL-09): the hub is a doorbell; IncidentEvents in Postgres is the source of truth.
 builder.Services.AddSignalR();
@@ -46,9 +54,13 @@ if (args.Length > 0 && CommandLineModes.TryGet(args[0], out var mode))
     return await mode(app.Services, CancellationToken.None);
 }
 
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi();                 // /openapi/v1.json
+    app.MapScalarApiReference();      // /scalar
 }
 
 // The Collector's otlphttp exporter gzips request bodies by default.

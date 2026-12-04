@@ -1,0 +1,274 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Sentinel.Domain;
+using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Fakes;
+using Sentinel.Infrastructure.Persistence;
+using Sentinel.IntegrationTests.Infrastructure;
+using Sentinel.IntegrationTests.Persistence;
+using Microsoft.Extensions.Configuration;
+
+namespace Sentinel.IntegrationTests.Api;
+
+[Collection(PostgresCollection.Name)]
+public sealed class ReadApiTests(PostgresFixture postgres)
+{
+    private static readonly DateTimeOffset T0 = new(2026, 11, 28, 14, 31, 5, TimeSpan.Zero);
+
+    [Fact]
+    [Trait("Id", "PL-T12")]
+    [Trait("Category", "Integration")]
+    public async Task ListIncidents_25SeededWithFilters_PagesAndFiltersCorrectly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededDatabaseAsync(ct);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            for (var i = 0; i < 25; i++)
+            {
+                db.Incidents.Add(new Incident
+                {
+                    Id = Guid.NewGuid(), Key = $"INC-{2000 + i}", ServiceId = DemoSeeder.ServiceId, Title = $"incident {i}",
+                    Severity = i % 5 == 0 ? Severity.Critical : Severity.Medium,
+                    State = i % 2 == 0 ? IncidentState.Resolved : IncidentState.Investigating,
+                    Fingerprint = "payments-api:ErrorRate", StartedAt = T0.AddMinutes(i),
+                });
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClient();
+
+        var page1 = await GetJson(http, "/api/v1/incidents?page=1&pageSize=10", ct);
+        page1.GetProperty("total").GetInt64().ShouldBe(25);
+        page1.GetProperty("page").GetInt32().ShouldBe(1);
+        page1.GetProperty("pageSize").GetInt32().ShouldBe(10);
+        var keys1 = page1.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("key").GetString()).ToList();
+        keys1.Count.ShouldBe(10);
+        keys1[0].ShouldBe("INC-2024"); // newest first
+        page1.GetProperty("items")[0].GetProperty("serviceName").GetString().ShouldBe("payments-api");
+
+        var page3 = await GetJson(http, "/api/v1/incidents?page=3&pageSize=10", ct);
+        page3.GetProperty("items").GetArrayLength().ShouldBe(5);
+
+        var resolved = await GetJson(http, "/api/v1/incidents?status=Resolved&pageSize=100", ct);
+        resolved.GetProperty("total").GetInt64().ShouldBe(13);
+        resolved.GetProperty("items").EnumerateArray().ShouldAllBe(i => i.GetProperty("state").GetString() == "Resolved");
+
+        var critical = await GetJson(http, "/api/v1/incidents?severity=Critical&status=Resolved", ct);
+        critical.GetProperty("total").GetInt64().ShouldBe(3); // i = 0, 10, 20
+
+        foreach (var bad in new[] { "pageSize=101", "page=0", "status=Exploded", "severity=9" })
+        {
+            using var response = await http.GetAsync($"/api/v1/incidents?{bad}", ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, bad);
+            response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        }
+    }
+
+    [Fact]
+    [Trait("Id", "PL-T13")]
+    [Trait("Category", "Integration")]
+    public async Task GetEvidence_ByKeyAndId_ReturnsSourceToolCallIdAndJsonContent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededDatabaseAsync(ct);
+        var incident = await AddIncidentAsync(cs, "INC-1042", ct);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            db.Evidence.Add(new EvidenceItem(Guid.NewGuid(), incident, EvidenceType.Log, "postgres:TelemetryLogs", "toolu_01A4",
+                """{"query":"connection pool has been exhausted","count":312}""", T0.AddSeconds(30)));
+            db.Evidence.Add(new EvidenceItem(Guid.NewGuid(), incident, EvidenceType.Metric, "prometheus", "toolu_01A1",
+                """{"metric":"pool_usage_pct","value":100}""", T0.AddSeconds(10)));
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClient();
+
+        foreach (var id in new[] { "INC-1042", "inc-1042", incident.ToString() })
+        {
+            var evidence = await GetJson(http, $"/api/v1/incidents/{id}/evidence", ct);
+            evidence.GetArrayLength().ShouldBe(2);
+            evidence[0].GetProperty("source").GetString().ShouldBe("prometheus");
+            evidence[0].GetProperty("toolCallId").GetString().ShouldBe("toolu_01A1");
+            evidence[0].GetProperty("type").GetString().ShouldBe("Metric");
+            evidence[1].GetProperty("toolCallId").GetString().ShouldBe("toolu_01A4");
+            evidence[1].GetProperty("content").GetProperty("count").GetInt32().ShouldBe(312);
+        }
+
+        var detail = await GetJson(http, "/api/v1/incidents/INC-1042", ct);
+        detail.GetProperty("evidenceCount").GetInt32().ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/incidents/00000000-0000-0000-0000-000000000000")]
+    [InlineData("/api/v1/incidents/INC-9999")]
+    [InlineData("/api/v1/incidents/INC-9999/timeline")]
+    [InlineData("/api/v1/incidents/INC-9999/evidence")]
+    [InlineData("/api/v1/incidents/INC-9999/report")]
+    [InlineData("/api/v1/projects/00000000-0000-0000-0000-000000000000")]
+    [InlineData("/api/v1/services/00000000-0000-0000-0000-000000000000")]
+    [InlineData("/api/v1/services/00000000-0000-0000-0000-000000000000/health")]
+    [InlineData("/api/v1/repositories/00000000-0000-0000-0000-000000000000")]
+    [InlineData("/api/v1/remediations/00000000-0000-0000-0000-000000000000")]
+    [InlineData("/api/v1/remediations/00000000-0000-0000-0000-000000000000/diff")]
+    [Trait("Id", "PL-T14")]
+    [Trait("Category", "Integration")]
+    public async Task Get_UnknownId_Returns404ProblemJson(string url)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = new SentinelApiFactory(await SharedSeededAsync(ct));
+        using var http = api.CreateClient();
+
+        using var response = await http.GetAsync(url, ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        problem.RootElement.GetProperty("status").GetInt32().ShouldBe(404);
+        problem.RootElement.GetProperty("title").GetString().ShouldNotBeNullOrEmpty();
+        problem.RootElement.TryGetProperty("traceId", out _).ShouldBeTrue();
+        problem.RootElement.ToString().ShouldNotContain("   at ");
+    }
+
+    [Fact]
+    [Trait("Id", "PL-T15")]
+    [Trait("Category", "Integration")]
+    public async Task Timeline_AfterSequence10_ReturnsOnly11OnwardsInOrder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededDatabaseAsync(ct);
+        var incident = await AddIncidentAsync(cs, "INC-1042", ct);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            // Inserted out of order on purpose: the API must order by sequence.
+            foreach (var seq in Enumerable.Range(1, 15).Reverse())
+            {
+                db.IncidentEvents.Add(new IncidentEvent { IncidentId = incident, Sequence = seq, Type = "IncidentStateChanged", Payload = $$"""{"n":{{seq}}}""", CreatedAt = T0.AddSeconds(seq) });
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClient();
+
+        var all = await GetJson(http, "/api/v1/incidents/INC-1042/timeline", ct);
+        all.EnumerateArray().Select(e => e.GetProperty("sequence").GetInt64()).ShouldBe(Enumerable.Range(1, 15).Select(i => (long)i));
+        all[0].GetProperty("incidentKey").GetString().ShouldBe("INC-1042");
+        all[0].GetProperty("payload").GetProperty("n").GetInt32().ShouldBe(1);
+
+        var after = await GetJson(http, "/api/v1/incidents/INC-1042/timeline?afterSequence=10", ct);
+        after.EnumerateArray().Select(e => e.GetProperty("sequence").GetInt64()).ShouldBe([11L, 12, 13, 14, 15]);
+
+        using var bad = await http.GetAsync("/api/v1/incidents/INC-1042/timeline?afterSequence=-1", ct);
+        bad.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task Seed_RunTwice_IsIdempotentAndCatalogIsReadable()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededDatabaseAsync(ct);
+        await SeedAsync(cs, ct); // second run
+
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClient();
+        var projects = await GetJson(http, "/api/v1/projects", ct);
+        projects.GetProperty("total").GetInt64().ShouldBe(1);
+        var project = await GetJson(http, $"/api/v1/projects/{DemoSeeder.ProjectId}", ct);
+        project.GetProperty("name").GetString().ShouldBe("Acme Payments");
+        var service = project.GetProperty("services")[0];
+        service.GetProperty("name").GetString().ShouldBe("payments-api");
+        service.GetProperty("environments").EnumerateArray().Select(e => e.GetProperty("name").GetString()).ShouldBe(["staging", "production"]);
+        project.GetProperty("repositories").GetArrayLength().ShouldBe(1);
+        var rules = await GetJson(http, $"/api/v1/services/{DemoSeeder.ServiceId}/detection-rules", ct);
+        rules.EnumerateArray().Select(r => r.GetProperty("kind").GetString()).ShouldBe(["ErrorRate", "LatencyP95", "PoolUsage"]);
+
+        // Health reads the fixture telemetry (Fake adapter) and says so.
+        var health = await GetJson(http, $"/api/v1/services/{DemoSeeder.ServiceId}/health", ct);
+        health.GetProperty("simulated").GetBoolean().ShouldBeTrue();
+        health.GetProperty("status").GetString().ShouldBe("Critical");
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task RegisterProjectServiceAndRepository_ValidAndInvalidBodies_Return201Or400()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = new SentinelApiFactory(await postgres.CreateMigratedDatabaseAsync());
+        using var http = api.CreateClient();
+
+        using var created = await http.PostAsJsonAsync("/api/v1/projects", new { name = "Beta" }, ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var projectId = (await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+
+        using var service = await http.PostAsJsonAsync($"/api/v1/projects/{projectId}/services", new
+        {
+            name = "orders-api", language = "C#",
+            environments = new[] { new { name = "staging", baseUrl = "http://localhost:6101", requiresApproval = false } },
+        }, ct);
+        service.StatusCode.ShouldBe(HttpStatusCode.Created);
+        service.Headers.Location.ShouldNotBeNull();
+
+        using var repo = await http.PostAsJsonAsync($"/api/v1/projects/{projectId}/repositories", new { owner = "acme", name = "orders" }, ct);
+        repo.StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        using var badEnv = await http.PostAsJsonAsync($"/api/v1/projects/{projectId}/services", new
+        {
+            name = "x", language = "C#", environments = new[] { new { name = "qa", baseUrl = "nope", requiresApproval = false } },
+        }, ct);
+        badEnv.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await badEnv.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("errors").EnumerateObject().Count().ShouldBeGreaterThanOrEqualTo(2);
+
+        using var empty = await http.PostAsJsonAsync("/api/v1/projects", new { name = "" }, ct);
+        empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        using var missing = await http.PostAsJsonAsync($"/api/v1/projects/{Guid.NewGuid()}/repositories", new { owner = "a", name = "b" }, ct);
+        missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    private string? _shared;
+
+    private async Task<string> SharedSeededAsync(CancellationToken ct) => _shared ??= await SeededDatabaseAsync(ct);
+
+    private async Task<string> SeededDatabaseAsync(CancellationToken ct)
+    {
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        await SeedAsync(cs, ct);
+        return cs;
+    }
+
+    private static async Task SeedAsync(string cs, CancellationToken ct)
+    {
+        await using var db = PostgresFixture.CreateContext(cs);
+        await DemoSeeder.SeedAsync(db, new ConfigurationBuilder().Build(), new ManualClock(), NullLogger.Instance, ct);
+    }
+
+    private static async Task<Guid> AddIncidentAsync(string cs, string key, CancellationToken ct)
+    {
+        await using var db = PostgresFixture.CreateContext(cs);
+        var incident = new Incident
+        {
+            Id = Guid.NewGuid(), Key = key, ServiceId = DemoSeeder.ServiceId, Title = "payments-api error rate 42.8%",
+            Severity = Severity.Critical, State = IncidentState.Diagnosing, Fingerprint = "payments-api:ErrorRate", StartedAt = T0,
+        };
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync(ct);
+        return incident.Id;
+    }
+
+    private static async Task<JsonElement> GetJson(HttpClient http, string url, CancellationToken ct)
+    {
+        using var response = await http.GetAsync(url, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, $"{url}: {await response.Content.ReadAsStringAsync(ct)}");
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)).RootElement.Clone();
+    }
+}

@@ -1,0 +1,11 @@
+meta {
+  name: Service metrics
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/services/{{serviceId}}/metrics?name=error_rate
+  body: none
+  auth: none
+}

@@ -1,0 +1,11 @@
+meta {
+  name: Get repository
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/repositories/{{repositoryId}}
+  body: none
+  auth: none
+}

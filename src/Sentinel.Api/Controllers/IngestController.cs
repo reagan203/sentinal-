@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Sentinel.Api.Http;
 using Sentinel.Api.Ingest;
 using Sentinel.Infrastructure.Telemetry;
 using Sentinel.Infrastructure.Telemetry.Otlp;
@@ -18,6 +19,11 @@ public sealed partial class IngestController(OtlpJsonParser parser, ITelemetryWr
     public const int MaxBodyBytes = 8 * 1024 * 1024;
 
     [HttpPost("logs")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(400)]
+    [ProblemResponse(401)]
+    [ProblemResponse(413)]
+    [ProblemResponse(415)]
     public async Task<IActionResult> Logs(CancellationToken ct)
     {
         using var doc = await ReadAsync(ct);
@@ -33,6 +39,11 @@ public sealed partial class IngestController(OtlpJsonParser parser, ITelemetryWr
     }
 
     [HttpPost("traces")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProblemResponse(400)]
+    [ProblemResponse(401)]
+    [ProblemResponse(413)]
+    [ProblemResponse(415)]
     public async Task<IActionResult> Traces(CancellationToken ct)
     {
         using var doc = await ReadAsync(ct);

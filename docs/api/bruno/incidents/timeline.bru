@@ -1,0 +1,11 @@
+meta {
+  name: Timeline
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/incidents/{{incident}}/timeline?afterSequence=0
+  body: none
+  auth: none
+}

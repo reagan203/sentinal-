@@ -1,0 +1,11 @@
+meta {
+  name: Get service
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/services/{{serviceId}}
+  body: none
+  auth: none
+}

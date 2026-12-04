@@ -1,0 +1,19 @@
+meta {
+  name: Connect repository
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/projects/{{projectId}}/repositories
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "owner": "acme",
+    "name": "sentinel-demo",
+    "defaultBranch": "main"
+  }
+}
