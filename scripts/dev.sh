@@ -12,6 +12,10 @@ export ConnectionStrings__Sentinel="${SENTINEL_DB:-}"
 export Sentinel__Ingest__CollectorToken="${COLLECTOR_TOKEN:-}"
 compose() { docker compose -f "$ROOT/docker-compose.dev.yml" --env-file "$ROOT/.env" "$@"; }
 
+ensure_network() {
+  docker network inspect sentinel-net >/dev/null 2>&1 || { docker network create sentinel-net >/dev/null; echo "Created docker network sentinel-net"; }
+}
+
 wait_stack() {
   local deadline=$((SECONDS + 120))
   until compose ps --format '{{.Service}} {{.Health}}' postgres | grep -q healthy; do
@@ -27,9 +31,9 @@ wait_stack() {
 
 cmd="${1:-help}"; shift || true
 case "$cmd" in
-  up)      compose up -d "$@" ;;
+  up)      ensure_network; compose up -d "$@" ;;
   down)    compose down "$@" ;;
-  reset)   compose down -v; compose up -d ;;
+  reset)   compose down -v; ensure_network; compose up -d ;;
   logs)    compose logs -f --tail 200 "$@" ;;
   ps)      compose ps ;;
   wait)    wait_stack ;;

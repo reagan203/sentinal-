@@ -1,0 +1,16 @@
+# Build context for src/*/Dockerfile (context = repo root). Keep it small and secret-free.
+.git
+.env
+.env.*
+!.env.example
+**/bin
+**/obj
+**/TestResults
+**/node_modules
+frontend
+demo
+docs
+tests
+.claude
+.config
+*.md

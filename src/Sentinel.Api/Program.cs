@@ -17,6 +17,13 @@ using Sentinel.Infrastructure.Realtime;
 using Sentinel.Infrastructure.Telemetry;
 using Sentinel.Infrastructure.Jobs;
 
+// Container healthcheck (PL-13): the chiseled image has no shell or curl, so the app probes itself.
+// `dotnet Sentinel.Api.dll healthcheck [url]` exits 0 when /health answers 200. Runs before any host is built.
+if (args.Length > 0 && string.Equals(args[0], "healthcheck", StringComparison.OrdinalIgnoreCase))
+{
+    return await HealthProbe.RunAsync(args.Length > 1 ? args[1] : "http://localhost:8080/health");
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers(o => o.Conventions.Add(new ApproverWritesConvention()))

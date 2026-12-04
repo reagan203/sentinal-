@@ -31,6 +31,11 @@ function Import-DotEnv {
     if ($env:COLLECTOR_TOKEN) { $env:Sentinel__Ingest__CollectorToken = $env:COLLECTOR_TOKEN }
 }
 
+function Initialize-Network {
+    docker network inspect sentinel-net *> $null
+    if ($LASTEXITCODE -ne 0) { docker network create sentinel-net | Out-Null; Write-Host 'Created docker network sentinel-net' }
+}
+
 function Test-Url([string]$Url) {
     try { $null = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3; return $true } catch { return $false }
 }
@@ -53,9 +58,9 @@ function Wait-Stack {
 
 Import-DotEnv
 switch ($Command) {
-    'up'      { docker @Compose up -d @Rest }
+    'up'      { Initialize-Network; docker @Compose up -d @Rest }
     'down'    { docker @Compose down @Rest }
-    'reset'   { docker @Compose down -v; docker @Compose up -d }
+    'reset'   { docker @Compose down -v; Initialize-Network; docker @Compose up -d }
     'logs'    { docker @Compose logs -f --tail 200 @Rest }
     'ps'      { docker @Compose ps }
     'wait'    { Wait-Stack }

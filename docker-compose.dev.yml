@@ -5,6 +5,7 @@ name: sentinel-dev
 services:
   postgres:
     image: postgres:16-alpine
+    networks: [default, sentinel-net]
     environment:
       POSTGRES_DB: sentinel
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -21,6 +22,7 @@ services:
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.166.0
+    networks: [default, sentinel-net]
     command: ["--config=/etc/otelcol/config.yaml"]
     environment:
       COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:?set COLLECTOR_TOKEN in .env}
@@ -39,6 +41,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.16.0
+    networks: [default, sentinel-net]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=6h
@@ -72,3 +75,8 @@ services:
 
 volumes:
   pgdata:
+
+networks:
+  # Shared with the PaymentsApi stacks and the containerised Sentinel stack (PL-13); created by scripts/dev.* up.
+  sentinel-net:
+    external: true

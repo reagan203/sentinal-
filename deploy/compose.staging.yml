@@ -1,0 +1,62 @@
+# PaymentsApi staging stack (PL-13). Started by deploy/deploy.sh staging <tag> <version>; project name payments-staging.
+# Identical to compose.prod.yml except names, ports and environment.
+name: payments-staging
+
+services:
+  payments-api:
+    image: ghcr.io/${GH_OWNER:?set GH_OWNER}/payments-api:${PAYMENTS_TAG:?set PAYMENTS_TAG}
+    ports:
+      - "5101:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Payments: "Host=payments-db;Port=5432;Database=payments;Username=payments;Password=${PAYMENTS_DB_PASSWORD:-payments-staging}"
+      OTEL_SERVICE_NAME: payments-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"            # deep-end T1: 5 s, matches the Prometheus scrape
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment=staging,service.version=${PAYMENTS_VERSION:?set PAYMENTS_VERSION}"
+      APP_VERSION: ${PAYMENTS_VERSION}
+      # Dev 3's connection-leak bug toggle. Name to be confirmed with Dev 3 (demo/tools).
+      PAYMENTS_LEAK_CONNECTIONS: ${PAYMENTS_LEAK_CONNECTIONS:-false}
+    depends_on:
+      payments-db:
+        condition: service_healthy
+    healthcheck:
+      # Assumes the PaymentsApi image has curl; if Dev 3 ships a chiseled image, switch to a self-probe like Sentinel's.
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    mem_limit: 512m
+    networks:
+      default: {}
+      sentinel-net:
+        aliases: [payments-staging-api]
+
+  payments-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments-staging}
+    volumes:
+      - payments-staging-data:/var/lib/postgresql/data
+    # Not published to the host: each environment has its own private database (PL-T24).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks:
+      default: {}
+
+volumes:
+  payments-staging-data:
+    name: payments-staging-data
+
+networks:
+  sentinel-net:
+    external: true

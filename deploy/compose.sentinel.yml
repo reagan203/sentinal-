@@ -1,0 +1,97 @@
+# Sentinel platform for the demo (PL-13): migrate once, then API, worker and web. Runs next to the dev infra
+# (postgres, otel-collector, prometheus from docker-compose.dev.yml), reached by service name on sentinel-net.
+# Start with scripts/up-all.ps1, or:
+#   docker network create sentinel-net
+#   docker compose -f docker-compose.dev.yml --env-file .env up -d
+#   docker compose -f deploy/compose.sentinel.yml --env-file .env up -d --build --wait
+name: sentinel
+
+x-sentinel-env: &sentinel-env
+  ConnectionStrings__Sentinel: "Host=postgres;Port=5432;Database=sentinel;Username=${POSTGRES_USER:-sentinel};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
+  SENTINEL_JWT_KEY: ${SENTINEL_JWT_KEY:?set SENTINEL_JWT_KEY}
+  SENTINEL_PIPELINE_TOKEN: ${SENTINEL_PIPELINE_TOKEN:?set SENTINEL_PIPELINE_TOKEN}
+  SENTINEL_SEED_PASSWORD: ${SENTINEL_SEED_PASSWORD:-}
+  Sentinel__Ingest__CollectorToken: ${COLLECTOR_TOKEN:?set COLLECTOR_TOKEN}
+  Sentinel__Prometheus__BaseUrl: http://prometheus:9090
+  DOTNET_ENVIRONMENT: ${SENTINEL_ENVIRONMENT:-Demo}
+  ASPNETCORE_ENVIRONMENT: ${SENTINEL_ENVIRONMENT:-Demo}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+
+services:
+  # Deep-end R4: migrations run once, here, never at API startup.
+  sentinel-migrate:
+    image: sentinel-api:${SENTINEL_TAG:-local}
+    build:
+      context: ..
+      dockerfile: src/Sentinel.Api/Dockerfile
+      args:
+        SENTINEL_GIT_SHA: ${SENTINEL_GIT_SHA:-dev}
+    command: ["migrate"]
+    environment: *sentinel-env
+    restart: "no"
+    networks: [sentinel-net]
+
+  sentinel-seed:
+    image: sentinel-api:${SENTINEL_TAG:-local}
+    command: ["seed"]
+    environment: *sentinel-env
+    depends_on:
+      sentinel-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    networks: [sentinel-net]
+
+  sentinel-api:
+    image: sentinel-api:${SENTINEL_TAG:-local}
+    environment: *sentinel-env
+    ports:
+      - "8080:8080"
+    depends_on:
+      sentinel-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Chiseled image: no curl, the app probes itself (src/Sentinel.Api/HealthProbe.cs).
+      test: ["CMD", "dotnet", "Sentinel.Api.dll", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [sentinel-net]
+
+  sentinel-worker:
+    image: sentinel-worker:${SENTINEL_TAG:-local}
+    build:
+      context: ..
+      dockerfile: src/Sentinel.Worker/Dockerfile
+      args:
+        SENTINEL_GIT_SHA: ${SENTINEL_GIT_SHA:-dev}
+    environment: *sentinel-env
+    depends_on:
+      sentinel-api:
+        condition: service_healthy
+    # The ONLY service with the Docker socket (PL-17 starts sandbox containers). Never mount it into the API.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [sentinel-net]
+
+  sentinel-web:
+    # Dev 3's image. Disabled until it exists: docker compose ... --profile web up -d
+    image: sentinel-web:${SENTINEL_WEB_TAG:-local}
+    profiles: ["web"]
+    ports:
+      - "5173:80"
+    depends_on:
+      sentinel-api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [sentinel-net]
+
+networks:
+  sentinel-net:
+    external: true
