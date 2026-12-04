@@ -1,8 +1,12 @@
 using Microsoft.AspNetCore.Authentication;
 using Sentinel.Api;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Sentinel.Api.Hubs;
 using Sentinel.Api.Ingest;
+using Sentinel.Contracts;
 using Sentinel.Infrastructure;
 using Sentinel.Infrastructure.Persistence;
+using Sentinel.Infrastructure.Realtime;
 using Sentinel.Infrastructure.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,6 +18,17 @@ builder.Services.AddRequestDecompression();
 builder.Services.AddSentinelPersistence(builder.Configuration);
 builder.Services.AddSentinelAdapters(builder.Configuration);
 builder.Services.AddSentinelTelemetryIngest(builder.Configuration);
+
+// Realtime (PL-09): the hub is a doorbell; IncidentEvents in Postgres is the source of truth.
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IIncidentEventBroadcaster, SignalRIncidentEventBroadcaster>();
+builder.Services.TryAddSingleton<PersistingEventPublisher>(); // the dev replay endpoint always uses the real publisher
+var adapters = builder.Configuration.GetSection(SentinelAdapterOptions.SectionName).Get<SentinelAdapterOptions>() ?? new();
+if (adapters.Events == AdapterMode.Real)
+{
+    builder.Services.AddSingleton<IncidentEventListener>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<IncidentEventListener>());
+}
 
 builder.Services.AddOptions<IngestOptions>()
     .Bind(builder.Configuration.GetSection(IngestOptions.SectionName))
@@ -41,6 +56,7 @@ app.UseRequestDecompression();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<IncidentHub>(IncidentHub.Path);
 
 await app.RunAsync();
 return 0;

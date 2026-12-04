@@ -5,6 +5,7 @@ using Sentinel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Sentinel.Infrastructure.Fakes;
 using Sentinel.Infrastructure.Persistence;
+using Sentinel.Infrastructure.Realtime;
 
 namespace Sentinel.Infrastructure;
 
@@ -39,7 +40,18 @@ public static class DependencyInjection
             Register<IIncidentStore, InMemoryIncidentStore>(services, adapters.Store, "Store", "PL-04");
         }
 
-        Register<IEventPublisher, RecordingEventPublisher>(services, adapters.Events, "Events", "PL-09");
+        services.AddOptions<EventOptions>().Bind(configuration.GetSection(EventOptions.SectionName));
+        if (adapters.Events == AdapterMode.Real)
+        {
+            services.EnsurePersistence(configuration);
+            services.TryAddSingleton<PersistingEventPublisher>();
+            services.TryAddSingleton<IEventPublisher>(sp => sp.GetRequiredService<PersistingEventPublisher>());
+        }
+        else
+        {
+            Register<IEventPublisher, RecordingEventPublisher>(services, adapters.Events, "Events", "PL-09");
+        }
+
         return services;
     }
 

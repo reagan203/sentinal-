@@ -404,7 +404,7 @@
       "type": "PullRequestOpened",
       "payload": {
         "number": 57,
-        "url": "https://github.com/<owner>/<repo>/pull/57",
+        "url": "https://github.com/example-org/sentinel-demo/pull/57",
         "branch": "sentinel/fix-INC-1042"
       }
     },
@@ -426,7 +426,7 @@
         "job": "build",
         "status": "Queued",
         "conclusion": null,
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188233"
       }
     },
     {
@@ -447,7 +447,7 @@
         "job": "build",
         "status": "InProgress",
         "conclusion": null,
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188233"
       }
     },
     {
@@ -459,7 +459,7 @@
         "job": "build",
         "status": "Completed",
         "conclusion": "Success",
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188233"
       }
     },
     {
@@ -471,7 +471,7 @@
         "job": "unit",
         "status": "InProgress",
         "conclusion": null,
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188233"
       }
     },
     {
@@ -483,7 +483,7 @@
         "job": "unit",
         "status": "Completed",
         "conclusion": "Success",
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188233"
       }
     },
     {
@@ -495,7 +495,7 @@
         "job": "regression",
         "status": "Completed",
         "conclusion": "Success",
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188233"
       }
     },
     {
@@ -516,7 +516,7 @@
         "job": "build-push",
         "status": "InProgress",
         "conclusion": null,
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188234"
       }
     },
     {
@@ -528,7 +528,7 @@
         "job": "build-push",
         "status": "Completed",
         "conclusion": "Success",
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188234"
       }
     },
     {
@@ -540,7 +540,7 @@
         "job": "deploy-staging",
         "status": "Completed",
         "conclusion": "Success",
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188234"
       }
     },
     {
@@ -599,7 +599,7 @@
         "job": "production",
         "status": "Queued",
         "conclusion": "ActionRequired",
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188234"
       }
     },
     {
@@ -611,7 +611,7 @@
         "job": "production",
         "status": "InProgress",
         "conclusion": null,
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188234"
       }
     },
     {
@@ -632,7 +632,7 @@
         "job": "production",
         "status": "Completed",
         "conclusion": "Success",
-        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+        "url": "https://github.com/example-org/sentinel-demo/actions/runs/1188234"
       }
     },
     {

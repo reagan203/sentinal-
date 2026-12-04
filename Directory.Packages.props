@@ -46,6 +46,8 @@
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="WireMock.Net" Version="2.35.0" />
+    <!-- WireMock pulls Humanizer 2.14 (localised packs pin Humanizer.Core 2.14); JsonSchema.Net needs Humanizer.Core 3. Lift the metapackage to 3. -->
+    <PackageVersion Include="Humanizer" Version="3.0.10" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
