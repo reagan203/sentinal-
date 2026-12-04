@@ -18,6 +18,7 @@ using Sentinel.Infrastructure.Telemetry;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Pipeline;
 using Sentinel.Api.Webhooks;
+using Sentinel.Infrastructure.Deployments;
 
 // Container healthcheck (PL-13): the chiseled image has no shell or curl, so the app probes itself.
 // `dotnet Sentinel.Api.dll healthcheck [url]` exits 0 when /health answers 200. Runs before any host is built.
@@ -40,6 +41,7 @@ builder.Services.AddSentinelTelemetryIngest(builder.Configuration);
 builder.Services.AddSentinelReadModels(builder.Configuration);
 builder.Services.AddSentinelJobQueue(builder.Configuration);
 builder.Services.AddSentinelWebhookIntake(builder.Configuration);
+builder.Services.AddSentinelDeployments(builder.Configuration);
 builder.Services.AddOptions<GitHubWebhookOptions>().Configure(o =>
     o.Secret = builder.Configuration["SENTINEL_GITHUB_WEBHOOK_SECRET"] ?? builder.Configuration["Sentinel:GitHub:WebhookSecret"] ?? string.Empty);
 

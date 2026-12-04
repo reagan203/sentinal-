@@ -7,9 +7,5 @@
   "POST /remediations/{id}/reject": "PL-18",
   "GET /remediations/{id}/pipeline": "PL-18",
   "POST /services/{id}/rollback": "PL-18",
-  "POST /rollbacks/{id}/approve": "PL-18",
-  "POST /deployments": "PL-16",
-  "GET /services/{id}/deployments": "PL-16",
-  "GET /deployments/{id}": "PL-16",
-  "GET /deployments/{id}/verification": "PL-16"
+  "POST /rollbacks/{id}/approve": "PL-18"
 }

@@ -30,6 +30,7 @@ public static class WorkerRegistration
         services.AddSentinelPipelineProcessing(configuration);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, WebhookProcessHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, PipelinePollHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, DeploymentRecordedHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SchedulePipelinePollOnStart>());
         services.TryAddSingleton<IOrchestrator, PlaceholderOrchestrator>();
 

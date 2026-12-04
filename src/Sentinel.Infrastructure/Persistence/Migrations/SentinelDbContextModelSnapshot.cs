@@ -131,6 +131,9 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("EnvironmentId")
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("ExternalRunId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -138,6 +141,9 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<Guid?>("RemediationId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("ServiceId")
                         .HasColumnType("uuid");
@@ -168,6 +174,12 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EnvironmentId");
+
+                    b.HasIndex("RemediationId");
+
+                    b.HasIndex("ExternalRunId", "EnvironmentId")
+                        .IsUnique()
+                        .HasFilter("\"ExternalRunId\" IS NOT NULL");
 
                     b.HasIndex("ServiceId", "EnvironmentId", "StartedAt")
                         .IsDescending(false, false, true);
@@ -213,7 +225,10 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DeploymentId");
+                    b.HasIndex("DeploymentId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DeploymentVerifications_DeploymentId_Verdict")
+                        .HasFilter("\"Result\" <> 'Pending'");
 
                     b.ToTable("DeploymentVerifications", null, t =>
                         {
@@ -1113,6 +1128,11 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .HasForeignKey("EnvironmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Sentinel.Domain.Entities.Remediation", null)
+                        .WithMany()
+                        .HasForeignKey("RemediationId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Sentinel.Domain.Entities.Service", null)
                         .WithMany()

@@ -1,4 +1,4 @@
-# PaymentsApi pipelines (PL-12)
+# PaymentsApi pipelines (PL-12, gate PL-16)
 
 The pipeline is part of the product (SRS 11). The bug reaches production through it, and Sentinel's fix leaves
 through it.
@@ -67,12 +67,78 @@ deploy out of order (S7).
 The token is passed to curl on stdin (`--config -`), so it never appears on a command line or in the logs.
 `deploy/sentinel-gate.ps1` is the local equivalent.
 
-**Fake gate while PL-16 is not built.**
-- `.\scripts\fake-gate.ps1 pass` (or `fail`) runs WireMock on :8080 with the mappings in `deploy/dev/fake-gate/`.
-- `POST /deployments` returns `dep-test`.
-- The verification endpoint answers Pending, Pending, then Passed (or Failed).
-- I checked both modes end to end with the real scripts in a Linux container. Pass mode exits 0. Fail mode exits 1
-  and prints the signals.
+### The gate endpoint (PL-16)
+
+The gate is real since PL-16. `src/Sentinel.Api/Controllers/DeploymentsController.cs` serves the routes and
+`src/Sentinel.Infrastructure/Deployments/DeploymentService.cs` does the work.
+
+| Route | Who | What |
+|---|---|---|
+| `POST /api/v1/deployments` | pipeline token or Approver | Records a deployment, see below. 201 `{id, verificationUrl}` |
+| `GET /api/v1/deployments/{id}/verification` | pipeline token or any user | `{deploymentId, result, baseline, post, reason, checkedAt}` (SRS 10.4) |
+| `GET /api/v1/deployments/{id}` | any user | The deployment |
+| `GET /api/v1/services/{id}/deployments?environment=` | any user | Newest first, at most 100 |
+
+**Recording a deployment**
+- The body is exactly SRS 10.4. The checks:
+  - `serviceId` is the service name (`payments-api`) or its uuid.
+  - `environment` is `staging` or `production`.
+  - `commitSha` is 7 to 40 hex characters.
+  - `type` is `Normal`, `Fix` or `Rollback`.
+  - `imageTag` contains the version.
+- An unknown service, environment or remediation gets 404.
+- **Idempotent on (pipelineRunId, environment).** A re-run job that reports again gets 200 with the same body, and
+  nothing new is stored or published. The unique index `IX_Deployments_ExternalRunId_EnvironmentId` backs this up.
+  The shared contract lists only 201 for this route, so the 200 is not declared in the live OpenAPI document
+  (CT-14 compares the two); `report-deployment.sh` accepts any 2xx. Proposal for the next contract PR: add 200.
+- The row is stored with `Status = Succeeded`, `TriggeredBy = github-actions#<run id>`, and the run id and
+  remediation id as shadow columns (`ExternalRunId`, `RemediationId`). The shared Domain entity is unchanged.
+- The same transaction enqueues a `deployment.recorded` job. The worker calls `IOrchestrator.OnDeploymentAsync`
+  (Dev 2's verifier, recovery check and guard start there), so the orchestrator hears about the deployment even if
+  the API restarts.
+- After the commit:
+  - With a `remediationId`, `DeploymentRecorded` goes on that incident's timeline.
+  - Always, a lightweight `DeploymentRecorded` goes to the SignalR `overview` group, so the Deployments screen
+    refreshes. It is not stored, because IncidentEvents needs an incident.
+
+**Verdicts never flip.**
+- A stored verdict is always served from `DeploymentVerifications`.
+- Otherwise `IDeploymentVerifier.VerifyAsync` decides.
+  - Pending is returned and not stored.
+  - Any other verdict is inserted once, guarded by a unique index on `DeploymentId` where `Result <> 'Pending'`. The
+    stored row is then returned, so concurrent polls agree.
+
+**Fake verifier until Dev 2's AI-12 lands.** `Sentinel:Adapters:Verifier = Fake` registers
+`SimulatedDeploymentVerifier`. It reads the deployment from the database and answers Pending for
+`Sentinel:FakeVerifier:PendingSeconds` (default 20) after the report, then `Sentinel:FakeVerifier:Result`
+(`Passed`, `Failed` or `Inconclusive`, default Passed). Reasons start with `[simulated]`. When Dev 2 registers the
+real verifier, set `Verifier = Real`.
+
+```powershell
+$env:Sentinel__FakeVerifier__Result = "Failed"; dotnet run --project src/Sentinel.Api
+$env:SENTINEL_URL = "http://localhost:8080"; $env:SENTINEL_TOKEN = "<pipeline token>"
+.\deploy\sentinel-gate.ps1 <deploymentId>; $LASTEXITCODE      # 1
+```
+
+### Timing rules agreed with Dev 2 (deep-end S7, S8, T7)
+
+| Rule | Value |
+|---|---|
+| Post-deploy window | 60 s |
+| Window start | when `/version` on the target reports the deployed version (deploy.sh waits for this before reporting), plus a 10 s warm-up |
+| Baseline | the 60 s before the deploy |
+| Series | split by `service_version`, so old and new pods are never mixed |
+| Too little traffic | fewer than 50 requests in the window is Inconclusive; `synthetic-load.sh` provides the traffic on staging |
+| NFR-P5 | at most 4 min for staging, the gate and production (production starts when the reviewer approves) |
+
+The fake verifier's default of 20 s keeps rehearsals short. The real verifier uses the 60 s window, so the gate
+answers about 70 s after the report.
+
+### Offline fallback
+
+`.\scripts\fake-gate.ps1 pass|fail` still runs WireMock on :8080 with the mappings in `deploy/dev/fake-gate/`. It is
+only for working without the API (stop the API first, because both use :8080). `PL-T27.ps1` and `PL-T28.ps1` use the
+real API by default and the fallback with `-OfflineFakeGate`.
 
 ## Rollback
 
@@ -136,8 +202,8 @@ manual steps done first: push access, environments and the runner.
 |---|---|---|
 | PL-T25 | `PL-T25.ps1 -TestFile <regression test file>` | A broken regression test makes `payments-ci` fail, and the PR is BLOCKED |
 | PL-T26 | `PL-T26.ps1` | After a version bump: image in GHCR, staging deployed and reported |
-| PL-T27 | `PL-T27.ps1` | Fake gate in fail mode: `verify-staging` fails and `production` never runs |
-| PL-T28 | `PL-T28.ps1 [-Approve]` | The run sits in `waiting` with a production `pending_deployments` entry |
+| PL-T27 | `PL-T27.ps1 [-OfflineFakeGate]` | The API runs with `Sentinel__FakeVerifier__Result=Failed`: `verify-staging` fails and `production` never runs |
+| PL-T28 | `PL-T28.ps1 [-Approve] [-OfflineFakeGate]` | The run sits in `waiting` with a production `pending_deployments` entry |
 | PL-T29 | `PL-T29.ps1 -ImageTag 1.4.1-<sha>` | After a rollback dispatch, `/version` reports 1.4.1 and the deploy step takes ≤ 60 s |
 
 `backend-ci` lints every workflow with actionlint (`.github/actionlint.yaml` declares the `sentinel-demo` label)
@@ -148,3 +214,13 @@ Once `payments-ci` has run once, make it a required check:
 ```powershell
 gh api -X POST "repos/reagan203/sentinal-/branches/main/protection/required_status_checks/contexts" -f "contexts[]=payments-ci / build-test"
 ```
+
+## Automated gate tests (PL-16)
+
+| Id | Test |
+|---|---|
+| PL-T38 | `DeploymentGateTests`: POST is idempotent per (run, environment) and links version, sha, environment and remediation; validation and auth answers (400, 401, 403, 404); a verdict is stored once and never flips; `sentinel-gate.sh` and `sentinel-gate.ps1` against a Kestrel test server exit 0 for Passed and 1 for Failed, Inconclusive and no verdict (`GATE_TIMEOUT_SECONDS=3`) |
+| CT-13 | `SimulatedDeploymentVerifierContractTests`: Pending until the window has elapsed, on a real database |
+
+The bash cases need bash, curl and jq. They are skipped on a machine without them (Windows without jq) and always
+run in `backend-ci` on ubuntu-latest.

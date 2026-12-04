@@ -51,6 +51,12 @@ internal sealed class TelemetrySpanConfiguration : IEntityTypeConfiguration<Tele
 
 internal sealed class DeploymentConfiguration : IEntityTypeConfiguration<Deployment>
 {
+    /// <summary>PL-16: GitHub run id that reported the deployment (idempotency key with the environment). Shadow property.</summary>
+    public const string ExternalRunIdColumn = "ExternalRunId";
+
+    /// <summary>PL-16: remediation the deployment ships, when the pipeline reported one. Shadow property.</summary>
+    public const string RemediationIdColumn = "RemediationId";
+
     public void Configure(EntityTypeBuilder<Deployment> b)
     {
         b.ToTable("Deployments");
@@ -67,6 +73,12 @@ internal sealed class DeploymentConfiguration : IEntityTypeConfiguration<Deploym
         b.HasOne<Service>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<ServiceEnvironment>().WithMany().HasForeignKey(x => x.EnvironmentId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.ServiceId, x.EnvironmentId, x.StartedAt }).IsDescending(false, false, true);
+        // Shadow properties keep the shared Domain entity unchanged (same approach as Remediations.MergeCommitSha).
+        b.Property<long?>(ExternalRunIdColumn);
+        b.HasIndex(ExternalRunIdColumn, nameof(Deployment.EnvironmentId)).IsUnique().HasFilter("\"ExternalRunId\" IS NOT NULL");
+        b.Property<Guid?>(RemediationIdColumn);
+        b.HasIndex(RemediationIdColumn);
+        b.HasOne<Remediation>().WithMany().HasForeignKey(RemediationIdColumn).OnDelete(DeleteBehavior.SetNull);
     }
 }
 
@@ -106,6 +118,8 @@ internal sealed class DeploymentVerificationConfiguration : IEntityTypeConfigura
         b.EnumAsText<DeploymentVerification, VerificationResultKind>("DeploymentVerifications", nameof(DeploymentVerification.Result));
         b.Property(x => x.Reason).HasMaxLength(1000).IsRequired();
         b.HasOne<Deployment>().WithMany().HasForeignKey(x => x.DeploymentId).OnDelete(DeleteBehavior.Cascade);
+        // PL-16: a verdict is stored once and never flips. Pending rows (if anyone stores them) are not constrained.
+        b.HasIndex(x => x.DeploymentId).IsUnique().HasFilter("\"Result\" <> 'Pending'").HasDatabaseName("IX_DeploymentVerifications_DeploymentId_Verdict");
     }
 }
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sentinel.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Sentinel.Infrastructure.Deployments;
 using Sentinel.Infrastructure.Fakes;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Realtime;
@@ -64,6 +65,17 @@ public static class DependencyInjection
         else
         {
             Register<IIncidentStore, InMemoryIncidentStore>(services, adapters.Store, "Store", "PL-04");
+        }
+
+        // Verifier: the real one is Dev 2's (AI-12) and registers itself; Fake is the database-backed simulation (PL-16).
+        if (adapters.Verifier == AdapterMode.Fake)
+        {
+            services.EnsurePersistence(configuration);
+            services.AddOptions<FakeVerifierOptions>().Bind(configuration.GetSection(FakeVerifierOptions.SectionName))
+                .Validate(o => o.Result != Domain.VerificationResultKind.Pending, "Sentinel:FakeVerifier:Result must be Passed, Failed or Inconclusive.")
+                .Validate(o => o.PendingSeconds is >= 0 and <= 3600, "Sentinel:FakeVerifier:PendingSeconds must be 0..3600.")
+                .ValidateOnStart();
+            services.TryAddSingleton<IDeploymentVerifier, SimulatedDeploymentVerifier>();
         }
 
         services.AddOptions<EventOptions>().Bind(configuration.GetSection(EventOptions.SectionName));

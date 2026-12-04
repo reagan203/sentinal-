@@ -1,7 +1,8 @@
 # PL-T28: production waits for a required reviewer (pending_deployments) until approved (deep-end S5).
-param([switch]$Approve)
+# Default (PL-16): the real API on :8080 (fake verifier Passed). -OfflineFakeGate: the PL-12 WireMock fallback.
+param([switch]$Approve, [switch]$OfflineFakeGate)
 . "$PSScriptRoot/Common.ps1"
-& (Join-Path $Root 'scripts/fake-gate.ps1') pass
+if ($OfflineFakeGate) { & (Join-Path $Root 'scripts/fake-gate.ps1') pass }
 try {
     $before = Get-LatestRun 'payments-cd'
     gh workflow run payments-cd --repo $Repo --ref main
@@ -19,4 +20,4 @@ try {
     }
     Write-Result 'PL-T28' $waiting "run status=$status, pending production deployments=$(@($pending).Count)" $run.url
 }
-finally { & (Join-Path $Root 'scripts/fake-gate.ps1') down }
+finally { if ($OfflineFakeGate) { & (Join-Path $Root 'scripts/fake-gate.ps1') down } }
