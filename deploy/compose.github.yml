@@ -1,0 +1,22 @@
+# GitHub App overlay (PL-14): the worker opens fix PRs, dispatches rollbacks and polls runs on real GitHub.
+# Use it only once the App exists (docs/handover/manual-steps.md section 7), on top of compose.sentinel.yml:
+#   docker compose -f deploy/compose.sentinel.yml -f deploy/compose.github.yml --env-file .env up -d --wait
+# Needs in .env: SENTINEL_GITHUB_REPOSITORY, SENTINEL_GITHUB_APP_ID, SENTINEL_GITHUB_INSTALLATION_ID and
+# GITHUB_APP_KEY_FILE (path to the App's .pem on this machine; it is mounted read-only as a secret, never copied).
+name: sentinel
+
+services:
+  sentinel-worker:
+    environment:
+      Sentinel__Adapters__Pipeline: Real
+      SENTINEL_GITHUB_APP_ID: ${SENTINEL_GITHUB_APP_ID:?set SENTINEL_GITHUB_APP_ID}
+      SENTINEL_GITHUB_INSTALLATION_ID: ${SENTINEL_GITHUB_INSTALLATION_ID:?set SENTINEL_GITHUB_INSTALLATION_ID}
+      SENTINEL_GITHUB_REPOSITORY: ${SENTINEL_GITHUB_REPOSITORY:?set SENTINEL_GITHUB_REPOSITORY}
+      SENTINEL_GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app-key
+    secrets:
+      - source: github-app-key
+        target: github-app-key
+
+secrets:
+  github-app-key:
+    file: ${GITHUB_APP_KEY_FILE:?set GITHUB_APP_KEY_FILE to the GitHub App private key (.pem)}

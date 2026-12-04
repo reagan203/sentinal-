@@ -2,6 +2,8 @@
 # Sentinel, so the environment has no reviewers. Idempotent per key (deep-end O1): the concurrency group queues a
 # second dispatch with the same key, and the first step no-ops if the environment already runs the tag.
 name: payments-rollback
+# Sentinel finds the run it dispatched by this name (GitHub answers a dispatch with 204 and no run id; PL-14).
+run-name: "rollback ${{ inputs.image_tag }} ${{ inputs.idempotency_key }}"
 
 on:
   workflow_dispatch:

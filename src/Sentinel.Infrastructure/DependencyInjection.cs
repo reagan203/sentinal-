@@ -5,6 +5,7 @@ using Sentinel.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Sentinel.Infrastructure.Deployments;
 using Sentinel.Infrastructure.Fakes;
+using Sentinel.Infrastructure.GitHub;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Realtime;
 using Sentinel.Infrastructure.Sandbox;
@@ -38,6 +39,8 @@ public static class DependencyInjection
         }
 
         Register<IRepositoryReader, SnapshotRepositoryReader>(services, adapters.Repository, "Repository", "PL-11");
+        // GitHub identity first: the git workspace uses its token source (anonymous until the App's credentials are set).
+        services.AddSentinelGitHubAccess(configuration);
         if (adapters.Workspace == AdapterMode.Real)
         {
             services.AddSentinelPatchWorkspace(configuration);
@@ -56,7 +59,15 @@ public static class DependencyInjection
             Register<ISandboxRunner, ScriptedSandboxRunner>(services, adapters.Sandbox, "Sandbox", "PL-17");
         }
 
-        Register<IPipelineGateway, SimulatedPipelineGateway>(services, adapters.Pipeline, "Pipeline", "PL-14");
+        if (adapters.Pipeline == AdapterMode.Real)
+        {
+            services.AddSentinelPipelineGateway(configuration);
+        }
+        else
+        {
+            Register<IPipelineGateway, SimulatedPipelineGateway>(services, adapters.Pipeline, "Pipeline", "PL-14");
+        }
+
         if (adapters.Store == AdapterMode.Real)
         {
             services.EnsurePersistence(configuration);

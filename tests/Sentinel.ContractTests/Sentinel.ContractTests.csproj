@@ -14,6 +14,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="WireMock.Net" />
+    <PackageReference Include="Humanizer" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sentinel.Contracts\Sentinel.Contracts.csproj" />
@@ -26,6 +28,8 @@
     <Compile Include="..\Sentinel.IntegrationTests\Persistence\PostgresFixture.cs" Link="Persistence\PostgresFixture.cs" />
     <!-- Real sandbox image + fixture repository for CT-06 (PL-17). -->
     <Compile Include="..\Sentinel.IntegrationTests\Sandbox\SandboxTestEnvironment.cs" Link="Sandbox\SandboxTestEnvironment.cs" />
+    <!-- Stateful fake of api.github.com for CT-07 on the real gateway (PL-14). -->
+    <Compile Include="..\Sentinel.IntegrationTests\GitHub\FakeGitHub.cs" Link="GitHub\FakeGitHub.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ct14-pending.json" CopyToOutputDirectory="PreserveNewest" />
