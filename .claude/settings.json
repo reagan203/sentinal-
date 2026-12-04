@@ -1,0 +1,14 @@
+{
+  "attribution": { "commit": "", "pr": "" },
+  "includeCoAuthoredBy": false,
+  "permissions": {
+    "allow": [
+      "Bash(dotnet build:*)", "Bash(dotnet test:*)", "Bash(dotnet restore:*)", "Bash(dotnet ef:*)",
+      "Bash(dotnet new:*)", "Bash(dotnet sln:*)", "Bash(dotnet add:*)", "Bash(dotnet format:*)",
+      "Bash(docker compose:*)", "Bash(docker ps:*)", "Bash(docker logs:*)",
+      "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git checkout:*)",
+      "Bash(npx @stoplight/spectral-cli:*)"
+    ],
+    "deny": ["Read(./.env)", "Read(./**/*.pem)", "Read(./**/secrets/**)"]
+  }
+}
