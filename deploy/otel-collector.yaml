@@ -1,0 +1,87 @@
+# OpenTelemetry Collector (Dev 1). Telemetry guide 4.2 with deep-end corrections T1/T2 and PL-07 additions.
+# Metrics -> Prometheus exporter (:8889, scraped every 5 s). Logs and traces -> Sentinel OTLP/HTTP JSON ingest.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+  batch:
+    timeout: 2s
+  # Never forward Sentinel's own logs/spans back into Sentinel's ingest (feedback loop guard, PL-07).
+  filter/drop-sentinel:
+    error_mode: ignore
+    logs:
+      log_record:
+        - IsMatch(resource.attributes["service.name"], "^sentinel-.*")
+    traces:
+      span:
+        - IsMatch(resource.attributes["service.name"], "^sentinel-.*")
+  attributes/redact:
+    actions:
+      - key: db.connection_string
+        action: delete
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+  transform/redact:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(body, "(?i)bearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer ***")
+          - replace_pattern(body, "(?i)(password|pwd)=[^;\\s]*", "$$1=***")
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Deep-end T2: promote resource attributes to labels so service_name and deployment_environment exist.
+    # Collector 0.166 gates the old `resource_to_telemetry_conversion: enabled: true` off; resource_constant_labels is
+    # its replacement. Only bounded attributes are listed (deep-end T10).
+    resource_constant_labels:
+      included:
+        - service.name
+        - deployment.environment
+        - deployment.environment.name
+        - service.version
+    translation_strategy: UnderscoreEscapingWithSuffixes
+  otlphttp/sentinel:
+    encoding: json
+    logs_endpoint: ${env:SENTINEL_INGEST_URL}/api/v1/ingest/otlp/logs
+    traces_endpoint: ${env:SENTINEL_INGEST_URL}/api/v1/ingest/otlp/traces
+    headers:
+      Authorization: "Bearer ${env:COLLECTOR_TOKEN}"
+    retry_on_failure:
+      enabled: true
+    sending_queue:
+      enabled: true
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/drop-sentinel, attributes/redact, transform/redact, batch]
+      exporters: [otlphttp/sentinel]
+      # To see what arrives: exporters: [otlphttp/sentinel, debug]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/drop-sentinel, attributes/redact, batch]
+      exporters: [otlphttp/sentinel]

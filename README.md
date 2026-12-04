@@ -19,9 +19,25 @@ The source of truth is the SRS in [docs/srs](docs/srs).
 | k6 | latest |
 | Bruno or REST Client | any |
 
-## Quickstart
+## Quickstart (PowerShell)
 
-_Filled in by J-06 (developer compose stack)._
+```powershell
+Copy-Item .env.example .env          # safe dev defaults; set POSTGRES_PORT=5433 if a local Postgres owns 5432
+dotnet tool restore                  # dotnet-ef, reportgenerator
+.\scripts\dev.ps1 up                 # postgres, otel-collector, prometheus
+.\scripts\dev.ps1 wait               # polls every healthcheck (120 s budget)
+.\scripts\dev.ps1 migrate            # applies EF migrations once (PL-03)
+.\scripts\dev.ps1 api                # Sentinel API on http://localhost:8080 (loads .env)
+```
+
+Check the stack:
+
+- http://localhost:9090/targets: job `otel-collector` is UP (`sentinel-api` is UP once the API runs)
+- http://localhost:13133: Collector health, `{"status":"Server available"}`
+- Grafana (optional): `.\scripts\dev.ps1 up --profile observability`, then http://localhost:3000
+
+Other commands: `down`, `reset` (drops volumes), `logs <service>`, `ps`, `seed`, `worker`, `test`.
+`scripts/dev.sh` has the same subcommands for WSL and macOS.
 
 ## Repository map
 
