@@ -1745,6 +1745,7 @@
         "type": "Project",
         "dependencies": {
           "FluentValidation.DependencyInjectionExtensions": "[12.2.0, )",
+          "Microsoft.AspNetCore.Authentication.JwtBearer": "[10.0.15, )",
           "Microsoft.AspNetCore.OpenApi": "[10.0.15, )",
           "Scalar.AspNetCore": "[3.4.2, )",
           "Sentinel.Agents": "[1.0.0, )",
@@ -1812,6 +1813,15 @@
         "contentHash": "xIELkAgX5JXfmoDbK4EygPzXLC2mIxhIfaqxERZ7a1LvCSOIpnyU5JshI4/Siy3SGH9K4O6GOJOVUosTslYF1Q==",
         "dependencies": {
           "JsonPointer.Net": "7.1.0"
+        }
+      },
+      "Microsoft.AspNetCore.Authentication.JwtBearer": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "Y8VbPrQuABpTkMrqO/K2URdfqBBheri/YDcB+sO530arpqsy7vsd/go/YfEP8XaRkACWPQV2gPxedl7dnxp0zg==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.19.2"
         }
       },
       "Microsoft.AspNetCore.OpenApi": {

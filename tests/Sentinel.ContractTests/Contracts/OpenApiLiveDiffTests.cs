@@ -105,6 +105,10 @@ public sealed class OpenApiLiveDiffTests
     /// <summary>OpenAPI is mapped in Development only. No database is touched to render it.</summary>
     private sealed class DevelopmentApi : WebApplicationFactory<Sentinel.Api.Controllers.IngestController>
     {
-        protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("SENTINEL_JWT_KEY", "ct14-only-jwt-signing-key-0123456789abcdef");
+        }
     }
 }

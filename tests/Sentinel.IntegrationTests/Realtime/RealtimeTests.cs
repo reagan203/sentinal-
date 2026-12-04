@@ -137,6 +137,7 @@ public sealed class RealtimeTests(PostgresFixture postgres)
             .WithUrl(new Uri(api.Server.BaseAddress, "hubs/incidents"), o =>
             {
                 o.HttpMessageHandlerFactory = _ => api.Server.CreateHandler();
+                o.AccessTokenProvider = () => Task.FromResult<string?>(api.TokenFor(Sentinel.Domain.UserRole.Viewer));
                 o.Transports = HttpTransportType.LongPolling;
             })
             .Build();

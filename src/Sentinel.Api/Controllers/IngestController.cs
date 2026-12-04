@@ -12,7 +12,6 @@ namespace Sentinel.Api.Controllers;
 [ApiController]
 [Route("api/v1/ingest/otlp")]
 [Authorize(AuthenticationSchemes = CollectorTokenHandler.SchemeName)]
-[Consumes("application/json")]
 [RequestSizeLimit(MaxBodyBytes)]
 public sealed partial class IngestController(OtlpJsonParser parser, ITelemetryWriter writer, ILogger<IngestController> logger) : ControllerBase
 {
@@ -60,6 +59,11 @@ public sealed partial class IngestController(OtlpJsonParser parser, ITelemetryWr
 
     private async Task<JsonDocument?> ReadAsync(CancellationToken ct)
     {
+        if (!IsJson())
+        {
+            return null;
+        }
+
         try
         {
             return await JsonDocument.ParseAsync(Request.Body, cancellationToken: ct);
@@ -70,8 +74,15 @@ public sealed partial class IngestController(OtlpJsonParser parser, ITelemetryWr
         }
     }
 
-    private ObjectResult InvalidJson() =>
-        Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid OTLP JSON", detail: "The body is not valid JSON.");
+    // Checked here rather than with [Consumes]: a [Consumes] mismatch fails endpoint selection before this
+    // controller's collector-token scheme applies, so the caller would see 401 instead of 415.
+    private bool IsJson() =>
+        Microsoft.Net.Http.Headers.MediaTypeHeaderValue.TryParse(Request.ContentType, out var type) &&
+        type.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase);
+
+    private ObjectResult InvalidJson() => IsJson()
+        ? Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid OTLP JSON", detail: "The body is not valid JSON.")
+        : Problem(statusCode: StatusCodes.Status415UnsupportedMediaType, title: "Unsupported Media Type", detail: "Only OTLP/HTTP JSON (application/json) is accepted.");
 
     /// <summary>OTLP ExportLogsServiceResponse / ExportTraceServiceResponse shape.</summary>
     private static Dictionary<string, object> Partial(string counter, int rejected, string? error)

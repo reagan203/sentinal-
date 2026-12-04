@@ -21,6 +21,10 @@ public static class DemoSeeder
     public static readonly Guid ErrorRateRuleId = Guid.Parse("de7ec700-0000-4000-8000-000000000001");
     public static readonly Guid LatencyRuleId = Guid.Parse("de7ec700-0000-4000-8000-000000000002");
     public static readonly Guid PoolRuleId = Guid.Parse("de7ec700-0000-4000-8000-000000000003");
+    public static readonly Guid ApproverId = Guid.Parse("15e00000-0000-4000-8000-000000000001");
+    public static readonly Guid ViewerId = Guid.Parse("15e00000-0000-4000-8000-000000000002");
+    public const string ApproverEmail = "approver@acme.test";
+    public const string ViewerEmail = "viewer@acme.test";
 
     /// <summary>Additional seeding steps registered by later tasks (PL-06 adds users).</summary>
     public static async Task SeedAsync(SentinelDbContext db, IConfiguration configuration, IClock clock, ILogger logger, CancellationToken ct)
@@ -78,6 +82,30 @@ public static class DemoSeeder
                 InstallationId = long.TryParse(configuration["Sentinel:GitHub:InstallationId"], out var installation) ? installation : null,
             });
             created++;
+        }
+
+        // FR-25 users. The password comes from SENTINEL_SEED_PASSWORD (dev default in .env.example only).
+        var password = configuration["SENTINEL_SEED_PASSWORD"];
+        if (string.IsNullOrEmpty(password))
+        {
+            logger.LogWarning("SENTINEL_SEED_PASSWORD is not set; seeded users were not created");
+        }
+        else
+        {
+            foreach (var (id, email, name, role) in new[]
+                     {
+                         (ApproverId, ApproverEmail, "Asha Approver", UserRole.Approver),
+                         (ViewerId, ViewerEmail, "Victor Viewer", UserRole.Viewer),
+                     })
+            {
+                if (!await db.Users.AnyAsync(u => u.Id == id, ct))
+                {
+                    var user = new User { Id = id, Email = email, Name = name, Role = role, CreatedAt = now };
+                    user.PasswordHash = Auth.UserAccounts.Hash(user, password);
+                    db.Users.Add(user);
+                    created++;
+                }
+            }
         }
 
         await db.SaveChangesAsync(ct);
