@@ -15,6 +15,7 @@ using Sentinel.Infrastructure;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Realtime;
 using Sentinel.Infrastructure.Telemetry;
+using Sentinel.Infrastructure.Jobs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +29,7 @@ builder.Services.AddSentinelPersistence(builder.Configuration);
 builder.Services.AddSentinelAdapters(builder.Configuration);
 builder.Services.AddSentinelTelemetryIngest(builder.Configuration);
 builder.Services.AddSentinelReadModels(builder.Configuration);
+builder.Services.AddSentinelJobQueue(builder.Configuration);
 
 // Realtime (PL-09): the hub is a doorbell; IncidentEvents in Postgres is the source of truth.
 builder.Services.AddSignalR();
