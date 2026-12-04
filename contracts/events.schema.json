@@ -1,0 +1,934 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sentinel.local/contracts/events.schema.json",
+  "title": "Sentinel incident event envelope",
+  "description": "SignalR and timeline envelope (SRS 10.3) with the 18 event payloads of SRS 10.2. Events carry ids and short summaries only (deep-end R2); details are fetched over REST. Payload is at most 16 KB.",
+  "type": "object",
+  "required": [
+    "incidentId",
+    "incidentKey",
+    "sequence",
+    "type",
+    "occurredAt",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "incidentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "incidentKey": {
+      "type": "string",
+      "pattern": "^INC-[0-9]+$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Per-incident, gap-free, strictly increasing."
+    },
+    "type": {
+      "enum": [
+        "IncidentDetected",
+        "IncidentStateChanged",
+        "InvestigationStarted",
+        "AgentStarted",
+        "AgentCompleted",
+        "EvidenceCollected",
+        "FindingCreated",
+        "RemediationGenerated",
+        "ValidationCompleted",
+        "ApprovalRequired",
+        "ApprovalRecorded",
+        "PullRequestOpened",
+        "PipelineStageChanged",
+        "DeploymentRecorded",
+        "DeploymentVerified",
+        "RollbackTriggered",
+        "IncidentEscalated",
+        "IncidentResolved"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "IncidentDetected"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/IncidentDetectedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "IncidentStateChanged"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/IncidentStateChangedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "InvestigationStarted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/InvestigationStartedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "AgentStarted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/AgentStartedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "AgentCompleted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/AgentCompletedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "EvidenceCollected"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/EvidenceCollectedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "FindingCreated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/FindingCreatedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "RemediationGenerated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/RemediationGeneratedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ValidationCompleted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/ValidationCompletedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ApprovalRequired"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/ApprovalRequiredPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ApprovalRecorded"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/ApprovalRecordedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "PullRequestOpened"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/PullRequestOpenedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "PipelineStageChanged"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/PipelineStageChangedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "DeploymentRecorded"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/DeploymentRecordedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "DeploymentVerified"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/DeploymentVerifiedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "RollbackTriggered"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/RollbackTriggeredPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "IncidentEscalated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/IncidentEscalatedPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "IncidentResolved"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/IncidentResolvedPayload"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "IncidentState": {
+      "enum": [
+        "Detected",
+        "Investigating",
+        "Diagnosing",
+        "AnalyzingCode",
+        "Remediating",
+        "Validating",
+        "AwaitingApproval",
+        "Approved",
+        "PullRequestOpened",
+        "CIRunning",
+        "DeployingStaging",
+        "VerifyingStaging",
+        "AwaitingProductionApproval",
+        "DeployingProduction",
+        "VerifyingRecovery",
+        "Resolved",
+        "Closed",
+        "NeedsHumanInvestigation",
+        "Escalated",
+        "ValidationFailed",
+        "Rejected",
+        "CIFailed",
+        "StagingRegression",
+        "RollingBack",
+        "RolledBack"
+      ]
+    },
+    "IncidentDetectedPayload": {
+      "type": "object",
+      "required": [
+        "incidentId",
+        "serviceId",
+        "severity",
+        "rule",
+        "triggeringValue"
+      ],
+      "properties": {
+        "incidentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "serviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "severity": {
+          "enum": [
+            "Low",
+            "Medium",
+            "High",
+            "Critical"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "triggeringValue": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "IncidentStateChangedPayload": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/IncidentState"
+        },
+        "to": {
+          "$ref": "#/$defs/IncidentState"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "InvestigationStartedPayload": {
+      "type": "object",
+      "required": [
+        "investigationId"
+      ],
+      "properties": {
+        "investigationId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AgentStartedPayload": {
+      "type": "object",
+      "required": [
+        "agentRunId",
+        "agent"
+      ],
+      "properties": {
+        "agentRunId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "agent": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "AgentCompletedPayload": {
+      "type": "object",
+      "required": [
+        "agentRunId",
+        "agent",
+        "succeeded",
+        "summary",
+        "durationMs",
+        "tokens"
+      ],
+      "properties": {
+        "agentRunId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "agent": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "succeeded": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Short human summary (deep-end R2: no diffs or log dumps)."
+        },
+        "durationMs": {
+          "type": "integer"
+        },
+        "tokens": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EvidenceCollectedPayload": {
+      "type": "object",
+      "required": [
+        "evidenceId",
+        "type",
+        "source",
+        "summary"
+      ],
+      "properties": {
+        "evidenceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "type": {
+          "enum": [
+            "Metric",
+            "Log",
+            "Trace",
+            "Deployment",
+            "Commit",
+            "CodeRef"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Short human summary (deep-end R2: no diffs or log dumps)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "FindingCreatedPayload": {
+      "type": "object",
+      "required": [
+        "findingId",
+        "kind",
+        "confidence",
+        "evidenceIds"
+      ],
+      "properties": {
+        "findingId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "enum": [
+            "Hypothesis",
+            "RootCause",
+            "CodeLocation"
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evidenceIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Short human summary (deep-end R2: no diffs or log dumps)."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Short human summary (deep-end R2: no diffs or log dumps)."
+        },
+        "disproof": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "RemediationGeneratedPayload": {
+      "type": "object",
+      "required": [
+        "remediationId",
+        "filesChanged",
+        "linesChanged"
+      ],
+      "properties": {
+        "remediationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "filesChanged": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "linesChanged": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ValidationCompletedPayload": {
+      "type": "object",
+      "required": [
+        "validationRunId",
+        "outcome",
+        "passed",
+        "failed",
+        "durationMs"
+      ],
+      "properties": {
+        "validationRunId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "outcome": {
+          "enum": [
+            "Passed",
+            "Failed",
+            "Inconclusive"
+          ]
+        },
+        "passed": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "durationMs": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ApprovalRequiredPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "remediationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rollbackId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "remediationId"
+          ]
+        },
+        {
+          "required": [
+            "rollbackId"
+          ]
+        }
+      ]
+    },
+    "ApprovalRecordedPayload": {
+      "type": "object",
+      "required": [
+        "approvalId",
+        "decision",
+        "userId"
+      ],
+      "properties": {
+        "approvalId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "decision": {
+          "enum": [
+            "Approved",
+            "Rejected"
+          ]
+        },
+        "userId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "PullRequestOpenedPayload": {
+      "type": "object",
+      "required": [
+        "number",
+        "url",
+        "branch"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "PipelineStageChangedPayload": {
+      "type": "object",
+      "required": [
+        "pipelineRunId",
+        "workflow",
+        "status",
+        "url"
+      ],
+      "properties": {
+        "pipelineRunId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "workflow": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "job": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        },
+        "status": {
+          "enum": [
+            "Queued",
+            "InProgress",
+            "Completed"
+          ]
+        },
+        "conclusion": {
+          "enum": [
+            "Success",
+            "Failure",
+            "Cancelled",
+            "Skipped",
+            "TimedOut",
+            "ActionRequired",
+            "Neutral",
+            "Stale",
+            null
+          ]
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "DeploymentRecordedPayload": {
+      "type": "object",
+      "required": [
+        "deploymentId",
+        "environment",
+        "version",
+        "commitSha",
+        "type"
+      ],
+      "properties": {
+        "deploymentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "environment": {
+          "enum": [
+            "staging",
+            "production"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "commitSha": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "type": {
+          "enum": [
+            "Normal",
+            "Fix",
+            "Rollback"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "DeploymentVerifiedPayload": {
+      "type": "object",
+      "required": [
+        "deploymentId",
+        "result",
+        "baseline",
+        "post"
+      ],
+      "properties": {
+        "deploymentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "result": {
+          "enum": [
+            "Pending",
+            "Passed",
+            "Failed",
+            "Inconclusive"
+          ]
+        },
+        "baseline": {
+          "type": "object",
+          "properties": {
+            "errorRate": {
+              "type": "number"
+            },
+            "p95Ms": {
+              "type": "number"
+            },
+            "poolPct": {
+              "type": "number"
+            },
+            "requests": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "post": {
+          "type": "object",
+          "properties": {
+            "errorRate": {
+              "type": "number"
+            },
+            "p95Ms": {
+              "type": "number"
+            },
+            "poolPct": {
+              "type": "number"
+            },
+            "requests": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "RollbackTriggeredPayload": {
+      "type": "object",
+      "required": [
+        "deploymentId",
+        "targetVersion"
+      ],
+      "properties": {
+        "deploymentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "targetVersion": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "IncidentEscalatedPayload": {
+      "type": "object",
+      "required": [
+        "reason",
+        "lastState"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Short human summary (deep-end R2: no diffs or log dumps)."
+        },
+        "lastState": {
+          "$ref": "#/$defs/IncidentState"
+        }
+      },
+      "additionalProperties": false
+    },
+    "IncidentResolvedPayload": {
+      "type": "object",
+      "required": [
+        "resolvedAt",
+        "durationSeconds"
+      ],
+      "properties": {
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

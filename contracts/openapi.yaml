@@ -1,0 +1,2719 @@
+# Sentinel API contract (SRS 10.1). Shared: changes need all three developers.
+openapi: "3.1.0"
+info:
+  title: "Sentinel API"
+  version: "1.0.0"
+  description: "Sentinel REST API (SRS 10.1). Source of truth for the server (CT-14) and the generated web client."
+  contact:
+    name: "Sentinel team"
+    url: "https://github.com/reagan203/sentinal-"
+  license:
+    name: "Proprietary"
+    identifier: "LicenseRef-Proprietary"
+servers:
+  - url: "http://localhost:8080/api/v1"
+    description: "Local development"
+security:
+  - bearerAuth: []
+tags:
+  - name: "auth"
+    description: "Login and current user."
+  - name: "projects"
+    description: "Projects, services registration and repositories."
+  - name: "services"
+    description: "Service health, metrics and detection rules."
+  - name: "telemetry-ingest"
+    description: "OTLP ingest from the Collector."
+  - name: "incidents"
+    description: "Incidents, timeline, evidence, findings and reports."
+  - name: "remediations"
+    description: "Fixes, validation and approval."
+  - name: "deployments"
+    description: "Deployments, verification gate and rollbacks."
+  - name: "webhooks"
+    description: "GitHub webhooks."
+  - name: "system"
+    description: "Health, version and environments."
+paths:
+  /auth/login:
+    post:
+      operationId: "login"
+      tags:
+        - "auth"
+      summary: "Issue a JWT for a seeded user"
+      description: "Issue a JWT for a seeded user."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      security: []
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/me:
+    get:
+      operationId: "getCurrentUser"
+      tags:
+        - "auth"
+      summary: "Current user and role"
+      description: "Current user and role."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /projects:
+    post:
+      operationId: "createProject"
+      tags:
+        - "projects"
+      summary: "Create a project"
+      description: "Create a project."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: "listProjects"
+      tags:
+        - "projects"
+      summary: "List projects"
+      description: "List projects."
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedProject"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /projects/{id}:
+    get:
+      operationId: "getProject"
+      tags:
+        - "projects"
+      summary: "Project details with services and repositories"
+      description: "Project details with services and repositories."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /projects/{id}/services:
+    post:
+      operationId: "createService"
+      tags:
+        - "projects"
+      summary: "Register a monitored service"
+      description: "Register a monitored service."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateServiceRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Service"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /projects/{id}/repositories:
+    post:
+      operationId: "connectRepository"
+      tags:
+        - "projects"
+      summary: "Connect a GitHub repository"
+      description: "Connect a GitHub repository."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectRepositoryRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /services/{id}:
+    get:
+      operationId: "getService"
+      tags:
+        - "services"
+      summary: "Service details"
+      description: "Service details."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Service"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /services/{id}/health:
+    get:
+      operationId: "getServiceHealth"
+      tags:
+        - "services"
+      summary: "Current health: error rate, p95, pool %"
+      description: "Current health: error rate, p95, pool %."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: "environment"
+          in: "query"
+          required: false
+          description: "staging or production (default production)."
+          schema:
+            type: "string"
+            enum:
+              - "staging"
+              - "production"
+            default: "production"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceHealth"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /services/{id}/metrics:
+    get:
+      operationId: "getServiceMetrics"
+      tags:
+        - "services"
+      summary: "Metric series for charts"
+      description: "Metric series for charts."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: "name"
+          in: "query"
+          required: true
+          description: "Logical metric name."
+          schema:
+            type: "string"
+            enum:
+              - "error_rate"
+              - "request_rate"
+              - "request_count"
+              - "p95_latency_ms"
+              - "pool_in_use"
+              - "pool_max"
+              - "pool_usage_pct"
+              - "traffic_absent"
+        - name: "from"
+          in: "query"
+          required: false
+          description: "Window start (default now - 30 min)."
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "to"
+          in: "query"
+          required: false
+          description: "Window end (default now)."
+          schema:
+            type: "string"
+            format: "date-time"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetricSeries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /repositories/{id}:
+    get:
+      operationId: "getRepository"
+      tags:
+        - "projects"
+      summary: "Repository details"
+      description: "Repository details."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /services/{id}/detection-rules:
+    get:
+      operationId: "listDetectionRules"
+      tags:
+        - "services"
+      summary: "List detection rules"
+      description: "List detection rules."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/DetectionRule"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /services/{id}/detection-rules/{ruleId}:
+    put:
+      operationId: "updateDetectionRule"
+      tags:
+        - "services"
+      summary: "Update rule thresholds"
+      description: "Update rule thresholds."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: "ruleId"
+          in: "path"
+          required: true
+          description: "Rule id."
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDetectionRuleRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetectionRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /ingest/otlp/logs:
+    post:
+      operationId: "ingestOtlpLogs"
+      tags:
+        - "telemetry-ingest"
+      summary: "OTLP/HTTP JSON logs from the Collector"
+      description: "Accepts OTLP/HTTP JSON logs (gzip allowed). Secrets are redacted before storage."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtlpExportRequest"
+      security:
+        - collectorToken: []
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OtlpExportResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: "Body over 8 MB."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "415":
+          description: "Only application/json is accepted."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /ingest/otlp/traces:
+    post:
+      operationId: "ingestOtlpTraces"
+      tags:
+        - "telemetry-ingest"
+      summary: "OTLP/HTTP JSON traces from the Collector"
+      description: "Accepts OTLP/HTTP JSON traces (gzip allowed). Secrets are redacted before storage."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtlpExportRequest"
+      security:
+        - collectorToken: []
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OtlpExportResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: "Body over 8 MB."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "415":
+          description: "Only application/json is accepted."
+          content:
+            "application/problem+json":
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /incidents:
+    post:
+      operationId: "createIncident"
+      tags:
+        - "incidents"
+      summary: "Create an incident (manual or detection)"
+      description: "Create an incident (manual or detection)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateIncidentRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: "listIncidents"
+      tags:
+        - "incidents"
+      summary: "List incidents"
+      description: "List incidents."
+      parameters:
+        - name: "status"
+          in: "query"
+          required: false
+          description: "Filter by state."
+          schema:
+            $ref: "#/components/schemas/IncidentState"
+        - name: "severity"
+          in: "query"
+          required: false
+          description: "Filter by severity."
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedIncidentSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /incidents/{id}:
+    get:
+      operationId: "getIncident"
+      tags:
+        - "incidents"
+      summary: "Incident details and current state"
+      description: "Incident details and current state."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /incidents/{id}/timeline:
+    get:
+      operationId: "getIncidentTimeline"
+      tags:
+        - "incidents"
+      summary: "Persisted event stream ordered by sequence"
+      description: "Persisted event stream ordered by sequence."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+        - name: "afterSequence"
+          in: "query"
+          required: false
+          description: "Only events with a sequence greater than this (reconnect gap fill, deep-end R1)."
+          schema:
+            type: "integer"
+            format: "int64"
+            minimum: 0
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/IncidentEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /incidents/{id}/investigate:
+    post:
+      operationId: "investigateIncident"
+      tags:
+        - "incidents"
+      summary: "Start or restart the investigation"
+      description: "Start or restart the investigation."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Accepted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /incidents/{id}/close:
+    post:
+      operationId: "closeIncident"
+      tags:
+        - "incidents"
+      summary: "Close the incident"
+      description: "Close the incident."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /incidents/{id}/evidence:
+    get:
+      operationId: "getIncidentEvidence"
+      tags:
+        - "incidents"
+      summary: "Collected evidence"
+      description: "Collected evidence."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Evidence"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /incidents/{id}/findings:
+    get:
+      operationId: "getIncidentFindings"
+      tags:
+        - "incidents"
+      summary: "Hypotheses and conclusions"
+      description: "Hypotheses and conclusions."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Finding"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /incidents/{id}/agents:
+    get:
+      operationId: "getIncidentAgentRuns"
+      tags:
+        - "incidents"
+      summary: "Agent run history"
+      description: "Agent run history."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/AgentRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /incidents/{id}/remediations:
+    get:
+      operationId: "getIncidentRemediations"
+      tags:
+        - "incidents"
+      summary: "Proposed fixes"
+      description: "Proposed fixes."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Remediation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /incidents/{id}/report:
+    get:
+      operationId: "getIncidentReport"
+      tags:
+        - "incidents"
+      summary: "Incident report as markdown"
+      description: "Incident report as markdown."
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            text/markdown:
+              schema:
+                type: "string"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /remediations/{id}:
+    get:
+      operationId: "getRemediation"
+      tags:
+        - "remediations"
+      summary: "Remediation details"
+      description: "Remediation details."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Remediation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /remediations/{id}/diff:
+    get:
+      operationId: "getRemediationDiff"
+      tags:
+        - "remediations"
+      summary: "Unified diff"
+      description: "Unified diff."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            text/x-diff:
+              schema:
+                type: "string"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /remediations/{id}/validation:
+    get:
+      operationId: "getRemediationValidation"
+      tags:
+        - "remediations"
+      summary: "Sandbox results"
+      description: "Sandbox results."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/ValidationRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /remediations/{id}/approve:
+    post:
+      operationId: "approveRemediation"
+      tags:
+        - "remediations"
+      summary: "Approve (Approver role, validation Passed)"
+      description: "Approve (Approver role, validation Passed)."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /remediations/{id}/reject:
+    post:
+      operationId: "rejectRemediation"
+      tags:
+        - "remediations"
+      summary: "Reject with a reason"
+      description: "Reject with a reason."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /remediations/{id}/pipeline:
+    get:
+      operationId: "getRemediationPipeline"
+      tags:
+        - "remediations"
+      summary: "PR and CI/CD runs for this fix"
+      description: "PR and CI/CD runs for this fix."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemediationPipeline"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /deployments:
+    post:
+      operationId: "recordDeployment"
+      tags:
+        - "deployments"
+      summary: "Pipeline reports a deployment"
+      description: "Called by cd.yml and rollback.yml with the pipeline token. Emits DeploymentRecorded."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeploymentReport"
+      security:
+        - bearerAuth: []
+        - pipelineToken: []
+      responses:
+        "201":
+          description: "Created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeploymentCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /services/{id}/deployments:
+    get:
+      operationId: "listServiceDeployments"
+      tags:
+        - "deployments"
+      summary: "Deployment history per environment"
+      description: "Deployment history per environment."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: "environment"
+          in: "query"
+          required: false
+          description: "staging or production."
+          schema:
+            type: "string"
+            enum:
+              - "staging"
+              - "production"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/Deployment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /deployments/{id}:
+    get:
+      operationId: "getDeployment"
+      tags:
+        - "deployments"
+      summary: "Deployment details"
+      description: "Deployment details."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deployment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /deployments/{id}/verification:
+    get:
+      operationId: "getDeploymentVerification"
+      tags:
+        - "deployments"
+      summary: "Gate verdict"
+      description: "Pending until the post-deploy window has elapsed; then Passed, Failed or Inconclusive. Polled by sentinel-gate.sh every 5 s."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      security:
+        - bearerAuth: []
+        - pipelineToken: []
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Verification"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /services/{id}/rollback:
+    post:
+      operationId: "proposeRollback"
+      tags:
+        - "deployments"
+      summary: "Propose a rollback"
+      description: "Propose a rollback."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RollbackRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rollback"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /rollbacks/{id}/approve:
+    post:
+      operationId: "approveRollback"
+      tags:
+        - "deployments"
+      summary: "Approve and dispatch the rollback workflow"
+      description: "Approve and dispatch the rollback workflow."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rollback"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /webhooks/github:
+    post:
+      operationId: "receiveGitHubWebhook"
+      tags:
+        - "webhooks"
+      summary: "GitHub workflow_run, workflow_job and pull_request events"
+      description: "Verifies the HMAC on the raw body, stores the delivery, returns 202 and processes asynchronously (deep-end O6)."
+      parameters:
+        - name: "X-Hub-Signature-256"
+          in: "header"
+          required: true
+          description: "HMAC SHA-256 of the raw body with the webhook secret: sha256=<hex>."
+          schema:
+            type: "string"
+        - name: "X-GitHub-Event"
+          in: "header"
+          required: true
+          description: "Event name."
+          schema:
+            type: "string"
+        - name: "X-GitHub-Delivery"
+          in: "header"
+          required: true
+          description: "Unique delivery id (idempotency key)."
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      security: []
+      responses:
+        "202":
+          description: "Accepted (or duplicate delivery, ignored)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Accepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /environments:
+    get:
+      operationId: "listEnvironments"
+      tags:
+        - "system"
+      summary: "Staging and production status"
+      description: "Staging and production status."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/EnvironmentStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /health:
+    get:
+      operationId: "getHealth"
+      tags:
+        - "system"
+      summary: "Sentinel liveness"
+      description: "Sentinel liveness."
+      security: []
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /version:
+    get:
+      operationId: "getVersion"
+      tags:
+        - "system"
+      summary: "Sentinel build version"
+      description: "Sentinel build version."
+      security: []
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionResponse"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+      description: "JWT from POST /auth/login."
+    collectorToken:
+      type: "http"
+      scheme: "bearer"
+      description: "Shared token configured in the OTel Collector (Sentinel:Ingest:CollectorToken)."
+    pipelineToken:
+      type: "http"
+      scheme: "bearer"
+      description: "SENTINEL_PIPELINE_TOKEN; accepted only on POST /deployments and GET /deployments/{id}/verification."
+  parameters:
+    Id:
+      name: "id"
+      in: "path"
+      required: true
+      description: "Resource id (uuid)."
+      schema:
+        type: "string"
+        format: "uuid"
+    IncidentId:
+      name: "id"
+      in: "path"
+      required: true
+      description: "Incident id (uuid) or key (INC-1042)."
+      schema:
+        type: "string"
+    Page:
+      name: "page"
+      in: "query"
+      required: false
+      description: "1-based page."
+      schema:
+        type: "integer"
+        format: "int32"
+        minimum: 1
+        default: 1
+    PageSize:
+      name: "pageSize"
+      in: "query"
+      required: false
+      description: "Page size, max 100."
+      schema:
+        type: "integer"
+        format: "int32"
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    BadRequest:
+      description: "Validation failed."
+      content:
+        "application/problem+json":
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Unauthorized:
+      description: "Missing or invalid credentials."
+      content:
+        "application/problem+json":
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Forbidden:
+      description: "Authenticated but not allowed (role)."
+      content:
+        "application/problem+json":
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    NotFound:
+      description: "Resource not found."
+      content:
+        "application/problem+json":
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Conflict:
+      description: "The resource is not in a state that allows this action."
+      content:
+        "application/problem+json":
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    TooManyRequests:
+      description: "Rate limit exceeded."
+      content:
+        "application/problem+json":
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+  schemas:
+    ProblemDetails:
+      type: "object"
+      description: "RFC 9457 problem details. Every error response uses application/problem+json."
+      required:
+        - "title"
+        - "status"
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+          format: "int32"
+        detail:
+          type: "string"
+        instance:
+          type: "string"
+        traceId:
+          type: "string"
+        errors:
+          type: "object"
+          description: "Validation errors by field (400 only)."
+          additionalProperties:
+            type: "array"
+            items:
+              type: "string"
+      example:
+        type: "https://tools.ietf.org/html/rfc9110#section-15.5.5"
+        title: "Not Found"
+        status: 404
+        detail: "Incident 'INC-9999' was not found."
+        traceId: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    Severity:
+      type: "string"
+      enum:
+        - "Low"
+        - "Medium"
+        - "High"
+        - "Critical"
+    IncidentState:
+      type: "string"
+      enum:
+        - "Detected"
+        - "Investigating"
+        - "Diagnosing"
+        - "AnalyzingCode"
+        - "Remediating"
+        - "Validating"
+        - "AwaitingApproval"
+        - "Approved"
+        - "PullRequestOpened"
+        - "CIRunning"
+        - "DeployingStaging"
+        - "VerifyingStaging"
+        - "AwaitingProductionApproval"
+        - "DeployingProduction"
+        - "VerifyingRecovery"
+        - "Resolved"
+        - "Closed"
+        - "NeedsHumanInvestigation"
+        - "Escalated"
+        - "ValidationFailed"
+        - "Rejected"
+        - "CIFailed"
+        - "StagingRegression"
+        - "RollingBack"
+        - "RolledBack"
+      description: "The 25 lifecycle states (SRS 6)."
+    UserRole:
+      type: "string"
+      enum:
+        - "Approver"
+        - "Viewer"
+    EvidenceType:
+      type: "string"
+      enum:
+        - "Metric"
+        - "Log"
+        - "Trace"
+        - "Deployment"
+        - "Commit"
+        - "CodeRef"
+    FindingKind:
+      type: "string"
+      enum:
+        - "Hypothesis"
+        - "RootCause"
+        - "CodeLocation"
+    DeploymentType:
+      type: "string"
+      enum:
+        - "Normal"
+        - "Fix"
+        - "Rollback"
+    DeploymentStatus:
+      type: "string"
+      enum:
+        - "InProgress"
+        - "Succeeded"
+        - "Failed"
+    VerificationResultKind:
+      type: "string"
+      enum:
+        - "Pending"
+        - "Passed"
+        - "Failed"
+        - "Inconclusive"
+    ValidationOutcome:
+      type: "string"
+      enum:
+        - "Passed"
+        - "Failed"
+        - "Inconclusive"
+    DetectionRuleKind:
+      type: "string"
+      enum:
+        - "ErrorRate"
+        - "LatencyP95"
+        - "PoolUsage"
+    HealthStatus:
+      type: "string"
+      enum:
+        - "Healthy"
+        - "Degraded"
+        - "Critical"
+    User:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "email"
+        - "role"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        email:
+          type: "string"
+          format: "email"
+        role:
+          $ref: "#/components/schemas/UserRole"
+      example:
+        id: "15e00000-0000-4000-8000-000000000001"
+        name: "Asha Approver"
+        email: "approver@acme.test"
+        role: "Approver"
+    LoginRequest:
+      type: "object"
+      required:
+        - "email"
+        - "password"
+      properties:
+        email:
+          type: "string"
+          format: "email"
+        password:
+          type: "string"
+          minLength: 1
+      example:
+        email: "approver@acme.test"
+        password: "change-me"
+    LoginResponse:
+      type: "object"
+      required:
+        - "accessToken"
+        - "expiresAt"
+        - "user"
+      properties:
+        accessToken:
+          type: "string"
+        expiresAt:
+          type: "string"
+          format: "date-time"
+        user:
+          $ref: "#/components/schemas/User"
+    Project:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        createdAt:
+          type: "string"
+          format: "date-time"
+      example:
+        id: "5e6d0a2b-0000-4000-8000-000000000001"
+        name: "Acme Payments"
+        createdAt: "2026-11-28T09:00:00Z"
+    ProjectDetail:
+      type: "object"
+      required:
+        - "id"
+        - "name"
+        - "createdAt"
+        - "services"
+        - "repositories"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        createdAt:
+          type: "string"
+          format: "date-time"
+        services:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Service"
+        repositories:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Repository"
+    CreateProjectRequest:
+      type: "object"
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+      example:
+        name: "Acme Payments"
+    Environment:
+      type: "object"
+      required:
+        - "id"
+        - "serviceId"
+        - "name"
+        - "baseUrl"
+        - "requiresApproval"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        serviceId:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+          enum:
+            - "staging"
+            - "production"
+        baseUrl:
+          type: "string"
+          format: "uri"
+        requiresApproval:
+          type: "boolean"
+    EnvironmentInput:
+      type: "object"
+      required:
+        - "name"
+        - "baseUrl"
+        - "requiresApproval"
+      properties:
+        name:
+          type: "string"
+          enum:
+            - "staging"
+            - "production"
+        baseUrl:
+          type: "string"
+          format: "uri"
+        requiresApproval:
+          type: "boolean"
+    Service:
+      type: "object"
+      required:
+        - "id"
+        - "projectId"
+        - "name"
+        - "language"
+        - "createdAt"
+        - "environments"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        projectId:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        language:
+          type: "string"
+        createdAt:
+          type: "string"
+          format: "date-time"
+        environments:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Environment"
+      example:
+        id: "5e6d0a2b-0000-4000-8000-000000000101"
+        projectId: "5e6d0a2b-0000-4000-8000-000000000001"
+        name: "payments-api"
+        language: "C#"
+        createdAt: "2026-11-28T09:00:00Z"
+        environments:
+          - id: "5e6d0a2b-0000-4000-8000-000000000201"
+            serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+            name: "staging"
+            baseUrl: "http://localhost:5101"
+            requiresApproval: false
+          - id: "5e6d0a2b-0000-4000-8000-000000000202"
+            serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+            name: "production"
+            baseUrl: "http://localhost:5201"
+            requiresApproval: true
+    CreateServiceRequest:
+      type: "object"
+      required:
+        - "name"
+        - "language"
+        - "environments"
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 100
+        language:
+          type: "string"
+        environments:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/EnvironmentInput"
+      example:
+        name: "payments-api"
+        language: "C#"
+        environments:
+          - name: "staging"
+            baseUrl: "http://localhost:5101"
+            requiresApproval: false
+          - name: "production"
+            baseUrl: "http://localhost:5201"
+            requiresApproval: true
+    ServiceHealth:
+      type: "object"
+      required:
+        - "serviceId"
+        - "environment"
+        - "errorRate"
+        - "p95Ms"
+        - "poolPct"
+        - "requestRate"
+        - "status"
+        - "simulated"
+        - "observedAt"
+      properties:
+        serviceId:
+          type: "string"
+          format: "uuid"
+        environment:
+          type: "string"
+        errorRate:
+          type: "number"
+          format: "double"
+        p95Ms:
+          type: "number"
+          format: "double"
+        poolPct:
+          type: "number"
+          format: "double"
+        requestRate:
+          type: "number"
+          format: "double"
+        status:
+          $ref: "#/components/schemas/HealthStatus"
+        simulated:
+          type: "boolean"
+          description: "True when values come from the fixture telemetry adapter (SRS 2.5)."
+        observedAt:
+          type: "string"
+          format: "date-time"
+      example:
+        serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+        environment: "production"
+        errorRate: 0.428
+        p95Ms: 3120
+        poolPct: 100
+        requestRate: 20.1
+        status: "Critical"
+        simulated: false
+        observedAt: "2026-11-28T14:33:10Z"
+    MetricPoint:
+      type: "object"
+      required:
+        - "timestamp"
+        - "value"
+        - "labels"
+      properties:
+        timestamp:
+          type: "string"
+          format: "date-time"
+        value:
+          type: "number"
+          format: "double"
+        labels:
+          type: "object"
+          additionalProperties:
+            type: "string"
+    MetricSeries:
+      type: "object"
+      required:
+        - "serviceId"
+        - "name"
+        - "from"
+        - "to"
+        - "simulated"
+        - "points"
+      properties:
+        serviceId:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        from:
+          type: "string"
+          format: "date-time"
+        to:
+          type: "string"
+          format: "date-time"
+        simulated:
+          type: "boolean"
+        points:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/MetricPoint"
+    Repository:
+      type: "object"
+      required:
+        - "id"
+        - "projectId"
+        - "provider"
+        - "owner"
+        - "name"
+        - "defaultBranch"
+        - "installationId"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        projectId:
+          type: "string"
+          format: "uuid"
+        provider:
+          type: "string"
+        owner:
+          type: "string"
+        name:
+          type: "string"
+        defaultBranch:
+          type: "string"
+        installationId:
+          type:
+            - "integer"
+            - "null"
+          format: "int64"
+      example:
+        id: "5e6d0a2b-0000-4000-8000-000000000301"
+        projectId: "5e6d0a2b-0000-4000-8000-000000000001"
+        provider: "github"
+        owner: "acme"
+        name: "sentinel-demo"
+        defaultBranch: "main"
+        installationId: 51234567
+    ConnectRepositoryRequest:
+      type: "object"
+      required:
+        - "owner"
+        - "name"
+      properties:
+        owner:
+          type: "string"
+          minLength: 1
+        name:
+          type: "string"
+          minLength: 1
+        defaultBranch:
+          type: "string"
+        installationId:
+          type:
+            - "integer"
+            - "null"
+          format: "int64"
+    DetectionRule:
+      type: "object"
+      required:
+        - "id"
+        - "serviceId"
+        - "kind"
+        - "threshold"
+        - "minRequests"
+        - "windows"
+        - "enabled"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        serviceId:
+          type: "string"
+          format: "uuid"
+        kind:
+          $ref: "#/components/schemas/DetectionRuleKind"
+        threshold:
+          type: "number"
+          format: "double"
+        minRequests:
+          type: "integer"
+          format: "int32"
+        windows:
+          type: "integer"
+          format: "int32"
+        enabled:
+          type: "boolean"
+      example:
+        id: "de7ec700-0000-4000-8000-000000000001"
+        serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+        kind: "ErrorRate"
+        threshold: 0.1
+        minRequests: 100
+        windows: 2
+        enabled: true
+    UpdateDetectionRuleRequest:
+      type: "object"
+      required:
+        - "threshold"
+        - "minRequests"
+        - "windows"
+        - "enabled"
+      properties:
+        threshold:
+          type: "number"
+          format: "double"
+          minimum: 0
+        minRequests:
+          type: "integer"
+          format: "int32"
+          minimum: 0
+        windows:
+          type: "integer"
+          format: "int32"
+          minimum: 1
+          maximum: 10
+        enabled:
+          type: "boolean"
+    OtlpExportRequest:
+      type: "object"
+      description: "OTLP/HTTP JSON export body (resourceLogs or resourceSpans) as sent by the Collector's otlphttp exporter."
+      additionalProperties: true
+    OtlpExportResponse:
+      type: "object"
+      description: "OTLP export response; partialSuccess is empty when everything was accepted."
+      required:
+        - "partialSuccess"
+      properties:
+        partialSuccess:
+          type: "object"
+          properties:
+            rejectedLogRecords:
+              type: "integer"
+              format: "int64"
+            rejectedSpans:
+              type: "integer"
+              format: "int64"
+            errorMessage:
+              type: "string"
+    CreateIncidentRequest:
+      type: "object"
+      required:
+        - "serviceId"
+        - "title"
+        - "severity"
+      properties:
+        serviceId:
+          type: "string"
+          format: "uuid"
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 300
+        severity:
+          $ref: "#/components/schemas/Severity"
+        fingerprint:
+          type: "string"
+    IncidentSummary:
+      type: "object"
+      required:
+        - "id"
+        - "key"
+        - "serviceId"
+        - "serviceName"
+        - "title"
+        - "severity"
+        - "state"
+        - "startedAt"
+        - "resolvedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        key:
+          type: "string"
+          pattern: "^INC-[0-9]+$"
+        serviceId:
+          type: "string"
+          format: "uuid"
+        serviceName:
+          type: "string"
+        title:
+          type: "string"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        state:
+          $ref: "#/components/schemas/IncidentState"
+        startedAt:
+          type: "string"
+          format: "date-time"
+        resolvedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+      example:
+        id: "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042"
+        key: "INC-1042"
+        serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+        serviceName: "payments-api"
+        title: "payments-api error rate 42.8% in production"
+        severity: "Critical"
+        state: "Diagnosing"
+        startedAt: "2026-11-28T14:31:05Z"
+        resolvedAt: null
+    IncidentDetail:
+      type: "object"
+      required:
+        - "id"
+        - "key"
+        - "serviceId"
+        - "serviceName"
+        - "title"
+        - "severity"
+        - "state"
+        - "fingerprint"
+        - "startedAt"
+        - "resolvedAt"
+        - "lastSequence"
+        - "workflowVersion"
+        - "evidenceCount"
+        - "findingCount"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        key:
+          type: "string"
+        serviceId:
+          type: "string"
+          format: "uuid"
+        serviceName:
+          type: "string"
+        title:
+          type: "string"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        state:
+          $ref: "#/components/schemas/IncidentState"
+        fingerprint:
+          type: "string"
+        startedAt:
+          type: "string"
+          format: "date-time"
+        resolvedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        lastSequence:
+          type: "integer"
+          format: "int32"
+        workflowVersion:
+          type: "integer"
+          format: "int32"
+        evidenceCount:
+          type: "integer"
+          format: "int32"
+        findingCount:
+          type: "integer"
+          format: "int32"
+      example:
+        id: "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042"
+        key: "INC-1042"
+        serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+        serviceName: "payments-api"
+        title: "payments-api error rate 42.8% in production"
+        severity: "Critical"
+        state: "Diagnosing"
+        startedAt: "2026-11-28T14:31:05Z"
+        resolvedAt: null
+        fingerprint: "payments-api:ErrorRate"
+        lastSequence: 37
+        workflowVersion: 1
+        evidenceCount: 9
+        findingCount: 3
+    IncidentEvent:
+      type: "object"
+      description: "Event envelope (SRS 10.3); payload shapes are in contracts/events.schema.json."
+      required:
+        - "incidentId"
+        - "incidentKey"
+        - "sequence"
+        - "type"
+        - "occurredAt"
+        - "payload"
+      properties:
+        incidentId:
+          type: "string"
+          format: "uuid"
+        incidentKey:
+          type: "string"
+        sequence:
+          type: "integer"
+          format: "int64"
+        type:
+          type: "string"
+        occurredAt:
+          type: "string"
+          format: "date-time"
+        payload:
+          type: "object"
+          additionalProperties: true
+      example:
+        incidentId: "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042"
+        incidentKey: "INC-1042"
+        sequence: 37
+        type: "FindingCreated"
+        occurredAt: "2026-11-28T14:34:02Z"
+        payload:
+          findingId: "f3a00000-0000-4000-8000-000000000001"
+          kind: "Hypothesis"
+          confidence: 0.91
+          evidenceIds:
+            - "e1000000-0000-4000-8000-000000000001"
+            - "e4000000-0000-4000-8000-000000000004"
+            - "e9000000-0000-4000-8000-000000000009"
+          summary: "DB connections are not released in ProcessPaymentAsync"
+    Evidence:
+      type: "object"
+      required:
+        - "id"
+        - "incidentId"
+        - "type"
+        - "source"
+        - "toolCallId"
+        - "content"
+        - "observedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        incidentId:
+          type: "string"
+          format: "uuid"
+        type:
+          $ref: "#/components/schemas/EvidenceType"
+        source:
+          type: "string"
+        toolCallId:
+          type: "string"
+        content:
+          type: "object"
+          additionalProperties: true
+        observedAt:
+          type: "string"
+          format: "date-time"
+      example:
+        id: "e4000000-0000-4000-8000-000000000004"
+        incidentId: "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042"
+        type: "Log"
+        source: "postgres:TelemetryLogs"
+        toolCallId: "toolu_01A4"
+        content:
+          query: "connection pool has been exhausted"
+          count: 312
+          sample: "The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+        observedAt: "2026-11-28T14:32:41Z"
+    Finding:
+      type: "object"
+      required:
+        - "id"
+        - "incidentId"
+        - "agentRunId"
+        - "kind"
+        - "description"
+        - "confidence"
+        - "disproof"
+        - "evidenceIds"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        incidentId:
+          type: "string"
+          format: "uuid"
+        agentRunId:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        kind:
+          $ref: "#/components/schemas/FindingKind"
+        description:
+          type: "string"
+        confidence:
+          type: "number"
+          format: "double"
+          minimum: 0
+          maximum: 1
+        disproof:
+          type:
+            - "string"
+            - "null"
+        evidenceIds:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+      example:
+        id: "f3a00000-0000-4000-8000-000000000001"
+        incidentId: "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042"
+        agentRunId: "a9e00000-0000-4000-8000-000000000001"
+        kind: "Hypothesis"
+        description: "DB connections are not released in ProcessPaymentAsync"
+        confidence: 0.91
+        disproof: "Pool usage stays < 50% while errors persist"
+        evidenceIds:
+          - "e1000000-0000-4000-8000-000000000001"
+          - "e4000000-0000-4000-8000-000000000004"
+          - "e9000000-0000-4000-8000-000000000009"
+    AgentRun:
+      type: "object"
+      required:
+        - "id"
+        - "investigationId"
+        - "agent"
+        - "status"
+        - "model"
+        - "inputTokens"
+        - "outputTokens"
+        - "durationMs"
+        - "startedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        investigationId:
+          type: "string"
+          format: "uuid"
+        agent:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "Running"
+            - "Succeeded"
+            - "Failed"
+        model:
+          type: "string"
+        inputTokens:
+          type: "integer"
+          format: "int32"
+        outputTokens:
+          type: "integer"
+          format: "int32"
+        durationMs:
+          type: "integer"
+          format: "int64"
+        startedAt:
+          type: "string"
+          format: "date-time"
+    Remediation:
+      type: "object"
+      required:
+        - "id"
+        - "incidentId"
+        - "kind"
+        - "branchName"
+        - "explanation"
+        - "risks"
+        - "attempt"
+        - "status"
+        - "filesChanged"
+        - "linesChanged"
+        - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        incidentId:
+          type: "string"
+          format: "uuid"
+        kind:
+          type: "string"
+          enum:
+            - "CodePatch"
+            - "Rollback"
+        branchName:
+          type:
+            - "string"
+            - "null"
+        explanation:
+          type: "string"
+        risks:
+          type: "string"
+        attempt:
+          type: "integer"
+          format: "int32"
+        status:
+          type: "string"
+          enum:
+            - "Proposed"
+            - "Validating"
+            - "Validated"
+            - "ValidationFailed"
+            - "Approved"
+            - "Rejected"
+            - "PullRequestOpened"
+            - "Superseded"
+        filesChanged:
+          type: "array"
+          items:
+            type: "string"
+        linesChanged:
+          type: "integer"
+          format: "int32"
+        createdAt:
+          type: "string"
+          format: "date-time"
+      example:
+        id: "c0ffee00-0000-4000-8000-000000000203"
+        incidentId: "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042"
+        kind: "CodePatch"
+        branchName: "sentinel/fix-INC-1042"
+        explanation: "Dispose the connection with await using so it returns to the pool."
+        risks: "Low; behaviour unchanged except connection lifetime."
+        attempt: 1
+        status: "Validated"
+        filesChanged:
+          - "demo/PaymentsApi/src/Services/PaymentProcessor.cs"
+          - "demo/PaymentsApi/tests/PaymentProcessorTests.cs"
+        linesChanged: 31
+        createdAt: "2026-11-28T14:36:40Z"
+    ValidationRun:
+      type: "object"
+      required:
+        - "id"
+        - "remediationId"
+        - "outcome"
+        - "passed"
+        - "failed"
+        - "report"
+        - "logs"
+        - "durationMs"
+        - "executedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        remediationId:
+          type: "string"
+          format: "uuid"
+        outcome:
+          $ref: "#/components/schemas/ValidationOutcome"
+        passed:
+          type: "integer"
+          format: "int32"
+        failed:
+          type: "integer"
+          format: "int32"
+        report:
+          type: "object"
+          additionalProperties: true
+        logs:
+          type: "string"
+        durationMs:
+          type: "integer"
+          format: "int64"
+        executedAt:
+          type: "string"
+          format: "date-time"
+    ApproveRequest:
+      type: "object"
+      required: []
+      properties:
+        comment:
+          type:
+            - "string"
+            - "null"
+          maxLength: 2000
+    RejectRequest:
+      type: "object"
+      required:
+        - "reason"
+      properties:
+        reason:
+          type: "string"
+          minLength: 1
+          maxLength: 2000
+    Approval:
+      type: "object"
+      required:
+        - "id"
+        - "remediationId"
+        - "userId"
+        - "decision"
+        - "reason"
+        - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        remediationId:
+          type: "string"
+          format: "uuid"
+        userId:
+          type: "string"
+          format: "uuid"
+        decision:
+          type: "string"
+          enum:
+            - "Approved"
+            - "Rejected"
+        reason:
+          type:
+            - "string"
+            - "null"
+        createdAt:
+          type: "string"
+          format: "date-time"
+    PullRequest:
+      type: "object"
+      required:
+        - "number"
+        - "url"
+        - "branch"
+        - "headSha"
+      properties:
+        number:
+          type: "integer"
+          format: "int32"
+        url:
+          type: "string"
+          format: "uri"
+        branch:
+          type: "string"
+        headSha:
+          type: "string"
+    PipelineRun:
+      type: "object"
+      required:
+        - "id"
+        - "externalRunId"
+        - "workflow"
+        - "job"
+        - "status"
+        - "conclusion"
+        - "url"
+        - "startedAt"
+        - "completedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        externalRunId:
+          type: "integer"
+          format: "int64"
+        workflow:
+          type: "string"
+        job:
+          type:
+            - "string"
+            - "null"
+        status:
+          type: "string"
+          enum:
+            - "Queued"
+            - "InProgress"
+            - "Completed"
+        conclusion:
+          type:
+            - "string"
+            - "null"
+          enum:
+            - "Success"
+            - "Failure"
+            - "Cancelled"
+            - "Skipped"
+            - "TimedOut"
+            - "ActionRequired"
+            - "Neutral"
+            - "Stale"
+            - null
+        url:
+          type: "string"
+        startedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        completedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+    RemediationPipeline:
+      type: "object"
+      required:
+        - "remediationId"
+        - "pullRequest"
+        - "runs"
+      properties:
+        remediationId:
+          type: "string"
+          format: "uuid"
+        pullRequest:
+          oneOf:
+            - $ref: "#/components/schemas/PullRequest"
+            - type: "null"
+        runs:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/PipelineRun"
+    DeploymentReport:
+      type: "object"
+      description: "Deployment report posted by cd.yml and rollback.yml (SRS 10.4)."
+      required:
+        - "serviceId"
+        - "environment"
+        - "version"
+        - "commitSha"
+        - "imageTag"
+        - "type"
+      properties:
+        serviceId:
+          type: "string"
+          description: "Service id (uuid) or service name, e.g. payments-api."
+        environment:
+          type: "string"
+          enum:
+            - "staging"
+            - "production"
+        version:
+          type: "string"
+          minLength: 1
+        commitSha:
+          type: "string"
+          minLength: 7
+        imageTag:
+          type: "string"
+          minLength: 1
+        type:
+          $ref: "#/components/schemas/DeploymentType"
+        pipelineRunId:
+          type:
+            - "integer"
+            - "null"
+          format: "int64"
+        remediationId:
+          type:
+            - "string"
+            - "null"
+      example:
+        serviceId: "payments-api"
+        environment: "staging"
+        version: "1.4.3"
+        commitSha: "9c41e2d"
+        imageTag: "ghcr.io/acme/payments-api:1.4.3-9c41e2d"
+        type: "Fix"
+        pipelineRunId: 1188234
+        remediationId: "c0ffee00-0000-4000-8000-000000000203"
+    DeploymentCreated:
+      type: "object"
+      required:
+        - "id"
+        - "verificationUrl"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        verificationUrl:
+          type: "string"
+      example:
+        id: "d3a10000-0000-4000-8000-000000000077"
+        verificationUrl: "/api/v1/deployments/d3a10000-0000-4000-8000-000000000077/verification"
+    Deployment:
+      type: "object"
+      required:
+        - "id"
+        - "serviceId"
+        - "environmentId"
+        - "environment"
+        - "version"
+        - "commitSha"
+        - "imageTag"
+        - "type"
+        - "status"
+        - "triggeredBy"
+        - "startedAt"
+        - "finishedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        serviceId:
+          type: "string"
+          format: "uuid"
+        environmentId:
+          type: "string"
+          format: "uuid"
+        environment:
+          type: "string"
+        version:
+          type: "string"
+        commitSha:
+          type: "string"
+        imageTag:
+          type: "string"
+        type:
+          $ref: "#/components/schemas/DeploymentType"
+        status:
+          $ref: "#/components/schemas/DeploymentStatus"
+        triggeredBy:
+          type: "string"
+        startedAt:
+          type: "string"
+          format: "date-time"
+        finishedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+      example:
+        id: "d3a10000-0000-4000-8000-000000000077"
+        serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+        environmentId: "5e6d0a2b-0000-4000-8000-000000000202"
+        environment: "production"
+        version: "1.4.2"
+        commitSha: "9c41e2d"
+        imageTag: "ghcr.io/acme/payments-api:1.4.2-9c41e2d"
+        type: "Normal"
+        status: "Succeeded"
+        triggeredBy: "cd.yml#1188101"
+        startedAt: "2026-11-28T14:27:00Z"
+        finishedAt: "2026-11-28T14:27:40Z"
+    GoldenSignals:
+      type: "object"
+      required:
+        - "errorRate"
+        - "p95Ms"
+        - "poolPct"
+      properties:
+        errorRate:
+          type: "number"
+          format: "double"
+        p95Ms:
+          type: "number"
+          format: "double"
+        poolPct:
+          type: "number"
+          format: "double"
+        requests:
+          type: "integer"
+          format: "int64"
+    Verification:
+      type: "object"
+      required:
+        - "deploymentId"
+        - "result"
+        - "baseline"
+        - "post"
+        - "reason"
+        - "checkedAt"
+      properties:
+        deploymentId:
+          type: "string"
+          format: "uuid"
+        result:
+          $ref: "#/components/schemas/VerificationResultKind"
+        baseline:
+          $ref: "#/components/schemas/GoldenSignals"
+        post:
+          $ref: "#/components/schemas/GoldenSignals"
+        reason:
+          type: "string"
+        checkedAt:
+          type: "string"
+          format: "date-time"
+      example:
+        deploymentId: "d3a10000-0000-4000-8000-000000000077"
+        result: "Passed"
+        baseline:
+          errorRate: 0.428
+          p95Ms: 3120
+          poolPct: 100
+        post:
+          errorRate: 0.004
+          p95Ms: 180
+          poolPct: 22
+        reason: "error rate -42.4 pts"
+        checkedAt: "2026-11-28T14:45:00Z"
+    RollbackRequest:
+      type: "object"
+      required:
+        - "environment"
+        - "reason"
+      properties:
+        environment:
+          type: "string"
+          enum:
+            - "staging"
+            - "production"
+        targetVersion:
+          type:
+            - "string"
+            - "null"
+        reason:
+          type: "string"
+          minLength: 1
+    Rollback:
+      type: "object"
+      required:
+        - "id"
+        - "serviceId"
+        - "incidentId"
+        - "environment"
+        - "targetVersion"
+        - "targetImageTag"
+        - "status"
+        - "reason"
+        - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        serviceId:
+          type: "string"
+          format: "uuid"
+        incidentId:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        environment:
+          type: "string"
+        targetVersion:
+          type: "string"
+        targetImageTag:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "Proposed"
+            - "Approved"
+            - "Dispatched"
+            - "Completed"
+            - "Failed"
+        reason:
+          type: "string"
+        createdAt:
+          type: "string"
+          format: "date-time"
+    EnvironmentStatus:
+      type: "object"
+      required:
+        - "id"
+        - "serviceId"
+        - "serviceName"
+        - "name"
+        - "baseUrl"
+        - "requiresApproval"
+        - "currentVersion"
+        - "currentCommitSha"
+        - "lastDeployedAt"
+        - "health"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        serviceId:
+          type: "string"
+          format: "uuid"
+        serviceName:
+          type: "string"
+        name:
+          type: "string"
+        baseUrl:
+          type: "string"
+        requiresApproval:
+          type: "boolean"
+        currentVersion:
+          type:
+            - "string"
+            - "null"
+        currentCommitSha:
+          type:
+            - "string"
+            - "null"
+        lastDeployedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        health:
+          $ref: "#/components/schemas/HealthStatus"
+    Accepted:
+      type: "object"
+      description: "Work accepted for asynchronous processing."
+      required:
+        - "id"
+        - "status"
+      properties:
+        id:
+          type: "string"
+        status:
+          type: "string"
+    HealthResponse:
+      type: "object"
+      required:
+        - "status"
+      properties:
+        status:
+          type: "string"
+      example:
+        status: "ok"
+    VersionResponse:
+      type: "object"
+      required:
+        - "version"
+        - "gitSha"
+      properties:
+        version:
+          type: "string"
+        gitSha:
+          type: "string"
+      example:
+        version: "1.0.0"
+        gitSha: "dev"
+    PagedProject:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+        - "pageSize"
+        - "total"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Project"
+        page:
+          type: "integer"
+          format: "int32"
+        pageSize:
+          type: "integer"
+          format: "int32"
+        total:
+          type: "integer"
+          format: "int64"
+    PagedIncidentSummary:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+        - "pageSize"
+        - "total"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/IncidentSummary"
+        page:
+          type: "integer"
+          format: "int32"
+        pageSize:
+          type: "integer"
+          format: "int32"
+        total:
+          type: "integer"
+          format: "int64"
