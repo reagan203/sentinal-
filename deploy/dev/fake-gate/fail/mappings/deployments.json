@@ -1,0 +1,32 @@
+{
+  "mappings": [
+    {
+      "request": { "method": "POST", "urlPath": "/api/v1/deployments" },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "id": "dep-test", "verificationUrl": "/api/v1/deployments/dep-test/verification" }
+      }
+    },
+    {
+      "scenarioName": "verification",
+      "requiredScenarioState": "Started",
+      "newScenarioState": "pending-1",
+      "request": { "method": "GET", "urlPathPattern": "/api/v1/deployments/[^/]+/verification" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "jsonBody": { "deploymentId": "dep-test", "result": "Pending", "baseline": {"errorRate":0.428,"p95Ms":3120,"poolPct":100}, "post": {"errorRate":0,"p95Ms":0,"poolPct":0}, "reason": "window not elapsed", "checkedAt": "2026-12-04T12:00:00Z" } }
+    },
+    {
+      "scenarioName": "verification",
+      "requiredScenarioState": "pending-1",
+      "newScenarioState": "pending-2",
+      "request": { "method": "GET", "urlPathPattern": "/api/v1/deployments/[^/]+/verification" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "jsonBody": { "deploymentId": "dep-test", "result": "Pending", "baseline": {"errorRate":0.428,"p95Ms":3120,"poolPct":100}, "post": {"errorRate":0,"p95Ms":0,"poolPct":0}, "reason": "window not elapsed", "checkedAt": "2026-12-04T12:00:05Z" } }
+    },
+    {
+      "scenarioName": "verification",
+      "requiredScenarioState": "pending-2",
+      "request": { "method": "GET", "urlPathPattern": "/api/v1/deployments/[^/]+/verification" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "jsonBody": { "deploymentId": "dep-test", "result": "Failed", "baseline": {"errorRate":0.428,"p95Ms":3120,"poolPct":100}, "post": {"errorRate":0.385,"p95Ms":4200,"poolPct":100}, "reason": "error rate +38.1 pts after deploy", "checkedAt": "2026-12-04T12:00:10Z" } }
+    }
+  ]
+}

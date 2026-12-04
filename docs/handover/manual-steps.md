@@ -74,7 +74,10 @@ $repo = "reagan203/sentinal-"
 '@ | gh api -X PUT "repos/$repo/branches/main/protection" --input -
 ```
 
-Add `frontend-ci / build` to `contexts` once Dev 3's workflow has run. While you work alone you cannot approve your
+Add `frontend-ci / build` and `payments-ci / build-test` to `contexts` once those workflows have run.
+**Watch out:** all three workflows use path filters. A required check whose workflow did not run (e.g. a docs-only
+PR) stays "Expected" and blocks the merge. Either merge such PRs as admin, or drop the `paths:` filters from the
+workflows that are required. While you work alone you cannot approve your
 own PR: either merge with admin rights (`enforce_admins` is false), or set `required_approving_review_count` to 0
 until Dev 2 and Dev 3 have joined.
 
@@ -83,6 +86,8 @@ until Dev 2 and Dev 3 have joined.
 Settings → **Environments**:
 
 - **New environment `staging`.** No reviewers. Deployment branches and tags → Selected branches → `main`.
+  Environment secrets → `SENTINEL_TOKEN` (= `SENTINEL_PIPELINE_TOKEN`): cd.yml reports staging deployments and runs
+  the gate with it.
 - **New environment `production`.**
   - Required reviewers → you (the Approver account). Wait timer 0.
   - Deployment branches → `main`.

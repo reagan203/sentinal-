@@ -1,0 +1,67 @@
+# PaymentsApi pull-request checks (PL-12, SRS 11.1). GitHub-hosted only: PR code never touches the
+# self-hosted runner (deep-end S6). Required check on main: "payments-ci / build-test".
+# Assumed layout (agreed with Dev 3): demo/PaymentsApi/PaymentsApi.sln, tests under demo/PaymentsApi/tests,
+# demo/PaymentsApi/Dockerfile, demo/PaymentsApi/version.txt.
+name: payments-ci
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "demo/PaymentsApi/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: payments-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+jobs:
+  build-test:
+    name: build-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: demo/PaymentsApi
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "demo/PaymentsApi/**/packages.lock.json"
+
+      - name: Restore
+        run: dotnet restore PaymentsApi.sln --locked-mode
+
+      - name: Build
+        run: dotnet build PaymentsApi.sln --no-restore -c Release -warnaserror
+
+      # Unit, integration (Testcontainers; Docker is on ubuntu-latest) and the regression tests that a Sentinel fix
+      # must keep green (FR-12).
+      - name: Test
+        run: >
+          dotnet test --solution PaymentsApi.sln --no-build -c Release
+          --results-directory ${{ github.workspace }}/TestResults/payments --report-xunit-trx
+
+      - name: Docker build (no push)
+        run: docker build -f Dockerfile -t payments-api:ci-${{ github.sha }} .
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: payments-test-results
+          path: TestResults/payments
+          if-no-files-found: ignore

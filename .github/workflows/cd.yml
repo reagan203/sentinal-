@@ -1,0 +1,154 @@
+# PaymentsApi delivery (PL-12, SRS 11.2-11.4): build -> staging -> report -> gate (with synthetic load) ->
+# reviewer -> production -> report. Runs only on push to main / manual dispatch, so the self-hosted runner never
+# sees PR code (deep-end S6). Concurrency groups keep deploys in order (S7).
+name: payments-cd
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "demo/PaymentsApi/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  deployments: write
+  pull-requests: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/payments-api
+  SENTINEL_URL: ${{ vars.SENTINEL_URL }}
+  SERVICE_ID: ${{ vars.PAYMENTS_SERVICE_ID }}
+
+jobs:
+  build:
+    runs-on: [self-hosted, sentinel-demo]
+    timeout-minutes: 10
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+      type: ${{ steps.kind.outputs.type }}
+      remediation_id: ${{ steps.kind.outputs.remediation_id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image metadata (immutable version-sha tags, SRS A.4)
+        id: meta
+        run: |
+          version="$(tr -d '[:space:]' < demo/PaymentsApi/version.txt)"
+          short="${GITHUB_SHA::7}"
+          tag="${version}-${short}"
+          {
+            echo "version=$version"
+            echo "commit_sha=$short"
+            echo "tag=$tag"
+            echo "image_tag=$IMAGE:$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fix or normal release
+        id: kind
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A Sentinel fix is a merged PR whose head branch starts with sentinel/fix- (PL-14 names them so and writes
+          # <!-- sentinel:remediation=<id> --> into the body).
+          pr="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0] // {}' || echo '{}')"
+          head="$(jq -r '.head.ref // ""' <<<"$pr")"
+          if [[ "$head" == sentinel/fix-* ]]; then
+            rid="$(jq -r '.body // ""' <<<"$pr" | sed -nE 's/.*<!-- sentinel:remediation=([0-9a-fA-F-]{36}) -->.*/\1/p' | head -n1)"
+            echo "type=Fix" >> "$GITHUB_OUTPUT"
+            echo "remediation_id=$rid" >> "$GITHUB_OUTPUT"
+          else
+            echo "type=Normal" >> "$GITHUB_OUTPUT"
+            echo "remediation_id=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push
+        run: |
+          docker buildx build demo/PaymentsApi -f demo/PaymentsApi/Dockerfile \
+            --tag "${{ steps.meta.outputs.image_tag }}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${{ steps.meta.outputs.version }}" \
+            --cache-from "type=local,src=$HOME/.cache/payments-buildx" \
+            --cache-to "type=local,dest=$HOME/.cache/payments-buildx,mode=max" \
+            --push
+
+  deploy-staging:
+    needs: build
+    runs-on: [self-hosted, sentinel-demo]
+    environment: staging
+    timeout-minutes: 5
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    outputs:
+      deployment_id: ${{ steps.report.outputs.deployment_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy
+        run: ./deploy/deploy.sh staging "${{ needs.build.outputs.tag }}" "${{ needs.build.outputs.version }}"
+      - name: Report to Sentinel
+        id: report
+        env:
+          SENTINEL_TOKEN: ${{ secrets.SENTINEL_TOKEN }}
+        run: |
+          id="$(./deploy/report-deployment.sh staging "${{ needs.build.outputs.version }}" "${{ needs.build.outputs.commit_sha }}" \
+            "${{ needs.build.outputs.image_tag }}" "${{ needs.build.outputs.type }}" "${{ needs.build.outputs.remediation_id }}")"
+          echo "deployment_id=$id" >> "$GITHUB_OUTPUT"
+
+  verify-staging:
+    needs: [build, deploy-staging]
+    runs-on: [self-hosted, sentinel-demo]
+    environment: staging
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+      # Deep-end T8: staging has no users; without load the verifier sees < 50 requests and answers Inconclusive.
+      - name: Synthetic load (background)
+        run: ./deploy/synthetic-load.sh http://localhost:5101 20 70 &
+      - name: Sentinel gate
+        env:
+          SENTINEL_TOKEN: ${{ secrets.SENTINEL_TOKEN }}
+        run: ./deploy/sentinel-gate.sh "${{ needs.deploy-staging.outputs.deployment_id }}"
+
+  production:
+    needs: [build, verify-staging]
+    runs-on: [self-hosted, sentinel-demo]
+    # Required reviewers on this environment (deep-end S5; works because the repo is public).
+    environment: production
+    timeout-minutes: 5
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy
+        run: ./deploy/deploy.sh production "${{ needs.build.outputs.tag }}" "${{ needs.build.outputs.version }}"
+      - name: Report to Sentinel
+        id: report
+        env:
+          SENTINEL_TOKEN: ${{ secrets.SENTINEL_TOKEN }}
+        run: |
+          id="$(./deploy/report-deployment.sh production "${{ needs.build.outputs.version }}" "${{ needs.build.outputs.commit_sha }}" \
+            "${{ needs.build.outputs.image_tag }}" "${{ needs.build.outputs.type }}" "${{ needs.build.outputs.remediation_id }}")"
+          echo "deployment_id=$id" >> "$GITHUB_OUTPUT"
+      - name: Smoke
+        run: ./deploy/smoke.sh production
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### payments-cd"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`${{ needs.build.outputs.image_tag }}\` |"
+            echo "| Type | ${{ needs.build.outputs.type }} |"
+            echo "| Staging verdict | ${{ needs.verify-staging.result }} |"
+            echo "| Production deployment | ${{ steps.report.outputs.deployment_id }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
