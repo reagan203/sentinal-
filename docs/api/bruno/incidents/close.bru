@@ -1,0 +1,15 @@
+meta {
+  name: Close incident
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/incidents/{{incident}}/close
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}

@@ -15,6 +15,8 @@ public sealed class PostgresFixture : IAsyncLifetime
         .WithDatabase("sentinel")
         .WithUsername("sentinel")
         .WithPassword("sentinel-test")
+        // Every test gets its own database and connection pool; the default 100 connections run out on a full run.
+        .WithCommand("-c", "max_connections=500")
         .Build();
 
     public async ValueTask InitializeAsync() => await _container.StartAsync();
@@ -29,7 +31,13 @@ public sealed class PostgresFixture : IAsyncLifetime
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", conn);
         await cmd.ExecuteNonQueryAsync();
-        return new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = name }.ConnectionString;
+        return new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        {
+            Database = name,
+            // Idle pooled connections of finished tests are closed quickly instead of after 5 minutes.
+            ConnectionIdleLifetime = 5,
+            ConnectionPruningInterval = 1,
+        }.ConnectionString;
     }
 
     /// <summary>Creates a database and applies every migration to it.</summary>

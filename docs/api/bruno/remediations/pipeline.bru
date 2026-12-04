@@ -1,0 +1,15 @@
+meta {
+  name: Remediation pipeline
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/remediations/{{remediationId}}/pipeline
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}

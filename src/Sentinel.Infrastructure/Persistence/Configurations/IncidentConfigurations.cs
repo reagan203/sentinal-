@@ -119,6 +119,15 @@ internal sealed class RemediationConfiguration : IEntityTypeConfiguration<Remedi
 {
     public const string MergeCommitShaColumn = "MergeCommitSha";
 
+    /// <summary>PL-18: a Kind = Rollback remediation's environment (staging | production). Shadow property.</summary>
+    public const string RollbackEnvironmentColumn = "RollbackEnvironment";
+
+    /// <summary>PL-18: the verified deployment a rollback returns to. Shadow property.</summary>
+    public const string RollbackTargetDeploymentIdColumn = "RollbackTargetDeploymentId";
+
+    /// <summary>PL-18: when rollback.yml was dispatched for this rollback. Shadow property.</summary>
+    public const string RollbackDispatchedAtColumn = "RollbackDispatchedAt";
+
     public void Configure(EntityTypeBuilder<Remediation> b)
     {
         b.ToTable("Remediations");
@@ -134,6 +143,11 @@ internal sealed class RemediationConfiguration : IEntityTypeConfiguration<Remedi
         // no change to the shared Domain entity.
         b.Property<string?>(MergeCommitShaColumn).HasMaxLength(40);
         b.HasIndex(MergeCommitShaColumn);
+        // PL-18: rollbacks are remediations of Kind Rollback; their target lives in shadow columns.
+        b.Property<string?>(RollbackEnvironmentColumn).HasMaxLength(20);
+        b.Property<Guid?>(RollbackTargetDeploymentIdColumn);
+        b.HasOne<Deployment>().WithMany().HasForeignKey(RollbackTargetDeploymentIdColumn).OnDelete(DeleteBehavior.Restrict);
+        b.Property<DateTimeOffset?>(RollbackDispatchedAtColumn);
         b.Property(x => x.Diff).HasColumnType("text").IsRequired();
         b.HasMany(x => x.ValidationRuns).WithOne().HasForeignKey(v => v.RemediationId).OnDelete(DeleteBehavior.Cascade);
         b.HasMany(x => x.Approvals).WithOne().HasForeignKey(a => a.RemediationId).OnDelete(DeleteBehavior.Cascade);
@@ -165,6 +179,7 @@ internal sealed class ApprovalConfiguration : IEntityTypeConfiguration<Approval>
         b.EnumAsText<Approval, ApprovalDecision>("Approvals", nameof(Approval.Decision));
         b.Property(x => x.Reason).HasMaxLength(2000);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.RemediationId);
+        // PL-18 (PL-T40): exactly one decision per remediation, even when two approvers race.
+        b.HasIndex(x => x.RemediationId).IsUnique();
     }
 }

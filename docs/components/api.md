@@ -1,4 +1,4 @@
-# Read API (PL-05)
+# API: reads (PL-05) and writes (PL-18)
 
 Owner: Dev 1. Code: `src/Sentinel.Api/Controllers`, `src/Sentinel.Api/Http`, `src/Sentinel.Infrastructure/Persistence/Queries`.
 Contract: `contracts/openapi.yaml` (42 routes). Requests: `docs/api/bruno` (open the folder in Bruno, pick the `dev` environment).
@@ -28,7 +28,7 @@ Every error is `application/problem+json` (RFC 9457) with a `traceId` extension:
 | 400 | FluentValidation or binding failure; `errors` maps field to messages |
 | 401 / 403 | from PL-06 (auth) |
 | 404 | `NotFoundException` (unknown id or key) |
-| 409 | `ConflictException`, `ConcurrencyException`, `InvalidTransitionException` |
+| 409 | `ConflictException`, `ConcurrencyException`, `InvalidTransitionException`; `InvalidStateException` adds type `https://sentinel.dev/problems/invalid-state` and a `currentState` extension |
 | 500 | anything else; no stack trace outside Development |
 
 `DomainExceptionHandler` (an `IExceptionHandler`) does the mapping, so controllers just call the query classes.
@@ -52,6 +52,35 @@ operation the same documented status codes. A contract route that a later task i
    automatically) and `this.ValidateAsync(...)`.
 4. Remove the route from `ct14-pending.json`, add a `.bru` request, run
    `dotnet test --filter "Id=CT-14"`.
+
+## Write routes (PL-18)
+
+Code: controllers `IncidentsController`, `RemediationDecisionsController`, `RollbacksController`; commands in
+`src/Sentinel.Infrastructure/Remediations` (`IncidentCommands`, `ApprovalCommands`). Every guard runs on the server: the
+UI hiding a button is not a check. All POSTs need the Approver role (`ApproverWritesConvention`); the user id is the
+JWT `sub` claim.
+
+| Route | Success | Guard and 409 reasons |
+| --- | --- | --- |
+| `POST /incidents` | 201, `Location: /api/v1/incidents/INC-n` | 400 on a bad body, 404 on an unknown service. Key is the next `INC-n` under an advisory lock; publishes `IncidentDetected` (rule `manual`) |
+| `POST /incidents/{id}/investigate` | 202 `{ id, status }` | 409 from Resolved, Closed, Escalated, NeedsHumanInvestigation, RolledBack. Idempotent (CT-12): while an `incident.run` job is active for the incident, the same job id comes back |
+| `POST /incidents/{id}/close` | 200 incident | 409 unless Resolved, Escalated or NeedsHumanInvestigation; a conditional update, so a race with the orchestrator also gives 409 |
+| `POST /remediations/{id}/approve` | 200 Approval | 409 unless: no decision yet, incident AwaitingApproval, this is the latest attempt, not Superseded, latest validation Passed. Optional `Idempotency-Key` header replays the first answer for 10 minutes |
+| `POST /remediations/{id}/reject` | 200 Approval | 400 when `reason` is missing or under 10 characters trimmed; same 409 guards as approve |
+| `GET /remediations/{id}/pipeline` | 200 | Viewer+. PR from the gateway's idempotency record (matched on branch), runs ordered by start |
+| `POST /services/{id}/rollback` | 201 Rollback (Proposed) | Target is the newest Succeeded deployment in that environment that is not the current version **and** has a Passed verification. 409 when the requested `targetVersion` is unverified or current, or when no verified version exists. Attaches to the service's open incident or creates one; nothing is dispatched |
+| `POST /rollbacks/{id}/approve` | 202 Rollback (Approved) | 409 unless Proposed and undecided |
+
+How a decision is stored (approve, reject, rollback approve), in one transaction:
+`SELECT State ... FOR UPDATE` on the incident and the guards again, insert the Approvals row (unique per remediation:
+the loser of a race gets 409), conditional status update, and an `approval.recorded` job. After commit,
+`ApprovalRecorded` is published. The worker's `ApprovalRecordedHandler` dispatches `rollback.yml` for an approved
+rollback (idempotency key `rollback:{id}`, `RollbackDispatchedAt` set once, `RollbackTriggered` published) and then
+calls `IOrchestrator.OnApprovalAsync`. The API never calls the orchestrator directly.
+
+Rollbacks are `Kind = Rollback` remediations; the environment, target deployment and dispatch time are shadow columns
+on Remediations (migration `WriteEndpoints`), so Domain is unchanged. `GET`-side status: Proposed, Approved,
+Dispatched, Completed (a Rollback deployment with the target image after dispatch) or Failed (rejected).
 
 ## Seed (FR-01)
 
@@ -81,7 +110,10 @@ Creates, with fixed ids that match the contract examples and `fixtures/inc-1042`
 | PL-T14 | `Get_UnknownId_Returns404ProblemJson` (11 routes) |
 | PL-T15 | `Timeline_AfterSequence10_ReturnsOnly11OnwardsInOrder` |
 | - | seed idempotency + catalog reads; registration 201/400/404 |
+| PL-T39 | `WriteApiTests`: approve 409 in each wrong state, not-latest attempt, reject 400s, approve happy path + Idempotency-Key replay, create/close, pipeline, rollback never targets an unverified version, dispatch once |
+| PL-T40 | `Approve_TwoApproversInParallel_One200One409OneRow` (4 parallel requests: one 200, three 409, one row) |
+| CT-12 | `Investigate_Twice_202SameJob_ClosedIncident409` |
 
 ```powershell
-dotnet test --filter "Id=CT-14|Id=PL-T12|Id=PL-T13|Id=PL-T14|Id=PL-T15"
+dotnet test --filter "Id=CT-14|Id=PL-T12|Id=PL-T13|Id=PL-T14|Id=PL-T15|Id=PL-T39|Id=PL-T40|Id=CT-12"
 ```

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Sentinel.Domain;
 using Sentinel.Infrastructure.Persistence.Queries;
+using Sentinel.Infrastructure.Remediations;
 
 namespace Sentinel.Api.Http;
 
@@ -16,6 +17,7 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problems) : IE
         var (status, title) = exception switch
         {
             NotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
+            InvalidStateException => (StatusCodes.Status409Conflict, "Invalid state"),
             ConflictException or ConcurrencyException or InvalidTransitionException => (StatusCodes.Status409Conflict, "Conflict"),
             UnknownEvidenceException => (StatusCodes.Status400BadRequest, "Bad Request"),
             _ => (0, string.Empty),
@@ -26,11 +28,19 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problems) : IE
         }
 
         httpContext.Response.StatusCode = status;
+        var details = new ProblemDetails { Status = status, Title = title, Detail = exception.Message };
+        if (exception is InvalidStateException invalid)
+        {
+            // PL-18: the UI shows why an action is not possible right now.
+            details.Type = ProblemTypes.InvalidState;
+            details.Extensions["currentState"] = invalid.CurrentState;
+        }
+
         return await problems.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
             Exception = exception,
-            ProblemDetails = new ProblemDetails { Status = status, Title = title, Detail = exception.Message },
+            ProblemDetails = details,
         });
     }
 }

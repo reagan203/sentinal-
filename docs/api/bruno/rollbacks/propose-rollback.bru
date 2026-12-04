@@ -1,0 +1,22 @@
+meta {
+  name: Propose rollback
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/services/{{serviceId}}/rollback
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}
+
+body:json {
+  {
+    "environment": "production",
+    "reason": "Error rate above 10% since the last deploy."
+  }
+}
