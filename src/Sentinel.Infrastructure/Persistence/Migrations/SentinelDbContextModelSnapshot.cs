@@ -539,9 +539,14 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                     b.HasIndex("DeliveryId")
                         .IsUnique();
 
-                    b.HasIndex("ExternalRunId");
-
                     b.HasIndex("RemediationId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("ExternalRunId", "Job")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ExternalRunId", "Job"), false);
 
                     b.ToTable("PipelineRuns", null, t =>
                         {
@@ -604,6 +609,10 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("MergeCommitSha")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<string>("Risks")
                         .IsRequired()
                         .HasColumnType("text");
@@ -615,7 +624,11 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BranchName");
+
                     b.HasIndex("IncidentId");
+
+                    b.HasIndex("MergeCommitSha");
 
                     b.ToTable("Remediations", null, t =>
                         {

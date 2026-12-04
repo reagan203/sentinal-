@@ -1,0 +1,381 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using NpgsqlTypes;
+using Sentinel.Contracts;
+using Sentinel.Domain;
+using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Persistence;
+using Sentinel.Infrastructure.Persistence.Entities;
+
+namespace Sentinel.Infrastructure.Pipeline;
+
+/// <summary>What applying one observation did.</summary>
+public enum ApplyOutcome
+{
+    /// <summary>Not a tracked workflow.</summary>
+    Ignored,
+    /// <summary>Same or older stage than the stored row (duplicate or out of order, deep-end O6).</summary>
+    Unchanged,
+    /// <summary>The row was created or moved forward.</summary>
+    Changed,
+}
+
+/// <summary>
+/// Turns webhook deliveries and poll results into PipelineRuns rows (PL-15, FR-15, deep-end O6/O7).
+/// <list type="bullet">
+/// <item>Upsert by (ExternalRunId, Job); statuses only move forward: Queued &lt; InProgress &lt; Completed.</item>
+/// <item>Links runs to a remediation by fix branch (CI) or by the fix PR's merge commit (CD).</item>
+/// <item>State first, then on every real change: PipelineStageChanged (when the run belongs to an incident) and
+/// IOrchestrator.OnPipelineEventAsync.</item>
+/// </list>
+/// </summary>
+public sealed partial class PipelineEventProcessor(
+    IDbContextFactory<SentinelDbContext> contexts,
+    IEventPublisher events,
+    IOrchestrator orchestrator,
+    IOptions<PipelineOptions> options,
+    IOptions<SentinelAdapterOptions> adapters,
+    IClock clock,
+    ILogger<PipelineEventProcessor> logger)
+{
+    /// <summary>True when the polling fallback can run: enabled, and the real gateway is configured.</summary>
+    public bool PollingActive => options.Value.PollingEnabled && adapters.Value.Pipeline == AdapterMode.Real;
+
+    /// <summary>Processes a stored delivery once. A delivery that is no longer Received is skipped (job retry).</summary>
+    public async Task ProcessDeliveryAsync(string deliveryId, CancellationToken ct)
+    {
+        WebhookDelivery? delivery;
+        await using (var db = await contexts.CreateDbContextAsync(ct))
+        {
+            delivery = await db.Set<WebhookDelivery>().AsNoTracking().SingleOrDefaultAsync(d => d.DeliveryId == deliveryId, ct);
+        }
+
+        if (delivery is null || delivery.Status != WebhookDeliveryStatus.Received)
+        {
+            LogSkipped(logger, deliveryId, delivery?.Status.ToString() ?? "missing");
+            return;
+        }
+
+        var status = WebhookDeliveryStatus.Ignored;
+        using (var doc = JsonDocument.Parse(delivery.RawBody))
+        {
+            foreach (var observation in GitHubPayloadParser.ParseRun(deliveryId, delivery.Event, doc.RootElement, delivery.ReceivedAt))
+            {
+                if (await ApplyAsync(observation, ct) != ApplyOutcome.Ignored)
+                {
+                    status = WebhookDeliveryStatus.Processed;
+                }
+            }
+
+            if (GitHubPayloadParser.ParseMerged(deliveryId, delivery.Event, doc.RootElement, options.Value.FixBranchPrefix, delivery.ReceivedAt) is { } merged)
+            {
+                await RecordMergeAsync(merged, ct);
+                status = WebhookDeliveryStatus.Processed;
+            }
+        }
+
+        await using var done = await contexts.CreateDbContextAsync(ct);
+        await done.Set<WebhookDelivery>().Where(d => d.DeliveryId == deliveryId && d.Status == WebhookDeliveryStatus.Received)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.Status, status).SetProperty(d => d.ProcessedAt, clock.UtcNow), ct);
+        LogProcessed(logger, deliveryId, delivery.Event, status.ToString());
+    }
+
+    /// <summary>Applies one observation. Shared by the webhook and polling paths.</summary>
+    public async Task<ApplyOutcome> ApplyAsync(PipelineObservation o, CancellationToken ct)
+    {
+        if (o.RunId <= 0 || !options.Value.Workflows.Contains(o.Workflow, StringComparer.Ordinal))
+        {
+            return ApplyOutcome.Ignored;
+        }
+
+        Guid rowId;
+        Guid? remediationId;
+        Guid? incidentId;
+        await using (var db = await contexts.CreateDbContextAsync(ct))
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            await connection.OpenAsync(ct);
+            await using var tx = await connection.BeginTransactionAsync(ct);
+
+            var link = await FindRemediationAsync(connection, tx, o.RunId, o.HeadBranch, o.HeadSha, ct);
+            var startedAt = o.Status >= PipelineRunStatus.InProgress ? o.OccurredAt : (DateTimeOffset?)null;
+            var completedAt = o.Status == PipelineRunStatus.Completed ? o.OccurredAt : (DateTimeOffset?)null;
+
+            Guid? inserted;
+            await using (var insert = new NpgsqlCommand(
+                """
+                INSERT INTO "PipelineRuns" ("Id", "RemediationId", "ExternalRunId", "DeliveryId", "Workflow", "Job", "Status", "Conclusion", "Url", "StartedAt", "CompletedAt")
+                VALUES (gen_random_uuid(), @remediation, @run, @delivery, @workflow, @job, @status, @conclusion, @url, @started, @completed)
+                ON CONFLICT ("ExternalRunId", "Job") DO NOTHING
+                RETURNING "Id"
+                """, connection, tx))
+            {
+                Bind(insert, o, link?.RemediationId, startedAt, completedAt);
+                inserted = await insert.ExecuteScalarAsync(ct) as Guid?;
+            }
+
+            if (inserted is { } id)
+            {
+                rowId = id;
+                remediationId = link?.RemediationId;
+                incidentId = link?.IncidentId;
+            }
+            else
+            {
+                PipelineRunStatus currentStatus;
+                PipelineConclusion? currentConclusion;
+                Guid? currentRemediation;
+                await using (var select = new NpgsqlCommand(
+                    """
+                    SELECT "Id", "Status", "Conclusion", "RemediationId" FROM "PipelineRuns"
+                    WHERE "ExternalRunId" = @run AND "Job" IS NOT DISTINCT FROM @job
+                    FOR UPDATE
+                    """, connection, tx))
+                {
+                    select.Parameters.AddWithValue("run", o.RunId);
+                    select.Parameters.Add(new NpgsqlParameter("job", NpgsqlDbType.Varchar) { Value = (object?)o.Job ?? DBNull.Value });
+                    await using var reader = await select.ExecuteReaderAsync(ct);
+                    if (!await reader.ReadAsync(ct))
+                    {
+                        throw new InvalidOperationException($"PipelineRuns row for run {o.RunId} job {o.Job} vanished.");
+                    }
+
+                    rowId = reader.GetGuid(0);
+                    currentStatus = Enum.Parse<PipelineRunStatus>(reader.GetString(1));
+                    currentConclusion = reader.IsDBNull(2) ? null : Enum.Parse<PipelineConclusion>(reader.GetString(2));
+                    currentRemediation = reader.IsDBNull(3) ? null : reader.GetGuid(3);
+                }
+
+                if (!MovesForward(currentStatus, currentConclusion, o.Status, o.Conclusion))
+                {
+                    await tx.RollbackAsync(ct);
+                    LogUnchanged(logger, o.RunId, o.Job ?? "-", currentStatus.ToString(), o.Status.ToString());
+                    return ApplyOutcome.Unchanged;
+                }
+
+                remediationId = currentRemediation ?? link?.RemediationId;
+                await using (var update = new NpgsqlCommand(
+                    """
+                    UPDATE "PipelineRuns" SET
+                        "Status" = @status, "Conclusion" = @conclusion, "DeliveryId" = @delivery,
+                        "Url" = CASE WHEN @url = '' THEN "Url" ELSE @url END,
+                        "StartedAt" = coalesce("StartedAt", @started),
+                        "CompletedAt" = coalesce(@completed, "CompletedAt"),
+                        "RemediationId" = coalesce("RemediationId", @remediation)
+                    WHERE "Id" = @id
+                    """, connection, tx))
+                {
+                    Bind(update, o, link?.RemediationId, startedAt, completedAt);
+                    update.Parameters.AddWithValue("id", rowId);
+                    await update.ExecuteNonQueryAsync(ct);
+                }
+
+                incidentId = remediationId == link?.RemediationId ? link?.IncidentId : await IncidentOfAsync(connection, tx, remediationId, ct);
+            }
+
+            await tx.CommitAsync(ct);
+        }
+
+        LogChanged(logger, o.RunId, o.Workflow, o.Job ?? "-", o.Status.ToString(), o.Conclusion?.ToString() ?? "-");
+
+        // State is committed; now tell the timeline and the orchestrator (deep-end: save state first, then publish).
+        if (incidentId is { } incident)
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                pipelineRunId = rowId,
+                workflow = o.Workflow,
+                job = o.Job,
+                status = o.Status.ToString(),
+                conclusion = o.Conclusion?.ToString(),
+                url = o.Url.Length > 500 ? o.Url[..500] : o.Url,
+            });
+            await events.PublishAsync(new IncidentEvent { IncidentId = incident, Type = IncidentEventTypes.PipelineStageChanged, Payload = payload }, ct);
+        }
+
+        await orchestrator.OnPipelineEventAsync(
+            new PipelineEvent(o.DeliveryId, o.RunId, o.Workflow, o.Job, o.Status, o.Conclusion, o.Url, o.HeadBranch, remediationId, o.OccurredAt), ct);
+
+        if (o.Status != PipelineRunStatus.Completed)
+        {
+            await EnsurePollScheduledAsync(ct);
+        }
+
+        return ApplyOutcome.Changed;
+    }
+
+    /// <summary>
+    /// Polling fallback (O7): refreshes every tracked run that is not completed through the gateway and feeds the
+    /// results through <see cref="ApplyAsync"/>. Returns true while something is still not completed.
+    /// </summary>
+    public async Task<bool> PollAsync(IPipelineGateway gateway, CancellationToken ct)
+    {
+        if (!PollingActive)
+        {
+            return false;
+        }
+
+        List<long> runs;
+        await using (var db = await contexts.CreateDbContextAsync(ct))
+        {
+            runs = await db.Set<PipelineRun>()
+                .Where(r => r.Status != PipelineRunStatus.Completed && r.ExternalRunId > 0)
+                .Select(r => r.ExternalRunId).Distinct().OrderBy(r => r).Take(20).ToListAsync(ct);
+        }
+
+        foreach (var runId in runs)
+        {
+            PipelineRunInfo info;
+            try
+            {
+                info = await gateway.GetRunAsync(runId, ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TimeoutException)
+            {
+                LogPollFailed(logger, ex, runId);
+                continue;
+            }
+
+            var now = clock.UtcNow;
+            await ApplyAsync(Observation(info, null, info.Status, info.Conclusion, info.Url, now), ct);
+            foreach (var job in info.Jobs)
+            {
+                await ApplyAsync(Observation(info, job.Name, job.Status, job.Conclusion, job.Url ?? info.Url, now), ct);
+            }
+        }
+
+        await using var check = await contexts.CreateDbContextAsync(ct);
+        return await check.Set<PipelineRun>().AnyAsync(r => r.Status != PipelineRunStatus.Completed && r.ExternalRunId > 0, ct);
+    }
+
+    /// <summary>Makes sure one pipeline.poll chain exists while polling is active. Serialised across processes.</summary>
+    public async Task EnsurePollScheduledAsync(CancellationToken ct)
+    {
+        if (!PollingActive)
+        {
+            return;
+        }
+
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await connection.OpenAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT pg_advisory_xact_lock(hashtext('sentinel.pipeline.poll'));
+            INSERT INTO "Jobs" ("Id", "Kind", "Status", "NotBefore", "FencingToken", "Attempts", "CreatedAt")
+            SELECT gen_random_uuid(), @kind, 'Queued', now() + @interval, 0, 0, now()
+            WHERE NOT EXISTS (SELECT 1 FROM "Jobs" WHERE "Kind" = @kind AND "Status" IN ('Queued', 'Running'));
+            """, connection, tx);
+        cmd.Parameters.AddWithValue("kind", PipelineJobKinds.PipelinePoll);
+        cmd.Parameters.AddWithValue("interval", options.Value.PollInterval);
+        await cmd.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    internal static bool MovesForward(PipelineRunStatus current, PipelineConclusion? currentConclusion, PipelineRunStatus next, PipelineConclusion? nextConclusion)
+    {
+        if (next != current)
+        {
+            return next > current;
+        }
+
+        // Same stage: only a not-yet-completed row may change its conclusion (e.g. Queued → waiting for a reviewer).
+        return current != PipelineRunStatus.Completed && nextConclusion != currentConclusion;
+    }
+
+    private static PipelineObservation Observation(PipelineRunInfo run, string? job, PipelineRunStatus status, PipelineConclusion? conclusion, string url, DateTimeOffset at) =>
+        new($"poll:{run.RunId}:{job ?? "-"}:{status}:{conclusion?.ToString() ?? "-"}", run.RunId, run.Workflow, job, status, conclusion, url, null, null, at);
+
+    private async Task RecordMergeAsync(PullRequestMerged merged, CancellationToken ct)
+    {
+        Guid? remediationId = null;
+        await using (var db = await contexts.CreateDbContextAsync(ct))
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            await connection.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand(
+                """
+                UPDATE "Remediations" SET "MergeCommitSha" = @sha
+                WHERE "Id" = (SELECT "Id" FROM "Remediations" WHERE "BranchName" = @branch ORDER BY "Attempt" DESC, "CreatedAt" DESC LIMIT 1)
+                RETURNING "Id"
+                """, connection);
+            cmd.Parameters.AddWithValue("sha", merged.MergeCommitSha);
+            cmd.Parameters.AddWithValue("branch", merged.HeadBranch);
+            remediationId = await cmd.ExecuteScalarAsync(ct) as Guid?;
+        }
+
+        LogMerged(logger, merged.Number, merged.HeadBranch, remediationId?.ToString() ?? "none");
+        await orchestrator.OnPipelineEventAsync(new PipelineEvent(merged.DeliveryId, 0, "pull_request", null,
+            PipelineRunStatus.Completed, PipelineConclusion.Success, merged.Url, merged.HeadBranch, remediationId, merged.OccurredAt), ct);
+    }
+
+    /// <summary>By fix branch (CI), by the fix PR's merge commit (CD), else by another row of the same run (poll results carry neither).</summary>
+    private static async Task<(Guid RemediationId, Guid IncidentId)?> FindRemediationAsync(
+        NpgsqlConnection connection, NpgsqlTransaction tx, long runId, string? branch, string? sha, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT r."Id", r."IncidentId", 0 AS rank, r."Attempt", r."CreatedAt" FROM "Remediations" r
+            WHERE (@branch IS NOT NULL AND r."BranchName" = @branch) OR (@sha IS NOT NULL AND r."MergeCommitSha" = @sha)
+            UNION ALL
+            SELECT r."Id", r."IncidentId", 1 AS rank, r."Attempt", r."CreatedAt" FROM "Remediations" r
+            WHERE r."Id" IN (SELECT "RemediationId" FROM "PipelineRuns" WHERE "ExternalRunId" = @run AND "RemediationId" IS NOT NULL)
+            ORDER BY rank, "Attempt" DESC, "CreatedAt" DESC LIMIT 1
+            """, connection, tx);
+        cmd.Parameters.AddWithValue("run", runId);
+        cmd.Parameters.Add(new NpgsqlParameter("branch", NpgsqlDbType.Varchar) { Value = (object?)branch ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("sha", NpgsqlDbType.Varchar) { Value = (object?)sha ?? DBNull.Value });
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetGuid(1)) : null;
+    }
+
+    private static async Task<Guid?> IncidentOfAsync(NpgsqlConnection connection, NpgsqlTransaction tx, Guid? remediationId, CancellationToken ct)
+    {
+        if (remediationId is null)
+        {
+            return null;
+        }
+
+        await using var cmd = new NpgsqlCommand("""SELECT "IncidentId" FROM "Remediations" WHERE "Id" = @id""", connection, tx);
+        cmd.Parameters.AddWithValue("id", remediationId.Value);
+        return await cmd.ExecuteScalarAsync(ct) as Guid?;
+    }
+
+    private static void Bind(NpgsqlCommand cmd, PipelineObservation o, Guid? remediationId, DateTimeOffset? startedAt, DateTimeOffset? completedAt)
+    {
+        cmd.Parameters.Add(new NpgsqlParameter("remediation", NpgsqlDbType.Uuid) { Value = (object?)remediationId ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("run", o.RunId);
+        cmd.Parameters.AddWithValue("delivery", Truncate(o.DeliveryId, 100));
+        cmd.Parameters.AddWithValue("workflow", Truncate(o.Workflow, 100));
+        cmd.Parameters.Add(new NpgsqlParameter("job", NpgsqlDbType.Varchar) { Value = (object?)(o.Job is null ? null : Truncate(o.Job, 100)) ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("status", o.Status.ToString());
+        cmd.Parameters.Add(new NpgsqlParameter("conclusion", NpgsqlDbType.Varchar) { Value = (object?)o.Conclusion?.ToString() ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("url", Truncate(o.Url, 500));
+        cmd.Parameters.Add(new NpgsqlParameter("started", NpgsqlDbType.TimestampTz) { Value = (object?)startedAt?.ToUniversalTime() ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("completed", NpgsqlDbType.TimestampTz) { Value = (object?)completedAt?.ToUniversalTime() ?? DBNull.Value });
+    }
+
+    private static string Truncate(string value, int max) => value.Length > max ? value[..max] : value;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pipeline {Workflow} run {RunId} job {Job} -> {Status} ({Conclusion})")]
+    private static partial void LogChanged(ILogger logger, long runId, string workflow, string job, string status, string conclusion);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Pipeline run {RunId} job {Job} stays {Current}; ignored {Next} (duplicate or out of order)")]
+    private static partial void LogUnchanged(ILogger logger, long runId, string job, string current, string next);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Webhook delivery {DeliveryId} ({Event}) {Status}")]
+    private static partial void LogProcessed(ILogger logger, string deliveryId, string @event, string status);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Webhook delivery {DeliveryId} skipped ({Status})")]
+    private static partial void LogSkipped(ILogger logger, string deliveryId, string status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Fix PR #{Number} on {Branch} merged; remediation {RemediationId}")]
+    private static partial void LogMerged(ILogger logger, int number, string branch, string remediationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Polling run {RunId} failed")]
+    private static partial void LogPollFailed(ILogger logger, Exception ex, long runId);
+}

@@ -117,6 +117,8 @@ internal sealed class FindingConfiguration : IEntityTypeConfiguration<Finding>
 
 internal sealed class RemediationConfiguration : IEntityTypeConfiguration<Remediation>
 {
+    public const string MergeCommitShaColumn = "MergeCommitSha";
+
     public void Configure(EntityTypeBuilder<Remediation> b)
     {
         b.ToTable("Remediations");
@@ -127,6 +129,11 @@ internal sealed class RemediationConfiguration : IEntityTypeConfiguration<Remedi
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30);
         b.EnumAsText<Remediation, RemediationStatus>("Remediations", nameof(Remediation.Status));
         b.Property(x => x.BranchName).HasMaxLength(200);
+        b.HasIndex(x => x.BranchName);
+        // PL-15: merge commit of the fix PR, so payments-cd runs (head_sha = merge commit) link back. Shadow property:
+        // no change to the shared Domain entity.
+        b.Property<string?>(MergeCommitShaColumn).HasMaxLength(40);
+        b.HasIndex(MergeCommitShaColumn);
         b.Property(x => x.Diff).HasColumnType("text").IsRequired();
         b.HasMany(x => x.ValidationRuns).WithOne().HasForeignKey(v => v.RemediationId).OnDelete(DeleteBehavior.Cascade);
         b.HasMany(x => x.Approvals).WithOne().HasForeignKey(a => a.RemediationId).OnDelete(DeleteBehavior.Cascade);

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sentinel.Contracts;
 using Sentinel.Infrastructure.Jobs;
+using Sentinel.Infrastructure.Pipeline;
 using Sentinel.Worker.Jobs;
 
 namespace Sentinel.Worker;
@@ -26,6 +27,10 @@ public static class WorkerRegistration
 
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, IncidentRunHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, TelemetryPruneHandler>());
+        services.AddSentinelPipelineProcessing(configuration);
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, WebhookProcessHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, PipelinePollHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SchedulePipelinePollOnStart>());
         services.TryAddSingleton<IOrchestrator, PlaceholderOrchestrator>();
 
         services.AddSingleton<JobRunner>();

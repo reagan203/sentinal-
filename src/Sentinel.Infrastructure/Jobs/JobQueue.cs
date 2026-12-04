@@ -201,7 +201,7 @@ public sealed class JobQueue(IDbContextFactory<SentinelDbContext> contexts, IOpt
     }
 
     /// <summary>Inserts, or returns the active job of the same incident. Null only if that job finished in between (retry).</summary>
-    private static async Task<Guid?> InsertAsync(NpgsqlConnection connection, NpgsqlTransaction tx, PendingJob job, CancellationToken ct)
+    internal static async Task<Guid?> InsertAsync(NpgsqlConnection connection, NpgsqlTransaction tx, PendingJob job, CancellationToken ct)
     {
         await using (var cmd = new NpgsqlCommand(
             """
