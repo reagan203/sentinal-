@@ -17,17 +17,20 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
     public bool Simulated => telemetry is FixtureTelemetryQuery;
 
     /// <summary>"Now" for telemetry: the real clock, or the end of the fixture window when simulated.</summary>
-    public DateTimeOffset Now => telemetry is FixtureTelemetryQuery fixture ? fixture.Coverage.To : clock.UtcNow;
+    public DateTimeOffset Now => telemetry is FixtureTelemetryQuery fixture ? fixture.Coverage.To : clock.UtcNow - IngestLag;
+
+    /// <summary>Telemetry guide section 7: query windows that end about 10 s in the past, so ingest has caught up.</summary>
+    public static readonly TimeSpan IngestLag = TimeSpan.FromSeconds(10);
 
     public async Task<ServiceHealthDto> HealthAsync(Guid serviceId, string environment, CancellationToken ct)
     {
         var name = await ServiceNameAsync(serviceId, ct);
         var to = Now;
         var from = to - HealthWindow;
-        var errorRate = await LatestAsync(name, MetricNames.ErrorRate, from, to, ct);
-        var p95 = await LatestAsync(name, MetricNames.P95LatencyMs, from, to, ct);
-        var pool = await LatestAsync(name, MetricNames.PoolUsagePct, from, to, ct);
-        var rate = await LatestAsync(name, MetricNames.RequestRate, from, to, ct);
+        var errorRate = await LatestAsync(name, MetricNames.ErrorRate, from, to, environment, ct);
+        var p95 = await LatestAsync(name, MetricNames.P95LatencyMs, from, to, environment, ct);
+        var pool = await LatestAsync(name, MetricNames.PoolUsagePct, from, to, environment, ct);
+        var rate = await LatestAsync(name, MetricNames.RequestRate, from, to, environment, ct);
         return new(serviceId, environment, errorRate, p95, pool, rate, Classify(errorRate, p95, pool), Simulated, to);
     }
 
@@ -54,11 +57,14 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
         return errorRate < 0.01 && poolPct < 70 ? HealthStatus.Healthy : HealthStatus.Degraded;
     }
 
-    private async Task<double> LatestAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    private async Task<double> LatestAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, string environment, CancellationToken ct)
     {
         try
         {
-            var points = await telemetry.GetMetricSeriesAsync(service, metric, from, to, ct);
+            // The real adapter can filter by deployment.environment; the contract method cannot (yet).
+            var points = telemetry is Telemetry.PrometheusPostgresTelemetryQuery real
+                ? await real.GetMetricSeriesAsync(service, metric, from, to, environment, ct)
+                : await telemetry.GetMetricSeriesAsync(service, metric, from, to, ct);
             return points.Count == 0 ? 0 : points[^1].Value;
         }
         catch (TelemetryUnavailableException)

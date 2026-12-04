@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Sentinel.Infrastructure.Fakes;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Realtime;
+using Sentinel.Infrastructure.Telemetry;
 
 namespace Sentinel.Infrastructure;
 
@@ -25,7 +26,15 @@ public static class DependencyInjection
 
         services.TryAddSingleton<IClock, SystemClock>();
 
-        Register<ITelemetryQuery, FixtureTelemetryQuery>(services, adapters.Telemetry, "Telemetry", "PL-08");
+        if (adapters.Telemetry == AdapterMode.Real)
+        {
+            services.AddSentinelTelemetryQuery(configuration);
+        }
+        else
+        {
+            Register<ITelemetryQuery, FixtureTelemetryQuery>(services, adapters.Telemetry, "Telemetry", "PL-08");
+        }
+
         Register<IRepositoryReader, SnapshotRepositoryReader>(services, adapters.Repository, "Repository", "PL-11");
         Register<IPatchWorkspace, TempDirWorkspace>(services, adapters.Workspace, "Workspace", "PL-17");
         Register<ISandboxRunner, ScriptedSandboxRunner>(services, adapters.Sandbox, "Sandbox", "PL-17");
