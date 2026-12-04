@@ -1,0 +1,28 @@
+# Replace @DEV1 @DEV2 @DEV3 with real GitHub handles.
+
+# Shared: all three approve
+/src/Sentinel.Contracts/   @DEV1 @DEV2 @DEV3
+/src/Sentinel.Domain/      @DEV1 @DEV2 @DEV3
+/fixtures/                 @DEV1 @DEV2 @DEV3
+/contracts/                @DEV1 @DEV2 @DEV3
+/docs/srs/                 @DEV1 @DEV2 @DEV3
+
+# Dev 1 platform
+/src/Sentinel.Api/             @DEV1
+/src/Sentinel.Infrastructure/  @DEV1
+/src/Sentinel.Worker/          @DEV1
+/deploy/                       @DEV1
+/scripts/                      @DEV1
+/.github/workflows/            @DEV1
+/tests/Sentinel.IntegrationTests/ @DEV1
+/tests/Sentinel.ContractTests/    @DEV1
+
+# Dev 2 ai
+/src/Sentinel.Application/     @DEV2
+/src/Sentinel.Agents/          @DEV2
+/tests/Sentinel.AgentTests/    @DEV2
+
+# Dev 3 ui
+/frontend/                         @DEV3
+/demo/                             @DEV3
+/.github/workflows/frontend-ci.yml @DEV3

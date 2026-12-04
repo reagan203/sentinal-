@@ -1,2 +1,1 @@
-# docs/components
-Component docs: one file per platform component. Owner: Dev 1.
+Component docs, one per platform component. Owner: Dev 1.

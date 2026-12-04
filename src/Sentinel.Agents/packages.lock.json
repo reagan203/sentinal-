@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "sentinel.application": {
+        "type": "Project",
+        "dependencies": {
+          "Sentinel.Contracts": "[1.0.0, )",
+          "Sentinel.Domain": "[1.0.0, )"
+        }
+      },
+      "sentinel.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Sentinel.Domain": "[1.0.0, )"
+        }
+      },
+      "sentinel.domain": {
+        "type": "Project"
+      }
+    }
+  }
+}
