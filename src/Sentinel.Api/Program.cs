@@ -16,6 +16,8 @@ using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Realtime;
 using Sentinel.Infrastructure.Telemetry;
 using Sentinel.Infrastructure.Jobs;
+using Sentinel.Infrastructure.Pipeline;
+using Sentinel.Api.Webhooks;
 
 // Container healthcheck (PL-13): the chiseled image has no shell or curl, so the app probes itself.
 // `dotnet Sentinel.Api.dll healthcheck [url]` exits 0 when /health answers 200. Runs before any host is built.
@@ -37,6 +39,9 @@ builder.Services.AddSentinelAdapters(builder.Configuration);
 builder.Services.AddSentinelTelemetryIngest(builder.Configuration);
 builder.Services.AddSentinelReadModels(builder.Configuration);
 builder.Services.AddSentinelJobQueue(builder.Configuration);
+builder.Services.AddSentinelWebhookIntake(builder.Configuration);
+builder.Services.AddOptions<GitHubWebhookOptions>().Configure(o =>
+    o.Secret = builder.Configuration["SENTINEL_GITHUB_WEBHOOK_SECRET"] ?? builder.Configuration["Sentinel:GitHub:WebhookSecret"] ?? string.Empty);
 
 // Realtime (PL-09): the hub is a doorbell; IncidentEvents in Postgres is the source of truth.
 builder.Services.AddSignalR();
@@ -60,11 +65,14 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(AuthController.LoginRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // GitHub bursts a few events per job; 600 a minute is far above the demo and still bounds a flood (PL-15).
+    o.AddPolicy(GitHubWebhookController.RateLimit, _ => RateLimitPartition.GetFixedWindowLimiter(
+        "github", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     o.OnRejected = async (ctx, ct) =>
         await ctx.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext
         {
             HttpContext = ctx.HttpContext,
-            ProblemDetails = { Status = 429, Title = "Too Many Requests", Detail = "Too many login attempts; try again in a minute." },
+            ProblemDetails = { Status = 429, Title = "Too Many Requests", Detail = "Too many requests; try again in a minute." },
         });
 });
 

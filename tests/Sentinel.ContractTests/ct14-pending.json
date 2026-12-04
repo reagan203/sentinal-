@@ -11,6 +11,5 @@
   "POST /deployments": "PL-16",
   "GET /services/{id}/deployments": "PL-16",
   "GET /deployments/{id}": "PL-16",
-  "GET /deployments/{id}/verification": "PL-16",
-  "POST /webhooks/github": "PL-15"
+  "GET /deployments/{id}/verification": "PL-16"
 }

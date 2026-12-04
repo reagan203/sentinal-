@@ -87,7 +87,9 @@ internal sealed class PipelineRunConfiguration : IEntityTypeConfiguration<Pipeli
         b.Property(x => x.Conclusion).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<PipelineRun, PipelineConclusion>("PipelineRuns", nameof(PipelineRun.Conclusion), nullable: true);
         b.HasOne<Remediation>().WithMany().HasForeignKey(x => x.RemediationId).OnDelete(DeleteBehavior.SetNull);
-        b.HasIndex(x => x.ExternalRunId);
+        // PL-15: one row per (run, job); the workflow-level row has Job = null, so NULLs must collide (O6 upsert).
+        b.HasIndex(x => new { x.ExternalRunId, x.Job }).IsUnique().AreNullsDistinct(false);
+        b.HasIndex(x => x.Status);
     }
 }
 
