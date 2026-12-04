@@ -1,0 +1,47 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Sentinel.Contracts;
+using Sentinel.Infrastructure.Fakes;
+
+namespace Sentinel.Infrastructure;
+
+public static class DependencyInjection
+{
+    /// <summary>
+    /// Registers every Dev 1 adapter as Fake or Real from Sentinel:Adapters:{Telemetry,Repository,Workspace,Sandbox,
+    /// Pipeline,Store,Events} (SRS 13.3). Real implementations are added task by task.
+    /// </summary>
+    public static IServiceCollection AddSentinelAdapters(this IServiceCollection services, IConfiguration configuration)
+    {
+        var adapters = configuration.GetSection(SentinelAdapterOptions.SectionName).Get<SentinelAdapterOptions>() ?? new SentinelAdapterOptions();
+        services.AddOptions<SentinelAdapterOptions>().Bind(configuration.GetSection(SentinelAdapterOptions.SectionName));
+        services.AddOptions<FixtureOptions>().Bind(configuration.GetSection(FixtureOptions.SectionName));
+        services.AddOptions<ScriptedSandboxOptions>().Bind(configuration.GetSection(ScriptedSandboxOptions.SectionName));
+        services.AddOptions<SimulatedPipelineOptions>().Bind(configuration.GetSection(SimulatedPipelineOptions.SectionName));
+
+        services.TryAddSingleton<IClock, SystemClock>();
+
+        Register<ITelemetryQuery, FixtureTelemetryQuery>(services, adapters.Telemetry, "Telemetry", "PL-08");
+        Register<IRepositoryReader, SnapshotRepositoryReader>(services, adapters.Repository, "Repository", "PL-11");
+        Register<IPatchWorkspace, TempDirWorkspace>(services, adapters.Workspace, "Workspace", "PL-17");
+        Register<ISandboxRunner, ScriptedSandboxRunner>(services, adapters.Sandbox, "Sandbox", "PL-17");
+        Register<IPipelineGateway, SimulatedPipelineGateway>(services, adapters.Pipeline, "Pipeline", "PL-14");
+        Register<IIncidentStore, InMemoryIncidentStore>(services, adapters.Store, "Store", "PL-04");
+        Register<IEventPublisher, RecordingEventPublisher>(services, adapters.Events, "Events", "PL-09");
+        return services;
+    }
+
+    private static void Register<TContract, TFake>(IServiceCollection services, AdapterMode mode, string name, string task)
+        where TContract : class
+        where TFake : class, TContract
+    {
+        if (mode == AdapterMode.Real)
+        {
+            throw new NotImplementedException($"Real {name} arrives in {task}. Set Sentinel:Adapters:{name} = Fake until then.");
+        }
+
+        services.TryAddSingleton<TFake>();
+        services.TryAddSingleton<TContract>(sp => sp.GetRequiredService<TFake>());
+    }
+}

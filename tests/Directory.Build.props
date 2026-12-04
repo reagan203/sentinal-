@@ -2,6 +2,8 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <PropertyGroup>
     <!-- A filtered solution-wide run leaves some test projects with zero matching tests: that is not a failure. -->
+    <!-- Tests pass explicit tokens where it matters; the analyzer is noise for file IO in tests. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
     <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --ignore-exit-code 8</TestingPlatformCommandLineArguments>
   </PropertyGroup>
 </Project>
