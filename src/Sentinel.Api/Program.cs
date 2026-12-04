@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
-using Microsoft.AspNetCore.Authentication;
+using System.Threading.RateLimiting;
+using Sentinel.Api.Auth;
+using Sentinel.Api.Controllers;
 using Scalar.AspNetCore;
 using Sentinel.Api.Http;
 using Sentinel.Infrastructure.Persistence.Queries;
@@ -16,7 +18,7 @@ using Sentinel.Infrastructure.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(o => o.Conventions.Add(new ApproverWritesConvention()))
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSentinelProblemDetails();
 builder.Services.AddValidatorsFromAssemblyContaining<PageQueryValidator>();
@@ -42,9 +44,20 @@ builder.Services.AddOptions<IngestOptions>()
     .Bind(builder.Configuration.GetSection(IngestOptions.SectionName))
     .Validate(o => o.CollectorToken.Length == 0 || o.CollectorToken.Length >= 16, "Sentinel:Ingest:CollectorToken must be at least 16 characters.")
     .ValidateOnStart();
-builder.Services.AddAuthentication()
-    .AddScheme<AuthenticationSchemeOptions, CollectorTokenHandler>(CollectorTokenHandler.SchemeName, null);
-builder.Services.AddAuthorization();
+builder.Services.AddSentinelAuth(builder.Configuration);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(AuthController.LoginRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    o.OnRejected = async (ctx, ct) =>
+        await ctx.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = ctx.HttpContext,
+            ProblemDetails = { Status = 429, Title = "Too Many Requests", Detail = "Too many login attempts; try again in a minute." },
+        });
+});
 
 var app = builder.Build();
 
@@ -59,14 +72,15 @@ app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();                 // /openapi/v1.json
-    app.MapScalarApiReference();      // /scalar
+    app.MapOpenApi().AllowAnonymous();               // /openapi/v1.json
+    app.MapScalarApiReference().AllowAnonymous();    // /scalar
 }
 
 // The Collector's otlphttp exporter gzips request bodies by default.
 app.UseRequestDecompression();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 app.MapHub<IncidentHub>(IncidentHub.Path);
 

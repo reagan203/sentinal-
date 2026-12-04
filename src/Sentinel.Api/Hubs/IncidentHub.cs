@@ -10,7 +10,7 @@ namespace Sentinel.Api.Hubs;
 /// method named after the event type (e.g. "FindingCreated") and as the generic "IncidentEvent", both with the
 /// SRS 10.3 envelope as the only argument.
 /// </summary>
-[AllowAnonymous] // PL-06 adds [Authorize] and reads the JWT from the access_token query string.
+[Authorize] // JWT from the Authorization header or, for WebSockets, the access_token query string (PL-06).
 public sealed class IncidentHub : Hub
 {
     public const string Path = "/hubs/incidents";

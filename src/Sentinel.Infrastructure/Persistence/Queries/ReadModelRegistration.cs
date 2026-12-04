@@ -13,6 +13,7 @@ public static class ReadModelRegistration
         services.TryAddSingleton<CatalogQueries>();
         services.TryAddSingleton<IncidentQueries>();
         services.TryAddSingleton<ServiceTelemetryQueries>();
+        services.TryAddSingleton<Auth.UserAccounts>();
         return services;
     }
 }

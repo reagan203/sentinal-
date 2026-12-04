@@ -1,7 +1,5 @@
 {
   "//": "CT-14: routes in contracts/openapi.yaml that a later task implements. Remove a line when its route ships; must be empty by checkpoint C3.",
-  "POST /auth/login": "PL-06",
-  "GET /auth/me": "PL-06",
   "POST /incidents": "PL-18",
   "POST /incidents/{id}/investigate": "PL-18",
   "POST /incidents/{id}/close": "PL-18",

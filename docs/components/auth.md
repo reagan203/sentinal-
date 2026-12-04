@@ -1,0 +1,70 @@
+# Authentication and roles (PL-06)
+
+Owner: Dev 1. Code: `src/Sentinel.Api/Auth/AuthSetup.cs`, `src/Sentinel.Api/Controllers/AuthController.cs`,
+`src/Sentinel.Infrastructure/Auth/UserAccounts.cs`. Requirement: FR-25 (seeded users, JWT, Approver and Viewer).
+
+## Users
+
+Created by `dotnet run --project src/Sentinel.Api -- seed` (idempotent) with the password in `SENTINEL_SEED_PASSWORD`
+(the dev value is in `.env.example`; never commit a real one):
+
+| Email | Name | Role | Id |
+| --- | --- | --- | --- |
+| approver@acme.test | Asha Approver | Approver | `15e00000-0000-4000-8000-000000000001` |
+| viewer@acme.test | Victor Viewer | Viewer | `15e00000-0000-4000-8000-000000000002` |
+
+Passwords are hashed with ASP.NET Core Identity's `PasswordHasher<User>` (PBKDF2), without the Identity stack.
+An unknown email still runs one hash verification, so it takes as long as a wrong password.
+
+## Tokens and schemes
+
+| Scheme | Credential | Accepted on |
+| --- | --- | --- |
+| `Bearer` (JWT, default) | `POST /api/v1/auth/login` | everything except ingest; required by the fallback policy |
+| `CollectorToken` | `Sentinel__Ingest__CollectorToken` (Collector's `COLLECTOR_TOKEN`) | `POST /api/v1/ingest/otlp/{logs,traces}` only |
+| `PipelineToken` | `SENTINEL_PIPELINE_TOKEN` | `POST /api/v1/deployments`, `GET /api/v1/deployments/{id}/verification` only (PL-16 opts in) |
+
+JWT: HS256 with `SENTINEL_JWT_KEY` (startup fails if it is shorter than 32 bytes), issuer `sentinel`, audience
+`sentinel-web`, claims `sub`, `name`, `email`, `role`, lifetime **8 hours** (a demo convenience so nobody is logged out
+mid-demo; there are no refresh tokens), clock skew 30 s. Token comparisons for the shared-secret schemes use
+`CryptographicOperations.FixedTimeEquals`.
+
+## Authorization
+
+- Fallback policy: every endpoint needs an authenticated JWT user unless it says otherwise.
+- Anonymous: `POST /auth/login` (rate limited to 10 per minute per IP, then 429), `/health`, `/version`,
+  `/openapi/v1.json` and `/scalar` (Development only), the Development-only replay endpoint, and
+  `POST /webhooks/github` (PL-15 protects it with the HMAC signature).
+- **Approver** is required on every POST/PUT/PATCH/DELETE. `ApproverWritesConvention` adds the policy to each write
+  action by convention, so a route added later is covered without anyone remembering; only `[AllowAnonymous]` actions
+  and actions that declare their own token scheme (ingest, pipeline) are skipped.
+- **Viewer** can read everything.
+- 401 and 403 are `application/problem+json` (`ProblemAuthorizationResultHandler`).
+
+## SignalR
+
+`IncidentHub` is `[Authorize]`. Browsers cannot set headers on WebSockets, so the JWT is also read from the
+`access_token` query string for paths under `/hubs`:
+
+```ts
+new HubConnectionBuilder().withUrl("/hubs/incidents", { accessTokenFactory: () => token })
+```
+
+## Getting a token in PowerShell
+
+```powershell
+$login = Invoke-RestMethod -Method Post http://localhost:8080/api/v1/auth/login -ContentType application/json `
+  -Body (@{ email = "approver@acme.test"; password = $env:SENTINEL_SEED_PASSWORD } | ConvertTo-Json)
+$h = @{ Authorization = "Bearer $($login.accessToken)" }
+Invoke-RestMethod http://localhost:8080/api/v1/auth/me -Headers $h
+```
+
+## Tests
+
+| Id | Test |
+| --- | --- |
+| PL-T16 | `Login_SeededUsers_IssueJwtWithRoleAndWrongPasswordIs401`: decodes the JWT (issuer, audience, HS256, role) and calls /auth/me |
+| PL-T17 | `EveryWriteEndpoint_ViewerGets403_AnonymousGets401`: enumerates `EndpointDataSource`, so new write routes are covered automatically |
+| - | anonymous reads and hub negotiate get 401; health/version are public; the pipeline token is rejected on ordinary routes |
+
+Integration tests mint tokens with `SentinelApiFactory.CreateClientAs(UserRole.Viewer | Approver)`.

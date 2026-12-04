@@ -5,6 +5,7 @@ namespace Sentinel.Api.Controllers;
 
 /// <summary>Liveness and build information. Anonymous by design (SRS 10).</summary>
 [ApiController]
+[Microsoft.AspNetCore.Authorization.AllowAnonymous]
 public sealed class SystemController(IConfiguration configuration) : ControllerBase
 {
     [HttpGet("/health")]

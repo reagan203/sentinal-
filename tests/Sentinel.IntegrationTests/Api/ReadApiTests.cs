@@ -42,7 +42,7 @@ public sealed class ReadApiTests(PostgresFixture postgres)
         }
 
         await using var api = new SentinelApiFactory(cs);
-        using var http = api.CreateClient();
+        using var http = api.CreateClientAs(UserRole.Viewer);
 
         var page1 = await GetJson(http, "/api/v1/incidents?page=1&pageSize=10", ct);
         page1.GetProperty("total").GetInt64().ShouldBe(25);
@@ -89,7 +89,7 @@ public sealed class ReadApiTests(PostgresFixture postgres)
         }
 
         await using var api = new SentinelApiFactory(cs);
-        using var http = api.CreateClient();
+        using var http = api.CreateClientAs(UserRole.Viewer);
 
         foreach (var id in new[] { "INC-1042", "inc-1042", incident.ToString() })
         {
@@ -124,7 +124,7 @@ public sealed class ReadApiTests(PostgresFixture postgres)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var api = new SentinelApiFactory(await SharedSeededAsync(ct));
-        using var http = api.CreateClient();
+        using var http = api.CreateClientAs(UserRole.Viewer);
 
         using var response = await http.GetAsync(url, ct);
 
@@ -157,7 +157,7 @@ public sealed class ReadApiTests(PostgresFixture postgres)
         }
 
         await using var api = new SentinelApiFactory(cs);
-        using var http = api.CreateClient();
+        using var http = api.CreateClientAs(UserRole.Viewer);
 
         var all = await GetJson(http, "/api/v1/incidents/INC-1042/timeline", ct);
         all.EnumerateArray().Select(e => e.GetProperty("sequence").GetInt64()).ShouldBe(Enumerable.Range(1, 15).Select(i => (long)i));
@@ -180,7 +180,7 @@ public sealed class ReadApiTests(PostgresFixture postgres)
         await SeedAsync(cs, ct); // second run
 
         await using var api = new SentinelApiFactory(cs);
-        using var http = api.CreateClient();
+        using var http = api.CreateClientAs(UserRole.Viewer);
         var projects = await GetJson(http, "/api/v1/projects", ct);
         projects.GetProperty("total").GetInt64().ShouldBe(1);
         var project = await GetJson(http, $"/api/v1/projects/{DemoSeeder.ProjectId}", ct);
@@ -204,7 +204,7 @@ public sealed class ReadApiTests(PostgresFixture postgres)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var api = new SentinelApiFactory(await postgres.CreateMigratedDatabaseAsync());
-        using var http = api.CreateClient();
+        using var http = api.CreateClientAs(UserRole.Approver);
 
         using var created = await http.PostAsJsonAsync("/api/v1/projects", new { name = "Beta" }, ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created);
@@ -249,7 +249,7 @@ public sealed class ReadApiTests(PostgresFixture postgres)
     private static async Task SeedAsync(string cs, CancellationToken ct)
     {
         await using var db = PostgresFixture.CreateContext(cs);
-        await DemoSeeder.SeedAsync(db, new ConfigurationBuilder().Build(), new ManualClock(), NullLogger.Instance, ct);
+        await DemoSeeder.SeedAsync(db, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["SENTINEL_SEED_PASSWORD"] = SentinelApiFactory.SeedPassword }).Build(), new ManualClock(), NullLogger.Instance, ct);
     }
 
     private static async Task<Guid> AddIncidentAsync(string cs, string key, CancellationToken ct)
