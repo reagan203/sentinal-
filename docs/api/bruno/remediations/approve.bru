@@ -1,0 +1,25 @@
+meta {
+  name: Approve remediation
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/remediations/{{remediationId}}/approve
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}
+
+headers {
+  Idempotency-Key: approve-demo-1
+}
+
+body:json {
+  {
+    "comment": "Reviewed the diff and the sandbox report."
+  }
+}

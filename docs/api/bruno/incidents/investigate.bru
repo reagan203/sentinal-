@@ -1,0 +1,15 @@
+meta {
+  name: Investigate
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/incidents/{{incident}}/investigate
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}

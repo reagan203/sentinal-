@@ -106,7 +106,8 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RemediationId");
+                    b.HasIndex("RemediationId")
+                        .IsUnique();
 
                     b.HasIndex("UserId");
 
@@ -632,6 +633,16 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("RollbackDispatchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RollbackEnvironment")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("RollbackTargetDeploymentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -644,6 +655,8 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                     b.HasIndex("IncidentId");
 
                     b.HasIndex("MergeCommitSha");
+
+                    b.HasIndex("RollbackTargetDeploymentId");
 
                     b.ToTable("Remediations", null, t =>
                         {
@@ -1224,6 +1237,11 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .HasForeignKey("IncidentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Sentinel.Domain.Entities.Deployment", null)
+                        .WithMany()
+                        .HasForeignKey("RollbackTargetDeploymentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Sentinel.Domain.Entities.Repository", b =>

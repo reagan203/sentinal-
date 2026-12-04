@@ -1,0 +1,23 @@
+meta {
+  name: Create incident
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/incidents
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}
+
+body:json {
+  {
+    "serviceId": "{{serviceId}}",
+    "title": "Checkout latency above 2 s",
+    "severity": "High"
+  }
+}

@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Sentinel.Api.Http;
 using Sentinel.Infrastructure.Persistence.Queries;
+using Sentinel.Infrastructure.Remediations;
 
 namespace Sentinel.Api.Controllers;
 
@@ -23,6 +24,45 @@ public sealed class IncidentsController(IncidentQueries incidents) : ControllerB
 
         return Ok(await incidents.ListAsync(query.Status, query.Severity, query.Page, query.PageSize, ct));
     }
+
+    /// <summary>Manual create (PL-18): a Detected incident with the next INC-#### key. Approver only (convention).</summary>
+    [HttpPost]
+    [ProducesResponseType<IncidentDetailDto>(StatusCodes.Status201Created)]
+    [ProblemResponse(400)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(404)]
+    public async Task<IActionResult> Create(CreateIncidentRequest request, [FromServices] IValidator<CreateIncidentRequest> validator,
+        [FromServices] IncidentCommands commands, CancellationToken ct)
+    {
+        if (await this.ValidateAsync(validator, request, ct) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var created = await commands.CreateAsync(request, ct);
+        return Created($"/api/v1/incidents/{created.Key}", created);
+    }
+
+    /// <summary>Starts or resumes the investigation: 202 with the incident.run job. A second call returns the same job (CT-12).</summary>
+    [HttpPost("{id}/investigate")]
+    [ProducesResponseType<AcceptedDto>(StatusCodes.Status202Accepted)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(404)]
+    [ProblemResponse(409)]
+    public async Task<IActionResult> Investigate(string id, [FromServices] IncidentCommands commands, CancellationToken ct) =>
+        Accepted(await commands.InvestigateAsync(id, ct));
+
+    /// <summary>Closes from Resolved, Escalated or NeedsHumanInvestigation; otherwise 409 invalid-state.</summary>
+    [HttpPost("{id}/close")]
+    [ProducesResponseType<IncidentDetailDto>(StatusCodes.Status200OK)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(404)]
+    [ProblemResponse(409)]
+    public async Task<IncidentDetailDto> Close(string id, [FromServices] IncidentCommands commands, CancellationToken ct) =>
+        await commands.CloseAsync(id, ct);
 
     [HttpGet("{id}")]
     [ProducesResponseType<IncidentDetailDto>(StatusCodes.Status200OK)]
@@ -80,7 +120,7 @@ public sealed class IncidentsController(IncidentQueries incidents) : ControllerB
         Content(await incidents.ReportAsync(id, ct), "text/markdown; charset=utf-8");
 }
 
-/// <summary>Remediation read side; approve/reject/pipeline arrive in PL-18.</summary>
+/// <summary>Remediation read side; approve, reject and pipeline are in RemediationDecisionsController (PL-18).</summary>
 [ApiController]
 [Route("api/v1/remediations")]
 public sealed class RemediationsController(IncidentQueries incidents) : ControllerBase

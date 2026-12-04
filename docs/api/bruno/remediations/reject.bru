@@ -1,0 +1,21 @@
+meta {
+  name: Reject remediation
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/remediations/{{remediationId}}/reject
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}
+
+body:json {
+  {
+    "reason": "The fix hides the leak instead of disposing the connection."
+  }
+}

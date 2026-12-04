@@ -182,7 +182,7 @@ public sealed class IncidentQueries(IDbContextFactory<SentinelDbContext> context
         return md.ToString();
     }
 
-    private static async Task<Guid> ResolveAsync(SentinelDbContext db, string idOrKey, CancellationToken ct)
+    internal static async Task<Guid> ResolveAsync(SentinelDbContext db, string idOrKey, CancellationToken ct)
     {
         if (Guid.TryParse(idOrKey, out var id))
         {

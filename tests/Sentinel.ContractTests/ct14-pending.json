@@ -1,11 +1,3 @@
 {
-  "//": "CT-14: routes in contracts/openapi.yaml that a later task implements. Remove a line when its route ships; must be empty by checkpoint C3.",
-  "POST /incidents": "PL-18",
-  "POST /incidents/{id}/investigate": "PL-18",
-  "POST /incidents/{id}/close": "PL-18",
-  "POST /remediations/{id}/approve": "PL-18",
-  "POST /remediations/{id}/reject": "PL-18",
-  "GET /remediations/{id}/pipeline": "PL-18",
-  "POST /services/{id}/rollback": "PL-18",
-  "POST /rollbacks/{id}/approve": "PL-18"
+  "//": "CT-14: routes in contracts/openapi.yaml that a later task implements. Remove a line when its route ships; must be empty by checkpoint C3."
 }
