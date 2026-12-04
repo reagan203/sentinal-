@@ -3,6 +3,7 @@ using Sentinel.Contracts;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Pipeline;
 using Sentinel.Infrastructure.Remediations;
+using Sentinel.Infrastructure.Telemetry.Redaction;
 using Sentinel.Worker.Jobs;
 
 namespace Sentinel.Worker;
@@ -17,6 +18,8 @@ public static class WorkerRegistration
     {
         services.AddSentinelJobQueue(configuration);
         services.AddOptions<PruneOptions>().Bind(configuration.GetSection(PruneOptions.SectionName));
+        // PL-19 (NFR-S3, deep-end A4): the same redactor as ingest and the sandbox, for prompt inputs built in this host.
+        services.TryAddSingleton<ISecretRedactor, SecretRedactor>();
 
         services.TryAddSingleton<IStartupGate, MigratedDatabaseGate>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SchedulePruneOnStart>());

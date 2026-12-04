@@ -70,6 +70,14 @@ jobs:
           dotnet tool restore
           dotnet restore Sentinel.sln --locked-mode
 
+      - name: Vulnerable packages (PL-19, fails on High or Critical)
+        run: |
+          dotnet list Sentinel.sln package --vulnerable --include-transitive | tee vulnerable.txt
+          if grep -qE '\b(High|Critical)\b' vulnerable.txt; then
+            echo "::error::A package with a High or Critical advisory is referenced; upgrade it in Directory.Packages.props."
+            exit 1
+          fi
+
       - name: Build
         run: dotnet build Sentinel.sln --no-restore -c Release -warnaserror
 

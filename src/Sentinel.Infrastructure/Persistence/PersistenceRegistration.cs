@@ -34,6 +34,7 @@ public static class PersistenceRegistration
         {
             ConfigureNpgsql(npgsql);
             npgsql.EnableRetryOnFailure(3);
+            npgsql.CommandTimeout(30); // PL-19 budget; long advisory-lock waits set their own timeout
         }));
         services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<SentinelDbContext>>().CreateDbContext());
         return services;

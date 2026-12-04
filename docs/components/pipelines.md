@@ -205,6 +205,7 @@ manual steps done first: push access, environments and the runner.
 | PL-T27 | `PL-T27.ps1 [-OfflineFakeGate]` | The API runs with `Sentinel__FakeVerifier__Result=Failed`: `verify-staging` fails and `production` never runs |
 | PL-T28 | `PL-T28.ps1 [-Approve] [-OfflineFakeGate]` | The run sits in `waiting` with a production `pending_deployments` entry |
 | PL-T29 | `PL-T29.ps1 -ImageTag 1.4.1-<sha>` | After a rollback dispatch, `/version` reports 1.4.1 and the deploy step takes ≤ 60 s |
+| PL-T42 | `PL-T42.ps1 [-Cycles 3]` | Three cd runs in a row (bump, PR, merge, auto-approve production): each staging + gate + production <= 4 min. Merges 3 PRs on the real repo. Per-job times: `scripts/measure-pipeline.ps1 -Last 3` (docs/security.md) |
 
 `backend-ci` lints every workflow with actionlint (`.github/actionlint.yaml` declares the `sentinel-demo` label)
 and runs `scripts/check-workflows.sh` (S6).

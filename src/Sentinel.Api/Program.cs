@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
-using System.Threading.RateLimiting;
 using Sentinel.Api.Auth;
 using Sentinel.Api.Controllers;
 using Scalar.AspNetCore;
@@ -48,7 +47,7 @@ builder.Services.AddOptions<GitHubWebhookOptions>().Configure(o =>
     o.Secret = builder.Configuration["SENTINEL_GITHUB_WEBHOOK_SECRET"] ?? builder.Configuration["Sentinel:GitHub:WebhookSecret"] ?? string.Empty);
 
 // Realtime (PL-09): the hub is a doorbell; IncidentEvents in Postgres is the source of truth.
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = Hardening.MaxHubMessageBytes);
 builder.Services.AddSingleton<IIncidentEventBroadcaster, SignalRIncidentEventBroadcaster>();
 builder.Services.TryAddSingleton<PersistingEventPublisher>(); // the dev replay endpoint always uses the real publisher
 var adapters = builder.Configuration.GetSection(SentinelAdapterOptions.SectionName).Get<SentinelAdapterOptions>() ?? new();
@@ -63,22 +62,7 @@ builder.Services.AddOptions<IngestOptions>()
     .Validate(o => o.CollectorToken.Length == 0 || o.CollectorToken.Length >= 16, "Sentinel:Ingest:CollectorToken must be at least 16 characters.")
     .ValidateOnStart();
 builder.Services.AddSentinelAuth(builder.Configuration);
-builder.Services.AddRateLimiter(o =>
-{
-    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.AddPolicy(AuthController.LoginRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
-        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
-    // GitHub bursts a few events per job; 600 a minute is far above the demo and still bounds a flood (PL-15).
-    o.AddPolicy(GitHubWebhookController.RateLimit, _ => RateLimitPartition.GetFixedWindowLimiter(
-        "github", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
-    o.OnRejected = async (ctx, ct) =>
-        await ctx.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext
-        {
-            HttpContext = ctx.HttpContext,
-            ProblemDetails = { Status = 429, Title = "Too Many Requests", Detail = "Too many requests; try again in a minute." },
-        });
-});
+builder.AddSentinelHardening(); // PL-19: rate limits, body limits, CORS
 
 var app = builder.Build();
 
@@ -88,8 +72,12 @@ if (args.Length > 0 && CommandLineModes.TryGet(args[0], out var mode))
     return await mode(app.Services, CancellationToken.None);
 }
 
+// PL-19: Demo and Production never run on the .env.example secrets.
+ExampleSecrets.EnsureNotInUse(app.Configuration, app.Environment);
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseSentinelSecurityHeaders();
 
 if (app.Environment.IsDevelopment())
 {
@@ -99,6 +87,7 @@ if (app.Environment.IsDevelopment())
 
 // The Collector's otlphttp exporter gzips request bodies by default.
 app.UseRequestDecompression();
+app.UseCors(Hardening.CorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

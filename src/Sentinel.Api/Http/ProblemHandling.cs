@@ -20,6 +20,9 @@ public sealed class DomainExceptionHandler(IProblemDetailsService problems) : IE
             InvalidStateException => (StatusCodes.Status409Conflict, "Invalid state"),
             ConflictException or ConcurrencyException or InvalidTransitionException => (StatusCodes.Status409Conflict, "Conflict"),
             UnknownEvidenceException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            // PL-19: Kestrel's body limit (413) and other malformed-request errors keep their own status code.
+            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => (StatusCodes.Status413PayloadTooLarge, "Payload Too Large"),
+            BadHttpRequestException bad => (bad.StatusCode, "Bad Request"),
             _ => (0, string.Empty),
         };
         if (status == 0)

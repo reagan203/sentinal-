@@ -27,7 +27,7 @@ public static class TelemetryQueryRegistration
             {
                 // Telemetry reads sit on the detection and verification paths: fail fast, let the caller answer Inconclusive.
                 o.AttemptTimeout.Timeout = TimeSpan.FromSeconds(5);
-                o.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(15);
+                o.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10); // PL-19 budget
                 o.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
                 o.Retry.MaxRetryAttempts = 2;
             });

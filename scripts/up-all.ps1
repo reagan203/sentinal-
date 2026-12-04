@@ -25,13 +25,33 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $EnvPath = if ([IO.Path]::IsPathRooted($EnvFile)) { $EnvFile } else { Join-Path $Root $EnvFile }
-if (-not (Test-Path $EnvPath)) { Copy-Item (Join-Path $Root '.env.example') $EnvPath; Write-Host "Created $EnvPath from .env.example" }
+# The containerised API runs as Demo and refuses the .env.example secrets (PL-19), so a new env file gets fresh ones.
+$ExampleSecretNames = 'POSTGRES_PASSWORD', 'COLLECTOR_TOKEN', 'SENTINEL_JWT_KEY', 'SENTINEL_PIPELINE_TOKEN', 'SENTINEL_SEED_PASSWORD'
+if (-not (Test-Path $EnvPath)) {
+    $fresh = @{}
+    foreach ($line in & (Join-Path $PSScriptRoot 'new-secrets.ps1') 6>$null) {
+        $name, $value = "$line" -split '=', 2
+        if ($ExampleSecretNames -contains $name) { $fresh[$name] = $value }
+    }
+    $lines = foreach ($line in Get-Content (Join-Path $Root '.env.example')) {
+        $name = ($line -split '=', 2)[0]
+        if ($fresh.ContainsKey($name)) { "$name=$($fresh[$name])" } else { $line }
+    }
+    [IO.File]::WriteAllLines($EnvPath, [string[]]$lines)
+    Write-Host "Created $EnvPath from .env.example with fresh secrets (scripts/new-secrets.ps1)"
+}
 foreach ($line in Get-Content $EnvPath) {
     if ($line -match '^\s*#' -or $line -notmatch '=') { continue }
     $name, $value = $line -split '=', 2
     if (-not [Environment]::GetEnvironmentVariable($name.Trim(), 'Process')) {
         [Environment]::SetEnvironmentVariable($name.Trim(), $value.Trim(), 'Process')
     }
+}
+if (-not $SkipSentinel) {
+    $example = @{}
+    foreach ($line in Get-Content (Join-Path $Root '.env.example')) { if ($line -match '^([A-Z_]+)=(.+)$') { $example[$Matches[1]] = $Matches[2] } }
+    $stale = @($ExampleSecretNames | Where-Object { [Environment]::GetEnvironmentVariable($_, 'Process') -eq $example[$_] })
+    if ($stale.Count -gt 0) { throw "$($stale -join ', ') still have the .env.example values; the Demo API refuses them. Run .\scripts\new-secrets.ps1 and update $EnvFile." }
 }
 if (-not $Tag) { $Tag = if ($env:PAYMENTS_GOOD_TAG) { $env:PAYMENTS_GOOD_TAG } else { 'v1.4.1' } }
 if (-not $Version) { $Version = if ($env:PAYMENTS_GOOD_VERSION) { $env:PAYMENTS_GOOD_VERSION } else { '1.4.1' } }

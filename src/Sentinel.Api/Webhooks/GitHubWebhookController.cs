@@ -28,6 +28,7 @@ public sealed class GitHubWebhookOptions
 public sealed partial class GitHubWebhookController(
     WebhookIntake intake,
     IOptions<GitHubWebhookOptions> options,
+    WebhookFailureLimiter failures,
     ILogger<GitHubWebhookController> logger) : ControllerBase
 {
     public const string RateLimit = "webhooks";
@@ -56,6 +57,13 @@ public sealed partial class GitHubWebhookController(
         if (!GitHubWebhookSignature.IsValid(options.Value.Secret, body, signature))
         {
             LogRejected(logger, deliveryId ?? "(none)", string.IsNullOrEmpty(options.Value.Secret) ? "no webhook secret configured" : "bad or missing signature");
+            // PL-19: only failed signatures count against the strict 30/min limit; signed bursts use the 600/min policy.
+            if (failures.RecordFailure(Hardening.ClientKey(HttpContext)) is { } retryAfter)
+            {
+                await Hardening.WriteTooManyRequestsAsync(HttpContext, retryAfter);
+                return new EmptyResult();
+            }
+
             return Problem(statusCode: 401, title: "Unauthorized", detail: "Missing or invalid X-Hub-Signature-256.");
         }
 

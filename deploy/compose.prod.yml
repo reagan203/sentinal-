@@ -24,9 +24,9 @@ services:
     healthcheck:
       # Assumes the PaymentsApi image has curl; if Dev 3 ships a chiseled image, switch to a self-probe like Sentinel's.
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
-      interval: 5s
+      interval: 2s  # PL-19: tight healthchecks keep `up --wait` short
       timeout: 3s
-      retries: 12
+      retries: 30
       start_period: 10s
     restart: unless-stopped
     mem_limit: 512m
@@ -46,9 +46,9 @@ services:
     # Not published to the host: each environment has its own private database (PL-T24).
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
-      interval: 5s
+      interval: 2s  # PL-19: tight healthchecks keep `up --wait` short
       timeout: 3s
-      retries: 20
+      retries: 50
     restart: unless-stopped
     networks:
       default: {}
