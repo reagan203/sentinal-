@@ -60,8 +60,10 @@ jobs:
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
-      - name: Workflow safety (deep-end S6)
-        run: bash scripts/check-workflows.sh
+      - name: Workflow safety (deep-end S6) and lint
+        run: |
+          bash scripts/check-workflows.sh
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
 
       - name: Restore
         run: |

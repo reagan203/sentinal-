@@ -1,0 +1,86 @@
+# PaymentsApi rollback (PL-12, FR-19). Dispatched by Sentinel (PL-14) after a human approved the rollback in
+# Sentinel, so the environment has no reviewers. Idempotent per key (deep-end O1): the concurrency group queues a
+# second dispatch with the same key, and the first step no-ops if the environment already runs the tag.
+name: payments-rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to roll back to, e.g. 1.4.1-ab12cd3"
+        required: true
+        type: string
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        options: [production, staging]
+        default: production
+      idempotency_key:
+        description: "Sentinel's idempotency key for this rollback"
+        required: true
+        type: string
+      incident_key:
+        description: "Incident key, e.g. INC-1042"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: rollback-${{ inputs.idempotency_key }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/payments-api
+  SENTINEL_URL: ${{ vars.SENTINEL_URL }}
+  SERVICE_ID: ${{ vars.PAYMENTS_SERVICE_ID }}
+
+jobs:
+  rollback:
+    runs-on: [self-hosted, sentinel-demo]
+    environment: production-rollback
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Already on this tag? (idempotent no-op)
+        id: check
+        run: |
+          project=$([[ "${{ inputs.environment }}" == production ]] && echo payments-prod || echo payments-staging)
+          current="$(docker ps --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=payments-api --format '{{.Image}}' | head -n1)"
+          if [[ "$current" == "$IMAGE:${{ inputs.image_tag }}" ]]; then
+            echo "${{ inputs.environment }} already runs ${{ inputs.image_tag }}; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tag exists in GHCR
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker manifest inspect "$IMAGE:${{ inputs.image_tag }}" > /dev/null
+
+      - name: Deploy
+        if: steps.check.outputs.skip != 'true'
+        id: deploy
+        run: |
+          tag="${{ inputs.image_tag }}"
+          version="${tag%-*}"          # 1.4.1-ab12cd3 -> 1.4.1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=${tag##*-}" >> "$GITHUB_OUTPUT"
+          ./deploy/deploy.sh "${{ inputs.environment }}" "$tag" "$version"
+
+      - name: Report to Sentinel
+        if: steps.check.outputs.skip != 'true'
+        env:
+          SENTINEL_TOKEN: ${{ secrets.SENTINEL_TOKEN }}
+        run: |
+          ./deploy/report-deployment.sh "${{ inputs.environment }}" "${{ steps.deploy.outputs.version }}" "${{ steps.deploy.outputs.sha }}" \
+            "$IMAGE:${{ inputs.image_tag }}" Rollback ""
+
+      - name: Smoke
+        run: ./deploy/smoke.sh "${{ inputs.environment }}"
