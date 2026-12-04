@@ -24,6 +24,8 @@
   <ItemGroup>
     <!-- One Postgres fixture for both test projects (PL-03); compiled into each. -->
     <Compile Include="..\Sentinel.IntegrationTests\Persistence\PostgresFixture.cs" Link="Persistence\PostgresFixture.cs" />
+    <!-- Real sandbox image + fixture repository for CT-06 (PL-17). -->
+    <Compile Include="..\Sentinel.IntegrationTests\Sandbox\SandboxTestEnvironment.cs" Link="Sandbox\SandboxTestEnvironment.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ct14-pending.json" CopyToOutputDirectory="PreserveNewest" />

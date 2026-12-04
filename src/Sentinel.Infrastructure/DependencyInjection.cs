@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Sentinel.Infrastructure.Fakes;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Realtime;
+using Sentinel.Infrastructure.Sandbox;
 using Sentinel.Infrastructure.Telemetry;
 
 namespace Sentinel.Infrastructure;
@@ -36,8 +37,24 @@ public static class DependencyInjection
         }
 
         Register<IRepositoryReader, SnapshotRepositoryReader>(services, adapters.Repository, "Repository", "PL-11");
-        Register<IPatchWorkspace, TempDirWorkspace>(services, adapters.Workspace, "Workspace", "PL-17");
-        Register<ISandboxRunner, ScriptedSandboxRunner>(services, adapters.Sandbox, "Sandbox", "PL-17");
+        if (adapters.Workspace == AdapterMode.Real)
+        {
+            services.AddSentinelPatchWorkspace(configuration);
+        }
+        else
+        {
+            Register<IPatchWorkspace, TempDirWorkspace>(services, adapters.Workspace, "Workspace", "PL-17");
+        }
+
+        if (adapters.Sandbox == AdapterMode.Real)
+        {
+            services.AddSentinelSandboxRunner(configuration);
+        }
+        else
+        {
+            Register<ISandboxRunner, ScriptedSandboxRunner>(services, adapters.Sandbox, "Sandbox", "PL-17");
+        }
+
         Register<IPipelineGateway, SimulatedPipelineGateway>(services, adapters.Pipeline, "Pipeline", "PL-14");
         if (adapters.Store == AdapterMode.Real)
         {

@@ -1,0 +1,8 @@
+diff --git a/demo/PaymentsApi/src/Services/PaymentProcessor.cs b/demo/PaymentsApi/src/Services/PaymentProcessor.cs
+--- a/demo/PaymentsApi/src/Services/PaymentProcessor.cs
++++ b/demo/PaymentsApi/src/Services/PaymentProcessor.cs
+@@ -12,3 +12,3 @@
+         var conn = await _dataSource.OpenConnectionAsync(ct);
+-        // Connections are returned to the pool by SaveAsync when the leak flag is off.
++        // A wrong fix: only the comment changes, so the connection still leaks when the flag is on.
+         if (!_flags.LeakConnections) await using (conn) { return await SaveAsync(conn, req, ct); }

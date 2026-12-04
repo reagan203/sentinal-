@@ -18,6 +18,12 @@ public static class WorkerRegistration
 
         services.TryAddSingleton<IStartupGate, MigratedDatabaseGate>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SchedulePruneOnStart>());
+        var adapters = configuration.GetSection(SentinelAdapterOptions.SectionName).Get<SentinelAdapterOptions>() ?? new SentinelAdapterOptions();
+        if (adapters.Sandbox == AdapterMode.Real)
+        {
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SandboxJanitorOnStart>());
+        }
+
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, IncidentRunHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, TelemetryPruneHandler>());
         services.TryAddSingleton<IOrchestrator, PlaceholderOrchestrator>();

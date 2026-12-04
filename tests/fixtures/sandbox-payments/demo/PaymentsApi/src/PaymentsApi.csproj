@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stand-in for Dev 3's PaymentsApi: only the service code from fixtures/inc-1042 (PL-17 sandbox tests). -->
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+</Project>

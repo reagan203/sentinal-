@@ -68,13 +68,22 @@ services:
       dockerfile: src/Sentinel.Worker/Dockerfile
       args:
         SENTINEL_GIT_SHA: ${SENTINEL_GIT_SHA:-dev}
-    environment: *sentinel-env
+    environment:
+      <<: *sentinel-env
+      # PL-17: real sandbox + workspace. Off (Fake) unless SANDBOX_ADAPTER=Real; build the image first.
+      Sentinel__Adapters__Sandbox: ${SANDBOX_ADAPTER:-Fake}
+      Sentinel__Adapters__Workspace: ${SANDBOX_ADAPTER:-Fake}
+      Sentinel__Sandbox__RepositoryUrl: ${SENTINEL_REPO_URL:-}
     depends_on:
       sentinel-api:
         condition: service_healthy
     # The ONLY service with the Docker socket (PL-17 starts sandbox containers). Never mount it into the API.
+    # The socket is root:root 0660, so the non-root worker joins its group (0 on Docker Desktop; on a Linux host set
+    # DOCKER_GID to the docker group's id: getent group docker).
+    group_add: ["${DOCKER_GID:-0}"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - sentinel-repo-cache:/var/cache/sentinel-repo
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
@@ -95,3 +104,6 @@ services:
 networks:
   sentinel-net:
     external: true
+
+volumes:
+  sentinel-repo-cache:
