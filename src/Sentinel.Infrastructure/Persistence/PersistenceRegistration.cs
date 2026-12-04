@@ -1,0 +1,36 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
+
+namespace Sentinel.Infrastructure.Persistence;
+
+public static class PersistenceRegistration
+{
+    /// <summary>Connection string: ConnectionStrings:Sentinel, else SENTINEL_DB, else the dev default.</summary>
+    public static string ResolveConnectionString(IConfiguration configuration) =>
+        configuration.GetConnectionString("Sentinel")
+        ?? configuration["SENTINEL_DB"]
+        ?? DesignTimeDbContextFactory.DevConnectionString;
+
+    public static void ConfigureNpgsql(NpgsqlDbContextOptionsBuilder npgsql)
+    {
+        npgsql.MigrationsAssembly(typeof(SentinelDbContext).Assembly.FullName);
+        npgsql.MigrationsHistoryTable("__EFMigrationsHistory");
+    }
+
+    /// <summary>Pooled DbContext factory plus a scoped context, with transient-failure retry.</summary>
+    public static IServiceCollection AddSentinelPersistence(this IServiceCollection services, IConfiguration configuration)
+    {
+        _ = configuration;
+        // Resolved lazily from the final IConfiguration so test hosts can override the connection string.
+        services.AddPooledDbContextFactory<SentinelDbContext>((sp, o) => o.UseNpgsql(
+            ResolveConnectionString(sp.GetRequiredService<IConfiguration>()), npgsql =>
+        {
+            ConfigureNpgsql(npgsql);
+            npgsql.EnableRetryOnFailure(3);
+        }));
+        services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<SentinelDbContext>>().CreateDbContext());
+        return services;
+    }
+}
