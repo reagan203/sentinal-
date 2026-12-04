@@ -1,0 +1,30 @@
+[
+  {
+    "id": "d3a10000-0000-4000-8000-000000000041",
+    "service": "payments-api",
+    "environment": "production",
+    "version": "1.4.1",
+    "commitSha": "3f8a2b7",
+    "imageTag": "ghcr.io/<owner>/payments-api:1.4.1-3f8a2b7",
+    "type": "Normal",
+    "status": "Succeeded",
+    "verification": "Passed",
+    "triggeredBy": "cd.yml#1187950",
+    "startedAt": "2026-11-27T16:10:00.000Z",
+    "finishedAt": "2026-11-27T16:10:42.000Z"
+  },
+  {
+    "id": "d3a10000-0000-4000-8000-000000000042",
+    "service": "payments-api",
+    "environment": "production",
+    "version": "1.4.2",
+    "commitSha": "9c41e2d",
+    "imageTag": "ghcr.io/<owner>/payments-api:1.4.2-9c41e2d",
+    "type": "Normal",
+    "status": "Succeeded",
+    "verification": "Pending",
+    "triggeredBy": "cd.yml#1188101",
+    "startedAt": "2026-11-28T14:27:00.000Z",
+    "finishedAt": "2026-11-28T14:27:40.000Z"
+  }
+]

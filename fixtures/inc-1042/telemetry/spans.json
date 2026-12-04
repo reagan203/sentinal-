@@ -1,0 +1,2354 @@
+[
+  {
+    "traceId": "145689ac079d47fb1abe38a589e734ea",
+    "spanId": "b1b5de21d983098d",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:05:10.912Z",
+    "durationMs": 12.5,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "145689ac079d47fb1abe38a589e734ea",
+    "spanId": "3ed27b5b5a54fbf6",
+    "parentSpanId": "b1b5de21d983098d",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:05:10.914Z",
+    "durationMs": 1.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "145689ac079d47fb1abe38a589e734ea",
+    "spanId": "cdb787050ffe0c83",
+    "parentSpanId": "b1b5de21d983098d",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:05:10.916Z",
+    "durationMs": 7.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "3f06ce302ff345ae334685a363620a56",
+    "spanId": "8077a36283d7e92d",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:05:42.533Z",
+    "durationMs": 11.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "3f06ce302ff345ae334685a363620a56",
+    "spanId": "d21492f510392c1c",
+    "parentSpanId": "8077a36283d7e92d",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:05:42.535Z",
+    "durationMs": 3.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "3f06ce302ff345ae334685a363620a56",
+    "spanId": "d28768f48b356a9a",
+    "parentSpanId": "8077a36283d7e92d",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:05:42.538Z",
+    "durationMs": 3.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "0eb7c1dab63f4eb57618f2a46a8b7f21",
+    "spanId": "12d2211a9a2feef0",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:06:18.543Z",
+    "durationMs": 15.7,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "0eb7c1dab63f4eb57618f2a46a8b7f21",
+    "spanId": "1cd79eb1fc0a22b1",
+    "parentSpanId": "12d2211a9a2feef0",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:06:18.545Z",
+    "durationMs": 2.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "0eb7c1dab63f4eb57618f2a46a8b7f21",
+    "spanId": "1397bf1be393f2f3",
+    "parentSpanId": "12d2211a9a2feef0",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:06:18.548Z",
+    "durationMs": 4.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "8d30e4b803928334f0e3accc99f8cb43",
+    "spanId": "7f31a8b75366e7a2",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:06:34.206Z",
+    "durationMs": 18.6,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "8d30e4b803928334f0e3accc99f8cb43",
+    "spanId": "f9631cf7d82b5aa9",
+    "parentSpanId": "7f31a8b75366e7a2",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:06:34.208Z",
+    "durationMs": 3.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "8d30e4b803928334f0e3accc99f8cb43",
+    "spanId": "cdd443c418dbb718",
+    "parentSpanId": "7f31a8b75366e7a2",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:06:34.211Z",
+    "durationMs": 6.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "4dc6c7168dbea190082df75d675ad3e7",
+    "spanId": "ca788077495c27b9",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:07:19.632Z",
+    "durationMs": 15.5,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "4dc6c7168dbea190082df75d675ad3e7",
+    "spanId": "338692f1c90fc401",
+    "parentSpanId": "ca788077495c27b9",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:07:19.634Z",
+    "durationMs": 2.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "4dc6c7168dbea190082df75d675ad3e7",
+    "spanId": "83b4948f1938035a",
+    "parentSpanId": "ca788077495c27b9",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:07:19.637Z",
+    "durationMs": 2.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "b283e6af2089911700bd27fb7df92744",
+    "spanId": "e5f7df69a8b783da",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:07:40.592Z",
+    "durationMs": 18.2,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "b283e6af2089911700bd27fb7df92744",
+    "spanId": "150f86e5b82b4f3d",
+    "parentSpanId": "e5f7df69a8b783da",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:07:40.594Z",
+    "durationMs": 1.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "b283e6af2089911700bd27fb7df92744",
+    "spanId": "7eebfc3226500eb4",
+    "parentSpanId": "e5f7df69a8b783da",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:07:40.595Z",
+    "durationMs": 7.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "e9d8acfb88b1f74598dffd94c853b9c0",
+    "spanId": "d0d8c13e2bf0cfd9",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:08:05.548Z",
+    "durationMs": 18.4,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "e9d8acfb88b1f74598dffd94c853b9c0",
+    "spanId": "5dcb256c1e51f57a",
+    "parentSpanId": "d0d8c13e2bf0cfd9",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:08:05.550Z",
+    "durationMs": 1.2,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "e9d8acfb88b1f74598dffd94c853b9c0",
+    "spanId": "67be169345cc9f1c",
+    "parentSpanId": "d0d8c13e2bf0cfd9",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:08:05.552Z",
+    "durationMs": 8.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "de676662af32b309ca5631aeafa783c4",
+    "spanId": "b930b1bdd16b2837",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:08:48.844Z",
+    "durationMs": 16.2,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "de676662af32b309ca5631aeafa783c4",
+    "spanId": "435e215cb74188e6",
+    "parentSpanId": "b930b1bdd16b2837",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:08:48.846Z",
+    "durationMs": 2.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "de676662af32b309ca5631aeafa783c4",
+    "spanId": "2cd07d47e64ac280",
+    "parentSpanId": "b930b1bdd16b2837",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:08:48.848Z",
+    "durationMs": 5.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "de7f456ee3a26f166ed38365cebea327",
+    "spanId": "e5b126a03b1b76a0",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:09:00.372Z",
+    "durationMs": 15.8,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "de7f456ee3a26f166ed38365cebea327",
+    "spanId": "f644c7a1c92c8e30",
+    "parentSpanId": "e5b126a03b1b76a0",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:09:00.374Z",
+    "durationMs": 1.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "de7f456ee3a26f166ed38365cebea327",
+    "spanId": "9a991a2c4a700abf",
+    "parentSpanId": "e5b126a03b1b76a0",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:09:00.375Z",
+    "durationMs": 4.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "ffb1cda92be376bf414eef3791414be4",
+    "spanId": "d94f1ccffb8684b0",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:09:37.890Z",
+    "durationMs": 16.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "ffb1cda92be376bf414eef3791414be4",
+    "spanId": "8aa54e15985cccaf",
+    "parentSpanId": "d94f1ccffb8684b0",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:09:37.892Z",
+    "durationMs": 1.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "ffb1cda92be376bf414eef3791414be4",
+    "spanId": "03e94be7df023ffe",
+    "parentSpanId": "d94f1ccffb8684b0",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:09:37.894Z",
+    "durationMs": 5.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "ccf416d62209112568f869fecf7b28e7",
+    "spanId": "5062f420fdcd7fcf",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:10:06.425Z",
+    "durationMs": 14.7,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "ccf416d62209112568f869fecf7b28e7",
+    "spanId": "77ff82ef250283d6",
+    "parentSpanId": "5062f420fdcd7fcf",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:10:06.427Z",
+    "durationMs": 1.2,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "ccf416d62209112568f869fecf7b28e7",
+    "spanId": "16c653817bce6a08",
+    "parentSpanId": "5062f420fdcd7fcf",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:10:06.428Z",
+    "durationMs": 4.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "61ccb0caf268e3debbfcc8d2e58443bb",
+    "spanId": "12d5472e0e8a070a",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:10:43.142Z",
+    "durationMs": 18.9,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "61ccb0caf268e3debbfcc8d2e58443bb",
+    "spanId": "50dd832cf100b403",
+    "parentSpanId": "12d5472e0e8a070a",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:10:43.144Z",
+    "durationMs": 3.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "61ccb0caf268e3debbfcc8d2e58443bb",
+    "spanId": "9d4d2853439ac78b",
+    "parentSpanId": "12d5472e0e8a070a",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:10:43.148Z",
+    "durationMs": 3.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "e67949815f51c2ebba7fb25a4489ea08",
+    "spanId": "db72b5f2ca93ee8a",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:11:19.782Z",
+    "durationMs": 20.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "e67949815f51c2ebba7fb25a4489ea08",
+    "spanId": "2dc038f9ffba9f09",
+    "parentSpanId": "db72b5f2ca93ee8a",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:11:19.784Z",
+    "durationMs": 2.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "e67949815f51c2ebba7fb25a4489ea08",
+    "spanId": "58853d9ae2d41ff9",
+    "parentSpanId": "db72b5f2ca93ee8a",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:11:19.787Z",
+    "durationMs": 9.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "cc9197c44c9ef388fde9412e9dc1bb56",
+    "spanId": "182b8c3b3715afd0",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:11:44.776Z",
+    "durationMs": 11.1,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "cc9197c44c9ef388fde9412e9dc1bb56",
+    "spanId": "265e7ea538eb6d35",
+    "parentSpanId": "182b8c3b3715afd0",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:11:44.778Z",
+    "durationMs": 1.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "cc9197c44c9ef388fde9412e9dc1bb56",
+    "spanId": "b745aeb35fe5322b",
+    "parentSpanId": "182b8c3b3715afd0",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:11:44.779Z",
+    "durationMs": 6.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "840ed67db90721f672076d1653c21347",
+    "spanId": "1db7693affac0a29",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:12:04.351Z",
+    "durationMs": 11.8,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "840ed67db90721f672076d1653c21347",
+    "spanId": "24082a2be77a3077",
+    "parentSpanId": "1db7693affac0a29",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:12:04.353Z",
+    "durationMs": 3.2,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "840ed67db90721f672076d1653c21347",
+    "spanId": "b10d405662ca62b2",
+    "parentSpanId": "1db7693affac0a29",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:12:04.356Z",
+    "durationMs": 4.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "6feaadaa82fc04106ccc4cb164c3703d",
+    "spanId": "e3acb9071ecce7ce",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:12:38.278Z",
+    "durationMs": 14.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "6feaadaa82fc04106ccc4cb164c3703d",
+    "spanId": "08c3052d9fce6785",
+    "parentSpanId": "e3acb9071ecce7ce",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:12:38.280Z",
+    "durationMs": 3.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "6feaadaa82fc04106ccc4cb164c3703d",
+    "spanId": "eaaa6d6466d6864c",
+    "parentSpanId": "e3acb9071ecce7ce",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:12:38.284Z",
+    "durationMs": 5.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "d7fc3d72eb99468d82497cdc4025b1f7",
+    "spanId": "bb8d33adb6a449ee",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:13:12.172Z",
+    "durationMs": 20.4,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "d7fc3d72eb99468d82497cdc4025b1f7",
+    "spanId": "a84af8a46be4f236",
+    "parentSpanId": "bb8d33adb6a449ee",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:13:12.174Z",
+    "durationMs": 3.2,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "d7fc3d72eb99468d82497cdc4025b1f7",
+    "spanId": "f11ff6d5ab9ffe6f",
+    "parentSpanId": "bb8d33adb6a449ee",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:13:12.177Z",
+    "durationMs": 8.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "d97260c8ce82aca5813d1adc5f13f053",
+    "spanId": "b98a823adc134214",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:13:42.413Z",
+    "durationMs": 10.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "d97260c8ce82aca5813d1adc5f13f053",
+    "spanId": "a611ea394ee23090",
+    "parentSpanId": "b98a823adc134214",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:13:42.415Z",
+    "durationMs": 1.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "d97260c8ce82aca5813d1adc5f13f053",
+    "spanId": "385e93255638b329",
+    "parentSpanId": "b98a823adc134214",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:13:42.417Z",
+    "durationMs": 5.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "a30b3ccd01abdbd13700967a0c5529ae",
+    "spanId": "906523937d120ca2",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:14:17.500Z",
+    "durationMs": 14.3,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "a30b3ccd01abdbd13700967a0c5529ae",
+    "spanId": "c7964486de0131bc",
+    "parentSpanId": "906523937d120ca2",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:14:17.502Z",
+    "durationMs": 1.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "a30b3ccd01abdbd13700967a0c5529ae",
+    "spanId": "f5e0940bbe93db1b",
+    "parentSpanId": "906523937d120ca2",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:14:17.504Z",
+    "durationMs": 6.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "f93784b48320751bdd1d2c41225f0840",
+    "spanId": "8c6204500a03575a",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:14:33.185Z",
+    "durationMs": 18.1,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "f93784b48320751bdd1d2c41225f0840",
+    "spanId": "e293767c5a507652",
+    "parentSpanId": "8c6204500a03575a",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:14:33.187Z",
+    "durationMs": 1.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "f93784b48320751bdd1d2c41225f0840",
+    "spanId": "f1b3f48a69169baa",
+    "parentSpanId": "8c6204500a03575a",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:14:33.189Z",
+    "durationMs": 7.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "7601b30cf7ae8a29f3e211da779a48cb",
+    "spanId": "cc7d4bd2c2ace0a5",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:15:12.515Z",
+    "durationMs": 20.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "7601b30cf7ae8a29f3e211da779a48cb",
+    "spanId": "7113ca7d05012bf9",
+    "parentSpanId": "cc7d4bd2c2ace0a5",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:15:12.517Z",
+    "durationMs": 1.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "7601b30cf7ae8a29f3e211da779a48cb",
+    "spanId": "70c55df1d4319b18",
+    "parentSpanId": "cc7d4bd2c2ace0a5",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:15:12.519Z",
+    "durationMs": 7.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "8614fa0aa62121b02d83f68554fe15b2",
+    "spanId": "0d70ea274a83a983",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:15:45.795Z",
+    "durationMs": 15.6,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "8614fa0aa62121b02d83f68554fe15b2",
+    "spanId": "c9eb318c963c312a",
+    "parentSpanId": "0d70ea274a83a983",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:15:45.797Z",
+    "durationMs": 1.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "8614fa0aa62121b02d83f68554fe15b2",
+    "spanId": "1829d68072bab836",
+    "parentSpanId": "0d70ea274a83a983",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:15:45.799Z",
+    "durationMs": 5.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "6aaa28899fb71d61268f1fe9030285cd",
+    "spanId": "7b5190ce9bf0c984",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:16:11.665Z",
+    "durationMs": 19.6,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "6aaa28899fb71d61268f1fe9030285cd",
+    "spanId": "489a3ea632818e8f",
+    "parentSpanId": "7b5190ce9bf0c984",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:16:11.667Z",
+    "durationMs": 1.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "6aaa28899fb71d61268f1fe9030285cd",
+    "spanId": "eecbfec07e8a78c3",
+    "parentSpanId": "7b5190ce9bf0c984",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:16:11.668Z",
+    "durationMs": 8.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "f7589aa15e2e5662c9276b0e3881a2c4",
+    "spanId": "0c38a9bda0e0ad16",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:16:48.143Z",
+    "durationMs": 14.1,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "f7589aa15e2e5662c9276b0e3881a2c4",
+    "spanId": "14db4abc2171e950",
+    "parentSpanId": "0c38a9bda0e0ad16",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:16:48.145Z",
+    "durationMs": 3.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "f7589aa15e2e5662c9276b0e3881a2c4",
+    "spanId": "d874e42220819d02",
+    "parentSpanId": "0c38a9bda0e0ad16",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:16:48.148Z",
+    "durationMs": 6.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "ff77551dfccb1308c1e253a1a834bc08",
+    "spanId": "f4bb14572a232056",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:17:09.014Z",
+    "durationMs": 14.6,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "ff77551dfccb1308c1e253a1a834bc08",
+    "spanId": "69082ad9d86c2821",
+    "parentSpanId": "f4bb14572a232056",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:17:09.016Z",
+    "durationMs": 3.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "ff77551dfccb1308c1e253a1a834bc08",
+    "spanId": "577762dc741ae65e",
+    "parentSpanId": "f4bb14572a232056",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:17:09.019Z",
+    "durationMs": 6.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "f6c46b9fa7ec03dbc4dd4a7fef516c69",
+    "spanId": "b13a75c4a396d85a",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:17:49.939Z",
+    "durationMs": 13.8,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "f6c46b9fa7ec03dbc4dd4a7fef516c69",
+    "spanId": "e60577995732cf5e",
+    "parentSpanId": "b13a75c4a396d85a",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:17:49.941Z",
+    "durationMs": 3.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "f6c46b9fa7ec03dbc4dd4a7fef516c69",
+    "spanId": "48beda1484fd165e",
+    "parentSpanId": "b13a75c4a396d85a",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:17:49.944Z",
+    "durationMs": 3.2,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "80964078db057aa088c070b9b375311e",
+    "spanId": "795d81c597e89c62",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:18:15.211Z",
+    "durationMs": 15.2,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "80964078db057aa088c070b9b375311e",
+    "spanId": "4bae1d1e5c1c0d27",
+    "parentSpanId": "795d81c597e89c62",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:18:15.213Z",
+    "durationMs": 1.9,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "80964078db057aa088c070b9b375311e",
+    "spanId": "bf1e0e55141d3990",
+    "parentSpanId": "795d81c597e89c62",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:18:15.215Z",
+    "durationMs": 7.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "1d7808b888c609ce6c6050226a9d1268",
+    "spanId": "c836930681790bf2",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:18:34.166Z",
+    "durationMs": 7.8,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "1d7808b888c609ce6c6050226a9d1268",
+    "spanId": "5cb83b3f3794e8dd",
+    "parentSpanId": "c836930681790bf2",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:18:34.168Z",
+    "durationMs": 2.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "1d7808b888c609ce6c6050226a9d1268",
+    "spanId": "04faccd17bdbfdfe",
+    "parentSpanId": "c836930681790bf2",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:18:34.170Z",
+    "durationMs": 2.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "5e9df8968d8d90f6bc471c35a8f2e115",
+    "spanId": "83369b24aded4e68",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:19:13.566Z",
+    "durationMs": 15.7,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "5e9df8968d8d90f6bc471c35a8f2e115",
+    "spanId": "1292286fbdf8bfd5",
+    "parentSpanId": "83369b24aded4e68",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:19:13.568Z",
+    "durationMs": 2.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "5e9df8968d8d90f6bc471c35a8f2e115",
+    "spanId": "3572f2235945a570",
+    "parentSpanId": "83369b24aded4e68",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:19:13.570Z",
+    "durationMs": 5.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "86156b203939d7d6d1d48f7c32cf1b77",
+    "spanId": "62cf1a82085b4b81",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:19:43.993Z",
+    "durationMs": 18.7,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "86156b203939d7d6d1d48f7c32cf1b77",
+    "spanId": "231c20026798aef2",
+    "parentSpanId": "62cf1a82085b4b81",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:19:43.995Z",
+    "durationMs": 1.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "86156b203939d7d6d1d48f7c32cf1b77",
+    "spanId": "71450b93376d174d",
+    "parentSpanId": "62cf1a82085b4b81",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:19:43.997Z",
+    "durationMs": 7.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "8b9088c43b81ff339a9edf07e3075e06",
+    "spanId": "c7c5a0e1e80fc3b9",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:20:19.947Z",
+    "durationMs": 10.8,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "8b9088c43b81ff339a9edf07e3075e06",
+    "spanId": "94f0a3af44144366",
+    "parentSpanId": "c7c5a0e1e80fc3b9",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:20:19.949Z",
+    "durationMs": 2.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "8b9088c43b81ff339a9edf07e3075e06",
+    "spanId": "0f72ee0753d2702a",
+    "parentSpanId": "c7c5a0e1e80fc3b9",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:20:19.951Z",
+    "durationMs": 4.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "3c114cd480dec785b3b457c879f8e522",
+    "spanId": "7ad66dc6f1b656a6",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:20:49.795Z",
+    "durationMs": 15.4,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "3c114cd480dec785b3b457c879f8e522",
+    "spanId": "a69e2b7b8dd07e24",
+    "parentSpanId": "7ad66dc6f1b656a6",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:20:49.797Z",
+    "durationMs": 3.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "3c114cd480dec785b3b457c879f8e522",
+    "spanId": "8562c03252e31dea",
+    "parentSpanId": "7ad66dc6f1b656a6",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:20:49.800Z",
+    "durationMs": 3.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "21ccbf20f6f24c4b7ed604ae58edea70",
+    "spanId": "1bc68b1c18fcfadd",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:21:12.888Z",
+    "durationMs": 9.5,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "21ccbf20f6f24c4b7ed604ae58edea70",
+    "spanId": "2c62d85231102f60",
+    "parentSpanId": "1bc68b1c18fcfadd",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:21:12.890Z",
+    "durationMs": 1.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "21ccbf20f6f24c4b7ed604ae58edea70",
+    "spanId": "85b2ca056d5bb0af",
+    "parentSpanId": "1bc68b1c18fcfadd",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:21:12.892Z",
+    "durationMs": 3.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "f7e017f9e1049ddb0b1e1af087a7969b",
+    "spanId": "d1ee5c98906defaf",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:21:45.376Z",
+    "durationMs": 10.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "f7e017f9e1049ddb0b1e1af087a7969b",
+    "spanId": "0a4b2d4e431906ff",
+    "parentSpanId": "d1ee5c98906defaf",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:21:45.378Z",
+    "durationMs": 1.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "f7e017f9e1049ddb0b1e1af087a7969b",
+    "spanId": "d1c2e486a5eb455c",
+    "parentSpanId": "d1ee5c98906defaf",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:21:45.379Z",
+    "durationMs": 4.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "b162f25e94567fa2371d06f5970bd82c",
+    "spanId": "ebad3137fc372632",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:22:08.941Z",
+    "durationMs": 14.3,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "b162f25e94567fa2371d06f5970bd82c",
+    "spanId": "26c0dbeae5d53705",
+    "parentSpanId": "ebad3137fc372632",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:22:08.943Z",
+    "durationMs": 2.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "b162f25e94567fa2371d06f5970bd82c",
+    "spanId": "2375e7ad28fbc119",
+    "parentSpanId": "ebad3137fc372632",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:22:08.946Z",
+    "durationMs": 4.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "0c0a11e30c529fd566b57e869d78465f",
+    "spanId": "5a3dea841c8d523f",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:22:44.850Z",
+    "durationMs": 11.9,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "0c0a11e30c529fd566b57e869d78465f",
+    "spanId": "810ae20154bc635c",
+    "parentSpanId": "5a3dea841c8d523f",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:22:44.852Z",
+    "durationMs": 3.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "0c0a11e30c529fd566b57e869d78465f",
+    "spanId": "7feb37672aec0bbe",
+    "parentSpanId": "5a3dea841c8d523f",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:22:44.856Z",
+    "durationMs": 2.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "3629df27a3fe12bc80bce807211cdd13",
+    "spanId": "4e07cd8e630b79a9",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:23:07.570Z",
+    "durationMs": 14.6,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "3629df27a3fe12bc80bce807211cdd13",
+    "spanId": "9c48d10a513d5ced",
+    "parentSpanId": "4e07cd8e630b79a9",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:23:07.572Z",
+    "durationMs": 1.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "3629df27a3fe12bc80bce807211cdd13",
+    "spanId": "b3bccf898f38eb70",
+    "parentSpanId": "4e07cd8e630b79a9",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:23:07.574Z",
+    "durationMs": 4.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "0a36215dea7090713d4f315ea03f87e1",
+    "spanId": "6db7808c1e73e9ed",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:23:46.460Z",
+    "durationMs": 18.5,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "0a36215dea7090713d4f315ea03f87e1",
+    "spanId": "3df555753c02e326",
+    "parentSpanId": "6db7808c1e73e9ed",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:23:46.462Z",
+    "durationMs": 1.9,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "0a36215dea7090713d4f315ea03f87e1",
+    "spanId": "c4b221e26e180a65",
+    "parentSpanId": "6db7808c1e73e9ed",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:23:46.464Z",
+    "durationMs": 5.6,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "4b9b52482d38e35c156fbcaa89edc253",
+    "spanId": "0654a26961bdbb87",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:24:11.211Z",
+    "durationMs": 20.8,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "4b9b52482d38e35c156fbcaa89edc253",
+    "spanId": "e5fe5043d1c7831a",
+    "parentSpanId": "0654a26961bdbb87",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:24:11.213Z",
+    "durationMs": 3.9,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "4b9b52482d38e35c156fbcaa89edc253",
+    "spanId": "3dd7838119672cb8",
+    "parentSpanId": "0654a26961bdbb87",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:24:11.217Z",
+    "durationMs": 8.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "180bbdaa2026b46812ca8e5e15a59fa0",
+    "spanId": "8fd4347d9357112e",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:24:41.258Z",
+    "durationMs": 16.0,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "180bbdaa2026b46812ca8e5e15a59fa0",
+    "spanId": "0c94ad2640a52c5c",
+    "parentSpanId": "8fd4347d9357112e",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:24:41.260Z",
+    "durationMs": 2.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "180bbdaa2026b46812ca8e5e15a59fa0",
+    "spanId": "35e2b683d4bc7363",
+    "parentSpanId": "8fd4347d9357112e",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:24:41.262Z",
+    "durationMs": 6.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "a7542559c09351fd08dd3ccb36ba3bdd",
+    "spanId": "b8eb3e006b9bcc20",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:25:05.560Z",
+    "durationMs": 14.8,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "a7542559c09351fd08dd3ccb36ba3bdd",
+    "spanId": "6690d84cf104c78a",
+    "parentSpanId": "b8eb3e006b9bcc20",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:25:05.562Z",
+    "durationMs": 1.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "a7542559c09351fd08dd3ccb36ba3bdd",
+    "spanId": "f46cfc5c8ea4dd2e",
+    "parentSpanId": "b8eb3e006b9bcc20",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:25:05.564Z",
+    "durationMs": 3.2,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "561de194d5d8fcba0d005cf8904fb95c",
+    "spanId": "3fb76562b5f56a0c",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:25:36.288Z",
+    "durationMs": 12.5,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "561de194d5d8fcba0d005cf8904fb95c",
+    "spanId": "43430be8be5464c0",
+    "parentSpanId": "3fb76562b5f56a0c",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:25:36.290Z",
+    "durationMs": 1.1,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "561de194d5d8fcba0d005cf8904fb95c",
+    "spanId": "c1fc74d9f7a4a4ef",
+    "parentSpanId": "3fb76562b5f56a0c",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:25:36.291Z",
+    "durationMs": 8.3,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "835f0de02e4d42bf25e263d5287d2f56",
+    "spanId": "cc63096bedfca81e",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:26:14.428Z",
+    "durationMs": 13.1,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "835f0de02e4d42bf25e263d5287d2f56",
+    "spanId": "b84a51506677be62",
+    "parentSpanId": "cc63096bedfca81e",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:26:14.430Z",
+    "durationMs": 2.4,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "835f0de02e4d42bf25e263d5287d2f56",
+    "spanId": "cf026ccf530d7cc8",
+    "parentSpanId": "cc63096bedfca81e",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:26:14.433Z",
+    "durationMs": 6.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "a9bb8413994b3d241b8f5f1373792225",
+    "spanId": "b286ec235e8f3566",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:26:45.117Z",
+    "durationMs": 16.9,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "a9bb8413994b3d241b8f5f1373792225",
+    "spanId": "28911733fc0af6b9",
+    "parentSpanId": "b286ec235e8f3566",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:26:45.119Z",
+    "durationMs": 2.2,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "a9bb8413994b3d241b8f5f1373792225",
+    "spanId": "f216cdd8b076387d",
+    "parentSpanId": "b286ec235e8f3566",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:26:45.122Z",
+    "durationMs": 4.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "1332455f5fd893ebadeadb40f195e007",
+    "spanId": "427b3843ec7a2039",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:27:14.309Z",
+    "durationMs": 19.7,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "1332455f5fd893ebadeadb40f195e007",
+    "spanId": "87305a009f52bdd6",
+    "parentSpanId": "427b3843ec7a2039",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:27:14.311Z",
+    "durationMs": 1.7,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "1332455f5fd893ebadeadb40f195e007",
+    "spanId": "fd2e731799c8f6f1",
+    "parentSpanId": "427b3843ec7a2039",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:27:14.313Z",
+    "durationMs": 7.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "b068b3caba7c48c908c9e70cb28d44f1",
+    "spanId": "4f3ff040c0f1f6e8",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:27:34.322Z",
+    "durationMs": 15.9,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "b068b3caba7c48c908c9e70cb28d44f1",
+    "spanId": "fb00e549db578253",
+    "parentSpanId": "4f3ff040c0f1f6e8",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:27:34.324Z",
+    "durationMs": 2.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "b068b3caba7c48c908c9e70cb28d44f1",
+    "spanId": "6516e7aa30c80d16",
+    "parentSpanId": "4f3ff040c0f1f6e8",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:27:34.326Z",
+    "durationMs": 6.0,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "26a11a078514c3950f6cc122261b8b13",
+    "spanId": "d1fafea9aa87c976",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:28:19.380Z",
+    "durationMs": 16.2,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "26a11a078514c3950f6cc122261b8b13",
+    "spanId": "ab82808d8c0490a1",
+    "parentSpanId": "d1fafea9aa87c976",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:28:19.382Z",
+    "durationMs": 3.9,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "26a11a078514c3950f6cc122261b8b13",
+    "spanId": "d70fde5b50b371f3",
+    "parentSpanId": "d1fafea9aa87c976",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:28:19.386Z",
+    "durationMs": 4.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "863996d8f2ca0389ce4c047a24b1dc49",
+    "spanId": "18a51287369c6917",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:28:44.804Z",
+    "durationMs": 8.7,
+    "status": "Ok",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 201,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "863996d8f2ca0389ce4c047a24b1dc49",
+    "spanId": "0c72d4371655f988",
+    "parentSpanId": "18a51287369c6917",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:28:44.806Z",
+    "durationMs": 2.8,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "863996d8f2ca0389ce4c047a24b1dc49",
+    "spanId": "0154e6eb061a4c4e",
+    "parentSpanId": "18a51287369c6917",
+    "serviceName": "payments-api",
+    "name": "INSERT payments",
+    "startTime": "2026-11-28T14:28:44.809Z",
+    "durationMs": 2.5,
+    "status": "Ok",
+    "attributes": {
+      "db.system": "postgresql",
+      "db.operation.name": "INSERT"
+    }
+  },
+  {
+    "traceId": "6b6e953ea32ba355e0dc289deac1918f",
+    "spanId": "ddb8a2b5b51bd934",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:29:11.764Z",
+    "durationMs": 15027.2,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "6b6e953ea32ba355e0dc289deac1918f",
+    "spanId": "f32874ba12b1eb76",
+    "parentSpanId": "ddb8a2b5b51bd934",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:29:11.766Z",
+    "durationMs": 15017.9,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "28a2e087065a86a3f929adf1e6d96fc5",
+    "spanId": "e39c1a08aba8ef63",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:29:41.485Z",
+    "durationMs": 15050.8,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "28a2e087065a86a3f929adf1e6d96fc5",
+    "spanId": "16a51944ad1f32ee",
+    "parentSpanId": "e39c1a08aba8ef63",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:29:41.487Z",
+    "durationMs": 15042.2,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "9dd328bc4080504f8803d5fbe539acc1",
+    "spanId": "1e6b47a98eda8441",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:30:01.879Z",
+    "durationMs": 15054.0,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "9dd328bc4080504f8803d5fbe539acc1",
+    "spanId": "4536a338c183bddf",
+    "parentSpanId": "1e6b47a98eda8441",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:30:01.881Z",
+    "durationMs": 15045.7,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "07776899fa1737840fee38987e279f05",
+    "spanId": "b7b9ba9d9f58bc57",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:30:33.387Z",
+    "durationMs": 15023.5,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "07776899fa1737840fee38987e279f05",
+    "spanId": "0b24be96264a0e45",
+    "parentSpanId": "b7b9ba9d9f58bc57",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:30:33.389Z",
+    "durationMs": 15014.2,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "6ff336ba961c1fe3ab7c57045c6b903b",
+    "spanId": "99d21624f259aae8",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:31:08.462Z",
+    "durationMs": 15027.2,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "6ff336ba961c1fe3ab7c57045c6b903b",
+    "spanId": "9dcfc89e96b53e53",
+    "parentSpanId": "99d21624f259aae8",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:31:08.464Z",
+    "durationMs": 15019.6,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "24af9d5cd33b22ab26aaa5730afa32c7",
+    "spanId": "cf3da44a7ab47c85",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:31:48.966Z",
+    "durationMs": 15054.0,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "24af9d5cd33b22ab26aaa5730afa32c7",
+    "spanId": "5025e8950923b4ab",
+    "parentSpanId": "cf3da44a7ab47c85",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:31:48.968Z",
+    "durationMs": 15042.7,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "ddfbab065745fcff02227c3850e097dc",
+    "spanId": "89a2b4d7dbb02156",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:32:10.560Z",
+    "durationMs": 15050.8,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "ddfbab065745fcff02227c3850e097dc",
+    "spanId": "3a1df33cd7c70570",
+    "parentSpanId": "89a2b4d7dbb02156",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:32:10.562Z",
+    "durationMs": 15045.3,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "77130d1b89c0a90724c623fe5b7ce5c9",
+    "spanId": "25453ac8a1047f54",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:32:34.316Z",
+    "durationMs": 15054.9,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "77130d1b89c0a90724c623fe5b7ce5c9",
+    "spanId": "800eb78f9e626090",
+    "parentSpanId": "25453ac8a1047f54",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:32:34.318Z",
+    "durationMs": 15046.3,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "b65bdb5ff610ab31f070b7aa2cb526b4",
+    "spanId": "36d798f8eebe489c",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:33:11.718Z",
+    "durationMs": 15035.7,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "b65bdb5ff610ab31f070b7aa2cb526b4",
+    "spanId": "a2efd5a728c465af",
+    "parentSpanId": "36d798f8eebe489c",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:33:11.720Z",
+    "durationMs": 15025.7,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "28dd1c85908ebc27df9194478c832afd",
+    "spanId": "027c31300a9d31a8",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:33:44.804Z",
+    "durationMs": 15024.4,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "28dd1c85908ebc27df9194478c832afd",
+    "spanId": "9ff4d6070c10034e",
+    "parentSpanId": "027c31300a9d31a8",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:33:44.806Z",
+    "durationMs": 15014.1,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "426f03a2ab18dc4287aecd47f2e55c33",
+    "spanId": "7ce8d7ea40c98ee9",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:34:09.375Z",
+    "durationMs": 15051.1,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "426f03a2ab18dc4287aecd47f2e55c33",
+    "spanId": "5a0d2c1a6f62049d",
+    "parentSpanId": "7ce8d7ea40c98ee9",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:34:09.377Z",
+    "durationMs": 15042.7,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  },
+  {
+    "traceId": "69db0ac26847dbe4b6b83b6f87b12b2d",
+    "spanId": "8503c32ddf4b59d1",
+    "parentSpanId": null,
+    "serviceName": "payments-api",
+    "name": "POST /payments",
+    "startTime": "2026-11-28T14:34:42.336Z",
+    "durationMs": 15035.6,
+    "status": "Error",
+    "attributes": {
+      "http.route": "/payments",
+      "http.response.status_code": 500,
+      "deployment.environment": "production"
+    }
+  },
+  {
+    "traceId": "69db0ac26847dbe4b6b83b6f87b12b2d",
+    "spanId": "61f26dcba668478a",
+    "parentSpanId": "8503c32ddf4b59d1",
+    "serviceName": "payments-api",
+    "name": "db.connect",
+    "startTime": "2026-11-28T14:34:42.338Z",
+    "durationMs": 15028.8,
+    "status": "Error",
+    "attributes": {
+      "db.system": "postgresql"
+    }
+  }
+]

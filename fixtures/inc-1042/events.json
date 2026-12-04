@@ -1,0 +1,694 @@
+{
+  "incidentKey": "INC-1042",
+  "incidentId": "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042",
+  "count": 64,
+  "events": [
+    {
+      "offsetMs": 0,
+      "type": "IncidentDetected",
+      "payload": {
+        "incidentId": "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042",
+        "serviceId": "5e6d0a2b-0000-4000-8000-000000000101",
+        "severity": "Critical",
+        "rule": "ErrorRate > 10% (2 windows)",
+        "triggeringValue": 0.428
+      }
+    },
+    {
+      "offsetMs": 400,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "Detected",
+        "to": "Investigating",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 700,
+      "type": "InvestigationStarted",
+      "payload": {
+        "investigationId": "00000100-0000-4000-8000-000000000100"
+      }
+    },
+    {
+      "offsetMs": 900,
+      "type": "AgentStarted",
+      "payload": {
+        "agentRunId": "00000200-0000-4000-8000-000000000200",
+        "agent": "Investigation"
+      }
+    },
+    {
+      "offsetMs": 1250,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e00-0000-4000-8000-000000000e00",
+        "type": "Metric",
+        "source": "prometheus",
+        "summary": "error_rate 42.8% (baseline 0.3%)"
+      }
+    },
+    {
+      "offsetMs": 1600,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e01-0000-4000-8000-000000000e01",
+        "type": "Metric",
+        "source": "prometheus",
+        "summary": "pool_usage_pct 100% since 14:30"
+      }
+    },
+    {
+      "offsetMs": 1950,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e02-0000-4000-8000-000000000e02",
+        "type": "Metric",
+        "source": "prometheus",
+        "summary": "p95 latency at bucket ceiling (saturated)"
+      }
+    },
+    {
+      "offsetMs": 2300,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e03-0000-4000-8000-000000000e03",
+        "type": "Log",
+        "source": "postgres:TelemetryLogs",
+        "summary": "312 x 'connection pool has been exhausted'"
+      }
+    },
+    {
+      "offsetMs": 2650,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e04-0000-4000-8000-000000000e04",
+        "type": "Trace",
+        "source": "postgres:TelemetrySpans",
+        "summary": "db.connect spans > 15 s in 28 of 30 slow traces"
+      }
+    },
+    {
+      "offsetMs": 3000,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e05-0000-4000-8000-000000000e05",
+        "type": "Deployment",
+        "source": "sentinel:Deployments",
+        "summary": "v1.4.2 (9c41e2d) deployed 4 min before"
+      }
+    },
+    {
+      "offsetMs": 3350,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e06-0000-4000-8000-000000000e06",
+        "type": "Log",
+        "source": "postgres:TelemetryLogs",
+        "summary": "No errors before 14:29"
+      }
+    },
+    {
+      "offsetMs": 3700,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e07-0000-4000-8000-000000000e07",
+        "type": "Trace",
+        "source": "postgres:TelemetrySpans",
+        "summary": "INSERT payments span absent in failing traces"
+      }
+    },
+    {
+      "offsetMs": 4050,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e08-0000-4000-8000-000000000e08",
+        "type": "Metric",
+        "source": "prometheus",
+        "summary": "request_rate steady at 20 rps"
+      }
+    },
+    {
+      "offsetMs": 4350,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e40-0000-4000-8000-000000000e40",
+        "type": "Log",
+        "source": "postgres:TelemetryLogs",
+        "summary": "Pool timeout burst 1: 'connection pool has been exhausted'"
+      }
+    },
+    {
+      "offsetMs": 4450,
+      "type": "AgentCompleted",
+      "payload": {
+        "agentRunId": "00000200-0000-4000-8000-000000000200",
+        "agent": "Investigation",
+        "succeeded": true,
+        "summary": "9 evidence items from 4 sources",
+        "durationMs": 4100,
+        "tokens": 18400
+      }
+    },
+    {
+      "offsetMs": 4850,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "Investigating",
+        "to": "Diagnosing",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 5050,
+      "type": "AgentStarted",
+      "payload": {
+        "agentRunId": "00000201-0000-4000-8000-000000000201",
+        "agent": "Diagnosis"
+      }
+    },
+    {
+      "offsetMs": 5650,
+      "type": "FindingCreated",
+      "payload": {
+        "findingId": "00000f00-0000-4000-8000-000000000f00",
+        "kind": "Hypothesis",
+        "confidence": 0.91,
+        "evidenceIds": [
+          "00000e01-0000-4000-8000-000000000e01",
+          "00000e03-0000-4000-8000-000000000e03",
+          "00000e04-0000-4000-8000-000000000e04"
+        ],
+        "summary": "DB connections are not released in ProcessPaymentAsync"
+      }
+    },
+    {
+      "offsetMs": 6250,
+      "type": "FindingCreated",
+      "payload": {
+        "findingId": "00000f01-0000-4000-8000-000000000f01",
+        "kind": "Hypothesis",
+        "confidence": 0.22,
+        "evidenceIds": [
+          "00000e00-0000-4000-8000-000000000e00",
+          "00000e01-0000-4000-8000-000000000e01",
+          "00000e02-0000-4000-8000-000000000e02"
+        ],
+        "summary": "Database server is overloaded"
+      }
+    },
+    {
+      "offsetMs": 6850,
+      "type": "FindingCreated",
+      "payload": {
+        "findingId": "00000f02-0000-4000-8000-000000000f02",
+        "kind": "Hypothesis",
+        "confidence": 0.08,
+        "evidenceIds": [
+          "00000e00-0000-4000-8000-000000000e00",
+          "00000e01-0000-4000-8000-000000000e01",
+          "00000e02-0000-4000-8000-000000000e02"
+        ],
+        "summary": "Upstream payment gateway latency"
+      }
+    },
+    {
+      "offsetMs": 7250,
+      "type": "FindingCreated",
+      "payload": {
+        "findingId": "00000f10-0000-4000-8000-000000000f10",
+        "kind": "RootCause",
+        "confidence": 0.91,
+        "evidenceIds": [
+          "00000e01-0000-4000-8000-000000000e01",
+          "00000e03-0000-4000-8000-000000000e03",
+          "00000e04-0000-4000-8000-000000000e04",
+          "00000e05-0000-4000-8000-000000000e05"
+        ],
+        "summary": "Connection leak introduced in 9c41e2d"
+      }
+    },
+    {
+      "offsetMs": 7550,
+      "type": "AgentCompleted",
+      "payload": {
+        "agentRunId": "00000201-0000-4000-8000-000000000201",
+        "agent": "Diagnosis",
+        "succeeded": true,
+        "summary": "Root cause: connection leak (0.91)",
+        "durationMs": 6200,
+        "tokens": 22100
+      }
+    },
+    {
+      "offsetMs": 7950,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "Diagnosing",
+        "to": "AnalyzingCode",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 8150,
+      "type": "AgentStarted",
+      "payload": {
+        "agentRunId": "00000202-0000-4000-8000-000000000202",
+        "agent": "CodeAnalysis"
+      }
+    },
+    {
+      "offsetMs": 8650,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e20-0000-4000-8000-000000000e20",
+        "type": "Commit",
+        "source": "github",
+        "summary": "9c41e2d changed PaymentProcessor.cs"
+      }
+    },
+    {
+      "offsetMs": 9150,
+      "type": "EvidenceCollected",
+      "payload": {
+        "evidenceId": "00000e21-0000-4000-8000-000000000e21",
+        "type": "CodeRef",
+        "source": "github",
+        "summary": "PaymentProcessor.cs ProcessPaymentAsync lines 10-15"
+      }
+    },
+    {
+      "offsetMs": 9550,
+      "type": "FindingCreated",
+      "payload": {
+        "findingId": "00000f20-0000-4000-8000-000000000f20",
+        "kind": "CodeLocation",
+        "confidence": 0.93,
+        "evidenceIds": [
+          "00000e20-0000-4000-8000-000000000e20",
+          "00000e21-0000-4000-8000-000000000e21"
+        ],
+        "summary": "ProcessPaymentAsync, lines 10-15, commit 9c41e2d"
+      }
+    },
+    {
+      "offsetMs": 9850,
+      "type": "AgentCompleted",
+      "payload": {
+        "agentRunId": "00000202-0000-4000-8000-000000000202",
+        "agent": "CodeAnalysis",
+        "succeeded": true,
+        "summary": "Located file, method and commit",
+        "durationMs": 5300,
+        "tokens": 15900
+      }
+    },
+    {
+      "offsetMs": 10250,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "AnalyzingCode",
+        "to": "Remediating",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 10450,
+      "type": "AgentStarted",
+      "payload": {
+        "agentRunId": "00000203-0000-4000-8000-000000000203",
+        "agent": "Remediation"
+      }
+    },
+    {
+      "offsetMs": 11950,
+      "type": "RemediationGenerated",
+      "payload": {
+        "remediationId": "00000300-0000-4000-8000-000000000300",
+        "filesChanged": [
+          "demo/PaymentsApi/src/Services/PaymentProcessor.cs",
+          "demo/PaymentsApi/tests/PaymentProcessorTests.cs"
+        ],
+        "linesChanged": 31
+      }
+    },
+    {
+      "offsetMs": 12250,
+      "type": "AgentCompleted",
+      "payload": {
+        "agentRunId": "00000203-0000-4000-8000-000000000203",
+        "agent": "Remediation",
+        "succeeded": true,
+        "summary": "Patch + regression test",
+        "durationMs": 8800,
+        "tokens": 26300
+      }
+    },
+    {
+      "offsetMs": 12650,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "Remediating",
+        "to": "Validating",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 16650,
+      "type": "ValidationCompleted",
+      "payload": {
+        "validationRunId": "00000400-0000-4000-8000-000000000400",
+        "outcome": "Passed",
+        "passed": 48,
+        "failed": 0,
+        "durationMs": 41000
+      }
+    },
+    {
+      "offsetMs": 17050,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "Validating",
+        "to": "AwaitingApproval",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 17250,
+      "type": "ApprovalRequired",
+      "payload": {
+        "remediationId": "00000300-0000-4000-8000-000000000300"
+      }
+    },
+    {
+      "offsetMs": 20250,
+      "type": "ApprovalRecorded",
+      "payload": {
+        "approvalId": "00000500-0000-4000-8000-000000000500",
+        "decision": "Approved",
+        "userId": "15e00000-0000-4000-8000-000000000001",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 20650,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "AwaitingApproval",
+        "to": "Approved",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 21850,
+      "type": "PullRequestOpened",
+      "payload": {
+        "number": 57,
+        "url": "https://github.com/<owner>/<repo>/pull/57",
+        "branch": "sentinel/fix-INC-1042"
+      }
+    },
+    {
+      "offsetMs": 22250,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "Approved",
+        "to": "PullRequestOpened",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 22950,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000600-0000-4000-8000-000000000600",
+        "workflow": "ci.yml",
+        "job": "build",
+        "status": "Queued",
+        "conclusion": null,
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+      }
+    },
+    {
+      "offsetMs": 23350,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "PullRequestOpened",
+        "to": "CIRunning",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 24050,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000600-0000-4000-8000-000000000600",
+        "workflow": "ci.yml",
+        "job": "build",
+        "status": "InProgress",
+        "conclusion": null,
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+      }
+    },
+    {
+      "offsetMs": 24750,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000600-0000-4000-8000-000000000600",
+        "workflow": "ci.yml",
+        "job": "build",
+        "status": "Completed",
+        "conclusion": "Success",
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+      }
+    },
+    {
+      "offsetMs": 25450,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000600-0000-4000-8000-000000000600",
+        "workflow": "ci.yml",
+        "job": "unit",
+        "status": "InProgress",
+        "conclusion": null,
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+      }
+    },
+    {
+      "offsetMs": 26150,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000600-0000-4000-8000-000000000600",
+        "workflow": "ci.yml",
+        "job": "unit",
+        "status": "Completed",
+        "conclusion": "Success",
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+      }
+    },
+    {
+      "offsetMs": 26850,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000600-0000-4000-8000-000000000600",
+        "workflow": "ci.yml",
+        "job": "regression",
+        "status": "Completed",
+        "conclusion": "Success",
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188233"
+      }
+    },
+    {
+      "offsetMs": 27250,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "CIRunning",
+        "to": "DeployingStaging",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 28050,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000601-0000-4000-8000-000000000601",
+        "workflow": "cd.yml",
+        "job": "build-push",
+        "status": "InProgress",
+        "conclusion": null,
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+      }
+    },
+    {
+      "offsetMs": 28850,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000601-0000-4000-8000-000000000601",
+        "workflow": "cd.yml",
+        "job": "build-push",
+        "status": "Completed",
+        "conclusion": "Success",
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+      }
+    },
+    {
+      "offsetMs": 29650,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000601-0000-4000-8000-000000000601",
+        "workflow": "cd.yml",
+        "job": "deploy-staging",
+        "status": "Completed",
+        "conclusion": "Success",
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+      }
+    },
+    {
+      "offsetMs": 29950,
+      "type": "DeploymentRecorded",
+      "payload": {
+        "deploymentId": "00000700-0000-4000-8000-000000000700",
+        "environment": "staging",
+        "version": "1.4.3",
+        "commitSha": "b7e1c02",
+        "type": "Fix"
+      }
+    },
+    {
+      "offsetMs": 30350,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "DeployingStaging",
+        "to": "VerifyingStaging",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 33350,
+      "type": "DeploymentVerified",
+      "payload": {
+        "deploymentId": "00000700-0000-4000-8000-000000000700",
+        "result": "Passed",
+        "baseline": {
+          "errorRate": 0.0,
+          "p95Ms": 120,
+          "poolPct": 12
+        },
+        "post": {
+          "errorRate": 0.0,
+          "p95Ms": 115,
+          "poolPct": 9
+        }
+      }
+    },
+    {
+      "offsetMs": 33750,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "VerifyingStaging",
+        "to": "AwaitingProductionApproval",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 34050,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000601-0000-4000-8000-000000000601",
+        "workflow": "cd.yml",
+        "job": "production",
+        "status": "Queued",
+        "conclusion": "ActionRequired",
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+      }
+    },
+    {
+      "offsetMs": 37050,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000601-0000-4000-8000-000000000601",
+        "workflow": "cd.yml",
+        "job": "production",
+        "status": "InProgress",
+        "conclusion": null,
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+      }
+    },
+    {
+      "offsetMs": 37450,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "AwaitingProductionApproval",
+        "to": "DeployingProduction",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 38950,
+      "type": "PipelineStageChanged",
+      "payload": {
+        "pipelineRunId": "00000601-0000-4000-8000-000000000601",
+        "workflow": "cd.yml",
+        "job": "production",
+        "status": "Completed",
+        "conclusion": "Success",
+        "url": "https://github.com/<owner>/<repo>/actions/runs/1188234"
+      }
+    },
+    {
+      "offsetMs": 39250,
+      "type": "DeploymentRecorded",
+      "payload": {
+        "deploymentId": "00000701-0000-4000-8000-000000000701",
+        "environment": "production",
+        "version": "1.4.3",
+        "commitSha": "b7e1c02",
+        "type": "Fix"
+      }
+    },
+    {
+      "offsetMs": 39650,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "DeployingProduction",
+        "to": "VerifyingRecovery",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 45650,
+      "type": "DeploymentVerified",
+      "payload": {
+        "deploymentId": "00000701-0000-4000-8000-000000000701",
+        "result": "Passed",
+        "baseline": {
+          "errorRate": 0.428,
+          "p95Ms": 3120,
+          "poolPct": 100
+        },
+        "post": {
+          "errorRate": 0.004,
+          "p95Ms": 180,
+          "poolPct": 22
+        }
+      }
+    },
+    {
+      "offsetMs": 46050,
+      "type": "IncidentStateChanged",
+      "payload": {
+        "from": "VerifyingRecovery",
+        "to": "Resolved",
+        "reason": null
+      }
+    },
+    {
+      "offsetMs": 46250,
+      "type": "IncidentResolved",
+      "payload": {
+        "resolvedAt": "2026-11-28T14:52:40Z",
+        "durationSeconds": 1295
+      }
+    }
+  ]
+}
