@@ -1,0 +1,14 @@
+{
+  "incidentKey": "INC-1042",
+  "rootCause": "Database connections opened in ProcessPaymentAsync are not disposed, exhausting the Npgsql pool.",
+  "file": "demo/PaymentsApi/src/Services/PaymentProcessor.cs",
+  "method": "ProcessPaymentAsync",
+  "lineRange": [
+    10,
+    15
+  ],
+  "commit": "9c41e2d",
+  "deployedVersion": "1.4.2",
+  "lastGoodVersion": "1.4.1",
+  "fix": "await using var conn = await _dataSource.OpenConnectionAsync(ct);"
+}

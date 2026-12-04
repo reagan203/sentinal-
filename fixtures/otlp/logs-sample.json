@@ -1,0 +1,423 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "payments-api"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "1.4.2"
+            }
+          }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {
+            "name": "PaymentsApi"
+          },
+          "logRecords": [
+            {
+              "timeUnixNano": "1795876320000000000",
+              "observedTimeUnixNano": "1795876320003000064",
+              "severityNumber": 9,
+              "severityText": "Information",
+              "body": {
+                "stringValue": "Payment 70000 processed in 12 ms"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "fee10db174d58e7a6bbb7bc6c7588790",
+              "spanId": "39cc50021183ad52"
+            },
+            {
+              "timeUnixNano": "1795876320750000128",
+              "observedTimeUnixNano": "1795876320752999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "ddf7beb7f72db79b8a22c5a72fd38992",
+              "spanId": "9122d2832c0949e6"
+            },
+            {
+              "timeUnixNano": "1795876321500000000",
+              "observedTimeUnixNano": "1795876321503000064",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "fcd1eae452226b09f0389c4b4707cbcb",
+              "spanId": "391838f84ca398d0"
+            },
+            {
+              "timeUnixNano": "1795876322249999872",
+              "observedTimeUnixNano": "1795876322252999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                },
+                {
+                  "key": "http.request.header.authorization",
+                  "value": {
+                    "stringValue": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
+                  }
+                }
+              ],
+              "traceId": "026d1ff3529899c5fdcbf0de8e1ef631",
+              "spanId": "118fb1713b9c4cc9"
+            },
+            {
+              "timeUnixNano": "1795876323000000000",
+              "observedTimeUnixNano": "1795876323003000064",
+              "severityNumber": 9,
+              "severityText": "Information",
+              "body": {
+                "stringValue": "Payment 70004 processed in 12 ms"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "a82add2508ee0b116e9ea5a37f39c24d",
+              "spanId": "0ee6fee6d20d00cc"
+            },
+            {
+              "timeUnixNano": "1795876323750000128",
+              "observedTimeUnixNano": "1795876323752999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Retrying with connection string Host=db;Username=payments;Password=s3cr3t!;Database=payments"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "0882f2668284fa713aed35dfca0fcc55",
+              "spanId": "6d959eb4170439b6"
+            },
+            {
+              "timeUnixNano": "1795876324500000000",
+              "observedTimeUnixNano": "1795876324503000064",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "641aabe7dbcf78b7dda5b17e3c7f9de6",
+              "spanId": "cd376518c4b4dd1e"
+            },
+            {
+              "timeUnixNano": "1795876325249999872",
+              "observedTimeUnixNano": "1795876325252999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "aac5e01e1d02e7000fa98b2389bb45dc",
+              "spanId": "a91e9e3d5d9c84d4"
+            },
+            {
+              "timeUnixNano": "1795876326000000000",
+              "observedTimeUnixNano": "1795876326003000064",
+              "severityNumber": 9,
+              "severityText": "Information",
+              "body": {
+                "stringValue": "Payment 70008 processed in 12 ms"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "ccb080482a069f8f2913bc8ae66b95ad",
+              "spanId": "70ca814fdc5e290c"
+            },
+            {
+              "timeUnixNano": "1795876326750000128",
+              "observedTimeUnixNano": "1795876326752999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "1b60868cca902474e37a7cf80975cd42",
+              "spanId": "3d24d3de7aa319af"
+            },
+            {
+              "timeUnixNano": "1795876327500000000",
+              "observedTimeUnixNano": "1795876327503000064",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "cf98bd7b779f09a22567f7bffd8647b6",
+              "spanId": "9f0715c00d725af8"
+            },
+            {
+              "timeUnixNano": "1795876328249999872",
+              "observedTimeUnixNano": "1795876328252999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "49dda1f77abe32d54d0ef4ff81f70e8d",
+              "spanId": "c34768eba95b8796"
+            },
+            {
+              "timeUnixNano": "1795876329000000000",
+              "observedTimeUnixNano": "1795876329003000064",
+              "severityNumber": 9,
+              "severityText": "Information",
+              "body": {
+                "stringValue": "Payment 70012 processed in 12 ms"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "7156c0c808c3fb6191e62047bda1671c",
+              "spanId": "2a82af5bb57dabe3"
+            },
+            {
+              "timeUnixNano": "1795876329750000128",
+              "observedTimeUnixNano": "1795876329752999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "f17ee85055bfd329d6d573ddd5451f4c",
+              "spanId": "de66e871592b5d01"
+            },
+            {
+              "timeUnixNano": "1795876330500000000",
+              "observedTimeUnixNano": "1795876330503000064",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "4d4497dbd502e384ce99c28a19a8bb8d",
+              "spanId": "6a94c26c63876a29"
+            },
+            {
+              "timeUnixNano": "1795876331249999872",
+              "observedTimeUnixNano": "1795876331252999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "0a98823f95ad650236b8e540f37fd644",
+              "spanId": "1482cd9efeaeef80"
+            },
+            {
+              "timeUnixNano": "1795876332000000000",
+              "observedTimeUnixNano": "1795876332003000064",
+              "severityNumber": 9,
+              "severityText": "Information",
+              "body": {
+                "stringValue": "Payment 70016 processed in 12 ms"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "b58a4115cdfad9a852a741858c03cacc",
+              "spanId": "64c189600cbd4655"
+            },
+            {
+              "timeUnixNano": "1795876332750000128",
+              "observedTimeUnixNano": "1795876332752999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "cf6ff7158d0c16fb75eb851cad6a73ea",
+              "spanId": "ae73145ff30bbc1d"
+            },
+            {
+              "timeUnixNano": "1795876333500000000",
+              "observedTimeUnixNano": "1795876333503000064",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "2566c409a2c08d538ca4bd165e039075",
+              "spanId": "09cfbf8129cbda33"
+            },
+            {
+              "timeUnixNano": "1795876334249999872",
+              "observedTimeUnixNano": "1795876334252999936",
+              "severityNumber": 17,
+              "severityText": "Error",
+              "body": {
+                "stringValue": "Payment failed: Npgsql.NpgsqlException (0x80004005): The connection pool has been exhausted, either raise 'Max Pool Size' (currently 100) or 'Timeout' (currently 15 seconds)"
+              },
+              "attributes": [
+                {
+                  "key": "category",
+                  "value": {
+                    "stringValue": "PaymentsApi.Services.PaymentProcessor"
+                  }
+                }
+              ],
+              "traceId": "ee1eaec05050c18e25cbc993589a5da7",
+              "spanId": "5f93e65732e58ac3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

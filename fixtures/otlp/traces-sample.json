@@ -1,0 +1,351 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "payments-api"
+            }
+          },
+          {
+            "key": "deployment.environment",
+            "value": {
+              "stringValue": "production"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "1.4.2"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "PaymentsApi"
+          },
+          "spans": [
+            {
+              "traceId": "c935f1c99d280fbe562a5b26aa47c694",
+              "spanId": "f1f3494be2a2e2c9",
+              "name": "POST /payments",
+              "kind": 2,
+              "startTimeUnixNano": "1795876320000000000",
+              "endTimeUnixNano": "1795876335020000000",
+              "attributes": [
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/payments"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "500"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "pool exhausted"
+              }
+            },
+            {
+              "traceId": "c935f1c99d280fbe562a5b26aa47c694",
+              "spanId": "639b20f6b1320aa0",
+              "parentSpanId": "f1f3494be2a2e2c9",
+              "name": "db.connect",
+              "kind": 3,
+              "startTimeUnixNano": "1795876320002000128",
+              "endTimeUnixNano": "1795876335002000128",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2
+              }
+            },
+            {
+              "traceId": "c935f1c99d280fbe562a5b26aa47c694",
+              "spanId": "404807a859504ce0",
+              "parentSpanId": "f1f3494be2a2e2c9",
+              "name": "INSERT payments",
+              "kind": 3,
+              "startTimeUnixNano": "1795876335003000064",
+              "endTimeUnixNano": "1795876335009999872",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "f73080a59f6120f866310c65544b5f04",
+              "spanId": "5a7857b2504c8615",
+              "name": "POST /payments",
+              "kind": 2,
+              "startTimeUnixNano": "1795876322000000000",
+              "endTimeUnixNano": "1795876337020999936",
+              "attributes": [
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/payments"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "500"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "pool exhausted"
+              }
+            },
+            {
+              "traceId": "f73080a59f6120f866310c65544b5f04",
+              "spanId": "6b2ff1bbc76e44ba",
+              "parentSpanId": "5a7857b2504c8615",
+              "name": "db.connect",
+              "kind": 3,
+              "startTimeUnixNano": "1795876322002000128",
+              "endTimeUnixNano": "1795876337003000064",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2
+              }
+            },
+            {
+              "traceId": "f73080a59f6120f866310c65544b5f04",
+              "spanId": "d41c7d15d9c7c985",
+              "parentSpanId": "5a7857b2504c8615",
+              "name": "INSERT payments",
+              "kind": 3,
+              "startTimeUnixNano": "1795876337004000000",
+              "endTimeUnixNano": "1795876337010999808",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "72ba433316fe04d119f8905d88609367",
+              "spanId": "3565ca9db77e19ee",
+              "name": "POST /payments",
+              "kind": 2,
+              "startTimeUnixNano": "1795876324000000000",
+              "endTimeUnixNano": "1795876339022000128",
+              "attributes": [
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/payments"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "500"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "pool exhausted"
+              }
+            },
+            {
+              "traceId": "72ba433316fe04d119f8905d88609367",
+              "spanId": "13db9fc3e8809bb1",
+              "parentSpanId": "3565ca9db77e19ee",
+              "name": "db.connect",
+              "kind": 3,
+              "startTimeUnixNano": "1795876324002000128",
+              "endTimeUnixNano": "1795876339004000000",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2
+              }
+            },
+            {
+              "traceId": "72ba433316fe04d119f8905d88609367",
+              "spanId": "16a8c9607e3f7deb",
+              "parentSpanId": "3565ca9db77e19ee",
+              "name": "INSERT payments",
+              "kind": 3,
+              "startTimeUnixNano": "1795876339005000192",
+              "endTimeUnixNano": "1795876339012000000",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "6c6def679dc31052873e6e92407508ba",
+              "spanId": "6e26c2ef749fdfcf",
+              "name": "POST /payments",
+              "kind": 2,
+              "startTimeUnixNano": "1795876326000000000",
+              "endTimeUnixNano": "1795876326023000064",
+              "attributes": [
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/payments"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "201"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "6c6def679dc31052873e6e92407508ba",
+              "spanId": "2f1c110934a729ee",
+              "parentSpanId": "6e26c2ef749fdfcf",
+              "name": "db.connect",
+              "kind": 3,
+              "startTimeUnixNano": "1795876326002000128",
+              "endTimeUnixNano": "1795876326005000192",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "6c6def679dc31052873e6e92407508ba",
+              "spanId": "809521b9264996ec",
+              "parentSpanId": "6e26c2ef749fdfcf",
+              "name": "INSERT payments",
+              "kind": 3,
+              "startTimeUnixNano": "1795876326006000128",
+              "endTimeUnixNano": "1795876326012999936",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "857d126d1eeac79881b585e2658b3f0a",
+              "spanId": "48bfc6b8a5c19869",
+              "name": "POST /payments",
+              "kind": 2,
+              "startTimeUnixNano": "1795876328000000000",
+              "endTimeUnixNano": "1795876328023000064",
+              "attributes": [
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/payments"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "201"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "857d126d1eeac79881b585e2658b3f0a",
+              "spanId": "5d0268986de98499",
+              "parentSpanId": "48bfc6b8a5c19869",
+              "name": "db.connect",
+              "kind": 3,
+              "startTimeUnixNano": "1795876328002000128",
+              "endTimeUnixNano": "1795876328005000192",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "857d126d1eeac79881b585e2658b3f0a",
+              "spanId": "4aff2913731eaf7d",
+              "parentSpanId": "48bfc6b8a5c19869",
+              "name": "INSERT payments",
+              "kind": 3,
+              "startTimeUnixNano": "1795876328006000128",
+              "endTimeUnixNano": "1795876328012999936",
+              "attributes": [
+                {
+                  "key": "db.system",
+                  "value": {
+                    "stringValue": "postgresql"
+                  }
+                }
+              ],
+              "status": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

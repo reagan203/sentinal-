@@ -1,0 +1,35 @@
+[
+  {
+    "sha": "9c41e2d7b1f04c2a8e5d3b6a9f1c0e2d4b7a8c91",
+    "shortSha": "9c41e2d",
+    "message": "Refactor payment persistence for feature flags (v1.4.2)",
+    "author": "Dev Three",
+    "committedAt": "2026-11-28T14:20:00Z",
+    "changedFiles": [
+      "demo/PaymentsApi/src/Services/PaymentProcessor.cs"
+    ],
+    "diff": "diff --git a/demo/PaymentsApi/src/Services/PaymentProcessor.cs b/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n--- a/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n+++ b/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n@@ -9,7 +9,9 @@\n \n     public async Task<PaymentResult> ProcessPaymentAsync(PaymentRequest req, CancellationToken ct)\n     {\n-        await using var conn = await _dataSource.OpenConnectionAsync(ct);\n+        var conn = await _dataSource.OpenConnectionAsync(ct);\n+        // Connections are returned to the pool by SaveAsync when the leak flag is off.\n+        if (!_flags.LeakConnections) await using (conn) { return await SaveAsync(conn, req, ct); }\n         return await SaveAsync(conn, req, ct);\n     }\n \n"
+  },
+  {
+    "sha": "3f8a2b7c4d5e6f708192a3b4c5d6e7f8091a2b3c",
+    "shortSha": "3f8a2b7",
+    "message": "Add feature flags model (v1.4.1)",
+    "author": "Dev Three",
+    "committedAt": "2026-11-27T16:00:00Z",
+    "changedFiles": [
+      "demo/PaymentsApi/src/Services/Models.cs"
+    ],
+    "diff": "diff --git a/demo/PaymentsApi/src/Services/Models.cs b/demo/PaymentsApi/src/Services/Models.cs\n--- a/demo/PaymentsApi/src/Services/Models.cs\n+++ b/demo/PaymentsApi/src/Services/Models.cs\n@@ -0,0 +1,10 @@\n+namespace PaymentsApi.Services;\n+\n+public sealed record PaymentRequest(Guid Id, decimal Amount, string Currency);\n+\n+public sealed record PaymentResult(Guid Id, string Status);\n+\n+public sealed class FeatureFlags\n+{\n+    public bool LeakConnections { get; set; }\n+}\n"
+  },
+  {
+    "sha": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+    "shortSha": "1a2b3c4",
+    "message": "Initial PaymentsApi with PaymentProcessor (v1.4.0)",
+    "author": "Dev Three",
+    "committedAt": "2026-11-26T10:00:00Z",
+    "changedFiles": [
+      "demo/PaymentsApi/src/Services/PaymentProcessor.cs"
+    ],
+    "diff": "diff --git a/demo/PaymentsApi/src/Services/PaymentProcessor.cs b/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n--- a/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n+++ b/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n@@ -0,0 +1,25 @@\n+using Npgsql;\n+\n+namespace PaymentsApi.Services;\n+\n+public sealed class PaymentProcessor(NpgsqlDataSource dataSource, FeatureFlags flags)\n+{\n+    private readonly NpgsqlDataSource _dataSource = dataSource;\n+    private readonly FeatureFlags _flags = flags;\n+\n+    public async Task<PaymentResult> ProcessPaymentAsync(PaymentRequest req, CancellationToken ct)\n+    {\n+        await using var conn = await _dataSource.OpenConnectionAsync(ct);\n+        return await SaveAsync(conn, req, ct);\n+    }\n+\n+    private static async Task<PaymentResult> SaveAsync(NpgsqlConnection conn, PaymentRequest req, CancellationToken ct)\n+    {\n+        await using var cmd = new NpgsqlCommand(\"INSERT INTO payments (id, amount, currency) VALUES ($1, $2, $3)\", conn);\n+        cmd.Parameters.AddWithValue(req.Id);\n+        cmd.Parameters.AddWithValue(req.Amount);\n+        cmd.Parameters.AddWithValue(req.Currency);\n+        await cmd.ExecuteNonQueryAsync(ct);\n+        return new PaymentResult(req.Id, \"Accepted\");\n+    }\n+}\n"
+  }
+]

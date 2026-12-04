@@ -1,0 +1,18 @@
+[
+  {
+    "offsetMs": 0,
+    "type": "RollbackTriggered",
+    "payload": {
+      "deploymentId": "00000702-0000-4000-8000-000000000702",
+      "targetVersion": "1.4.1"
+    }
+  },
+  {
+    "offsetMs": 500,
+    "type": "IncidentEscalated",
+    "payload": {
+      "reason": "Rollback verification failed",
+      "lastState": "RolledBack"
+    }
+  }
+]
