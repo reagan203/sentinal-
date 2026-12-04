@@ -15,8 +15,18 @@ public abstract class PipelineGatewayContract
     /// <summary>Returns the run id the gateway created for the last opened PR.</summary>
     protected abstract Task<long> LatestRunIdAsync();
 
+    // A real (tiny) unified diff: the GitHub gateway builds its commit from the files the diff touches (PL-14).
+    private const string Diff = """
+        diff --git a/demo/PaymentsApi/src/PaymentProcessor.cs b/demo/PaymentsApi/src/PaymentProcessor.cs
+        --- a/demo/PaymentsApi/src/PaymentProcessor.cs
+        +++ b/demo/PaymentsApi/src/PaymentProcessor.cs
+        @@ -1 +1 @@
+        -var conn = await _dataSource.OpenConnectionAsync(ct);
+        +await using var conn = await _dataSource.OpenConnectionAsync(ct);
+        """;
+
     private static OpenPrRequest Request(string branch) => new(
-        "repo-1", "INC-1042", branch, "Sentinel fix for INC-1042", "body", ["sentinel", "incident:INC-1042"], "diff", "9c41e2d");
+        "repo-1", "INC-1042", branch, "Sentinel fix for INC-1042", "body", ["sentinel", "incident:INC-1042"], Diff, "9c41e2d");
 
     [Fact]
     [Trait("Id", "CT-07")]
