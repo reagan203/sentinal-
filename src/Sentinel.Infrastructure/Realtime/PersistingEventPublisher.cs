@@ -9,6 +9,7 @@ using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Persistence;
+using Sentinel.Infrastructure.Observability;
 
 namespace Sentinel.Infrastructure.Realtime;
 
@@ -98,6 +99,7 @@ public sealed class PersistingEventPublisher(
 
         e.Sequence = sequence;
         e.CreatedAt = occurredAt;
+        PlatformMetrics.EventPublished(e.Type);
         return sequence;
     }
 

@@ -12,6 +12,7 @@ using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Persistence.Configurations;
 using Sentinel.Infrastructure.Persistence.Queries;
+using Sentinel.Infrastructure.Observability;
 
 namespace Sentinel.Infrastructure.Deployments;
 
@@ -173,7 +174,7 @@ public sealed partial class DeploymentService(
             return new VerificationDto(deploymentId, result.Result, GoldenSignalsDto.From(result.Baseline), GoldenSignalsDto.From(result.Post), result.Reason, now);
         }
 
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO "DeploymentVerifications" ("Id", "DeploymentId", "Baseline", "Post", "Result", "Reason", "CheckedAt")
             VALUES ({Guid.NewGuid()}, {deploymentId}, CAST({JsonSerializer.Serialize(result.Baseline, Json)} AS jsonb),
@@ -182,6 +183,11 @@ public sealed partial class DeploymentService(
             """, ct);
 
         var verdict = await ReadVerdictAsync(db, deploymentId, ct) ?? throw new InvalidOperationException("Verdict was not stored.");
+        if (inserted > 0)
+        {
+            PlatformMetrics.GateVerdict(verdict.Result.ToString()); // once per deployment, like the stored verdict
+        }
+
         LogVerdict(logger, deploymentId, verdict.Result);
         return verdict;
     }

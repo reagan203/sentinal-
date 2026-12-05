@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Infrastructure.Telemetry.Redaction;
+using Sentinel.Infrastructure.Observability;
 
 namespace Sentinel.Infrastructure.Sandbox;
 
@@ -514,9 +515,12 @@ public sealed partial class DockerSandboxRunner(
         }
     }
 
-    private static SandboxResult Result(ValidationOutcome outcome, TrxSummary summary, string logs, Stopwatch sw) =>
-        new(outcome, summary.Passed, summary.Failed, summary.Skipped, [.. summary.Failures.Select(x => x.Name).Distinct()],
+    private static SandboxResult Result(ValidationOutcome outcome, TrxSummary summary, string logs, Stopwatch sw)
+    {
+        PlatformMetrics.SandboxRun(outcome.ToString());
+        return new(outcome, summary.Passed, summary.Failed, summary.Skipped, [.. summary.Failures.Select(x => x.Name).Distinct()],
             string.IsNullOrWhiteSpace(logs) ? "(no output)" : logs.Trim(), sw.ElapsedMilliseconds);
+    }
 
     [GeneratedRegex(@"^[A-Za-z0-9_.=~!&|() ]{1,512}$")]
     private static partial Regex FilterPattern();

@@ -1,0 +1,11 @@
+# PL-02: file-provisioned dashboards (deploy/grafana/dashboards, mounted at /var/lib/grafana/dashboards).
+apiVersion: 1
+providers:
+  - name: sentinel
+    folder: Sentinel
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

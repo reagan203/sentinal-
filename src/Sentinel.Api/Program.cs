@@ -19,6 +19,7 @@ using Sentinel.Infrastructure.Pipeline;
 using Sentinel.Api.Webhooks;
 using Sentinel.Infrastructure.Deployments;
 using Sentinel.Infrastructure.Remediations;
+using Sentinel.Infrastructure.Observability;
 
 // Container healthcheck (PL-13): the chiseled image has no shell or curl, so the app probes itself.
 // `dotnet Sentinel.Api.dll healthcheck [url]` exits 0 when /health answers 200. Runs before any host is built.
@@ -63,6 +64,9 @@ builder.Services.AddOptions<IngestOptions>()
     .ValidateOnStart();
 builder.Services.AddSentinelAuth(builder.Configuration);
 builder.AddSentinelHardening(); // PL-19: rate limits, body limits, CORS
+// PL-02: /health/live, /health/ready, and traces + metrics to the Collector when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+builder.Services.AddSentinelHealthChecks(builder.Configuration, includeTelemetry: true);
+builder.Services.AddSentinelSelfTelemetry(builder.Configuration, "sentinel-api", aspNetCore: true);
 
 var app = builder.Build();
 
@@ -93,6 +97,7 @@ app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
 app.MapHub<IncidentHub>(IncidentHub.Path);
+app.MapSentinelHealth();
 
 await app.RunAsync();
 return 0;
