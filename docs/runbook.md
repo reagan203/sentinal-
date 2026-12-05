@@ -42,7 +42,7 @@ fallback still moves the pipeline view, a little later.
 | b | Open PRs labelled `sentinel` on `sentinel/fix-*` branches are closed and their branches deleted; running `payments-cd` runs are cancelled |
 | c | `sentinel-api demo-reset`: TRUNCATE (never DELETE) incidents and everything under them, jobs, webhook deliveries, idempotency keys, pipeline runs and telemetry; keep users, catalog, deployments and verifications; re-seed |
 | d | Staging and production redeploy the newest production version with a Passed gate verdict (fallback `PAYMENTS_GOOD_TAG`), then smoke |
-| e | Worker restart; wait for the API |
+| e | Worker restart; wait until the API and the worker answer `/health/ready` (the worker is probed inside its container) |
 | f | (EXT) Prometheus deletes the old `payments-api` series (admin API, localhost only), so the chart starts flat |
 | g | GREEN / AMBER / RED table: API, worker, web, Prometheus targets, Collector, staging, production, runner, GitHub App, webhook path, LLM (`LLM_HEALTH_URL`), sandbox image |
 

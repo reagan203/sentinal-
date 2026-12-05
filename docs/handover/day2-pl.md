@@ -17,7 +17,8 @@ Date: 5 Dec 2026. Everything below is squash-merged into local `main`, one commi
 | `d456dce` | PL-20 demo reset, warm-up, ship-bug, failover and fixture mode |
 | `83bfee9` | PL-02 [EXT] health checks, platform metrics, Grafana dashboards |
 | `682f51a` | PL-11 real repository reader, FR-02 access check, GitHub rate limits |
-| (latest) | PL-02 [EXT] seeded incident history (INC-1037..1041) and Makefile |
+| `f5e5dd4` | PL-02 [EXT] seeded incident history (INC-1037..1041) and Makefile |
+| (latest) | PL-20 demo reset waits for API and worker readiness |
 
 **PL-11 code is done** (real `IRepositoryReader`, FR-02 access check, PL-T22/PL-T23, CT-04/CT-05 on a WireMock
 GitHub). Only its live checks are left; they need the GitHub App (manual-steps §7, steps 12 and 13).
@@ -114,8 +115,6 @@ Full run on main at `d456dce` (`dotnet build -warnaserror`: 0 warnings):
 - Docker Desktop had stopped overnight on 5 Dec; I started it again to run the suite.
 - PowerShell's execution policy blocks `.ps1` scripts on this laptop (manual-steps §11).
 - `WebhookDeliveries.Payload` keeps GitHub's raw signed payload unredacted (docs/security.md).
-- The demo readiness table still checks that the worker container runs; it could read the worker's healthcheck
-  status now (PL-02).
 - Sentinel's own spans are dropped by the Collector (loop guard), so self-traces go nowhere until a tracing backend
   is added; self-metrics do reach Prometheus.
 
