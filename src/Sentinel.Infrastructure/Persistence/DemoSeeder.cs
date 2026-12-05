@@ -109,6 +109,13 @@ public static class DemoSeeder
         }
 
         await db.SaveChangesAsync(ct);
+
+        // PL-02 slice C: past incidents for the History screen (Development, Demo and Fixture only).
+        if (string.Equals(configuration[HistorySeed.ConfigKey], "true", StringComparison.OrdinalIgnoreCase))
+        {
+            created += await HistorySeed.SeedAsync(db, ServiceId, clock, ct);
+        }
+
         foreach (var step in Steps)
         {
             created += await step(db, configuration, clock, ct);

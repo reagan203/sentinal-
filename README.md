@@ -37,7 +37,9 @@ Check the stack:
 - Grafana (optional): `.\scripts\dev.ps1 up --profile observability`, then http://localhost:3000
 
 Other commands: `down`, `reset` (drops volumes), `logs <service>`, `ps`, `seed`, `worker`, `test`.
-`scripts/dev.sh` has the same subcommands for WSL and macOS.
+`scripts/dev.sh` has the same subcommands for WSL and macOS, and `make <subcommand>` wraps it (`make help`).
+Grafana's two Sentinel dashboards and the health endpoints are described in
+[docs/components/observability.md](docs/components/observability.md).
 
 ## Repository map
 

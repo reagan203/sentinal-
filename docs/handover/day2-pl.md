@@ -16,7 +16,8 @@ Date: 5 Dec 2026. Everything below is squash-merged into local `main`, one commi
 | `79fd654` | PL-19 rate limits, request budgets, startup secret check, canary scan |
 | `d456dce` | PL-20 demo reset, warm-up, ship-bug, failover and fixture mode |
 | `83bfee9` | PL-02 [EXT] health checks, platform metrics, Grafana dashboards |
-| (latest) | PL-11 real repository reader, FR-02 access check, GitHub rate limits |
+| `682f51a` | PL-11 real repository reader, FR-02 access check, GitHub rate limits |
+| (latest) | PL-02 [EXT] seeded incident history (INC-1037..1041) and Makefile |
 
 **PL-11 code is done** (real `IRepositoryReader`, FR-02 access check, PL-T22/PL-T23, CT-04/CT-05 on a WireMock
 GitHub). Only its live checks are left; they need the GitHub App (manual-steps ยง7, steps 12 and 13).
@@ -60,6 +61,10 @@ GitHub). Only its live checks are left; they need the GitHub App (manual-steps ย
   healthchecks on ready; OTel traces and metrics to the Collector; `Sentinel.Platform` meter (7 instruments, bounded
   labels); Grafana dashboards "Sentinel platform" and "PaymentsApi golden signals" (`--profile observability`).
   Docs: components/observability.md.
+- **PL-02 slices A and C (EXT):** `make <subcommand>` wraps `scripts/dev.sh`. With `Sentinel:Seed:History=true`
+  (Development, Demo, Fixture appsettings) the seed adds five past incidents INC-1037..INC-1041: resolved or closed,
+  each with evidence, findings, a remediation and a schema-valid timeline, so Dev 3's History screen and the report
+  endpoint have data. The demo reset re-seeds them, and the live demo incident then gets the key INC-1042.
 
 ## Notes for Dev 2 and Dev 3
 
