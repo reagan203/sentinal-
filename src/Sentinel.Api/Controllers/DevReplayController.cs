@@ -18,7 +18,7 @@ namespace Sentinel.Api.Controllers;
 [ApiController]
 [ApiExplorerSettings(IgnoreApi = true)]
 [Route("api/v1/dev/replay")]
-[AllowAnonymous] // Development only, never mapped to anything in other environments.
+[AllowAnonymous] // Development and Fixture only; any other environment answers 404.
 public sealed partial class DevReplayController(
     IWebHostEnvironment environment,
     IDbContextFactory<SentinelDbContext> contexts,
@@ -30,7 +30,8 @@ public sealed partial class DevReplayController(
     [HttpPost("{incidentKey}")]
     public async Task<IActionResult> Replay(string incidentKey, [FromQuery] double speed = 10, CancellationToken ct = default)
     {
-        if (!environment.IsDevelopment())
+        // Development, and Fixture mode (PL-20): the third demo fallback replays INC-1042 into the UI.
+        if (!environment.IsDevelopment() && !environment.IsEnvironment("Fixture"))
         {
             return NotFound();
         }
