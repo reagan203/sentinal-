@@ -46,10 +46,12 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=6h
       - --web.enable-lifecycle
+      # PL-20 (EXT): demo-reset deletes the old PaymentsApi series so the Overview chart starts flat.
+      - --web.enable-admin-api
     volumes:
       - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090" # admin API enabled: localhost only
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

@@ -42,7 +42,7 @@ env:
 
 jobs:
   rollback:
-    runs-on: [self-hosted, sentinel-demo]
+    runs-on: [self-hosted, "${{ vars.RUNNER_LABEL || 'sentinel-demo' }}"]  # PL-20: failover switches the label
     environment: production-rollback
     timeout-minutes: 5
     steps:
