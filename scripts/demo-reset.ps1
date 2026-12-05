@@ -53,6 +53,12 @@ function Test-Http([string]$Url, [int]$Timeout = 3) {
 
 $gh = [bool](Get-Command gh -ErrorAction SilentlyContinue) -and -not $SkipGitHub
 
+# PL-02: the worker's readiness endpoint is not published; ask the app inside its container (no curl in the image).
+function Test-WorkerReady {
+    docker @Sentinel exec -T sentinel-worker dotnet Sentinel.Worker.dll healthcheck http://localhost:8081/health/ready 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+
 Step 'a) load off, bug toggle off' {
     $tools = Join-Path $Root 'demo/tools'
     foreach ($script in 'k6-stop.ps1', 'bug-toggle.ps1') {
@@ -108,12 +114,19 @@ Step 'd) staging and production on the last good version' {
     }
 }
 
-Step 'e) restart worker, wait for API' {
+Step 'e) restart worker, wait for API and worker' {
     if (-not $Local) { docker @Sentinel restart sentinel-worker | Out-Null }
     $deadline = (Get-Date).AddSeconds(30)
-    while (-not (Test-Http "$ApiUrl/health")) {
-        if ((Get-Date) -gt $deadline) { throw "API not healthy at $ApiUrl/health after 30 s" }
+    while (-not (Test-Http "$ApiUrl/health/ready")) {
+        if ((Get-Date) -gt $deadline) { throw "API not ready at $ApiUrl/health/ready after 30 s" }
         Start-Sleep -Milliseconds 500
+    }
+    # PL-02: the worker is ready when Postgres answers and its job loop ticks (probed inside the container).
+    if (-not $Local) {
+        while (-not (Test-WorkerReady)) {
+            if ((Get-Date) -gt $deadline) { throw 'worker not ready (/health/ready on :8081) after 30 s' }
+            Start-Sleep -Milliseconds 500
+        }
     }
 }
 
@@ -131,9 +144,9 @@ $checks = [Collections.Generic.List[object]]::new()
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '', [switch]$Optional) {
     $checks.Add([pscustomobject]@{ Check = $Name; State = $(if ($Ok) { 'GREEN' } elseif ($Optional) { 'AMBER' } else { 'RED' }); Detail = $Detail })
 }
-Check 'API' (Test-Http "$ApiUrl/health") $ApiUrl
-$worker = if ($Local) { $true } else { (docker @Sentinel ps --status running --services 2>$null) -contains 'sentinel-worker' }
-Check 'Worker' $worker $(if ($Local) { 'dotnet run (not checked)' } else { 'container running' })
+Check 'API' (Test-Http "$ApiUrl/health/ready") "$ApiUrl/health/ready"
+$worker = if ($Local) { $true } else { Test-WorkerReady }
+Check 'Worker' $worker $(if ($Local) { 'dotnet run (not checked)' } else { '/health/ready: postgres, job loop' })
 Check 'Web' (Test-Http 'http://localhost:5173') 'http://localhost:5173' -Optional
 $targets = try { (Invoke-RestMethod 'http://localhost:9090/api/v1/targets?state=active' -TimeoutSec 3).data.activeTargets } catch { @() }
 $down = @($targets | Where-Object { $_.health -ne 'up' })

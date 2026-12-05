@@ -91,11 +91,20 @@ step_d() {
   done
 }
 
+# PL-02: the worker's readiness endpoint is not published; ask the app inside its container (no curl in the image).
+worker_ready() {
+  "${COMPOSE[@]}" exec -T sentinel-worker dotnet Sentinel.Worker.dll healthcheck http://localhost:8081/health/ready >/dev/null 2>&1
+}
+
 step_e() {
   "${COMPOSE[@]}" restart sentinel-worker >/dev/null
   local deadline=$((SECONDS + 30))
-  until http_ok "$API_URL/health"; do
-    (( SECONDS < deadline )) || { echo "   API not healthy after 30 s"; return 1; }
+  until http_ok "$API_URL/health/ready"; do
+    (( SECONDS < deadline )) || { echo "   API not ready after 30 s"; return 1; }
+    sleep 0.5
+  done
+  until worker_ready; do
+    (( SECONDS < deadline )) || { echo "   worker not ready (/health/ready on :8081) after 30 s"; return 1; }
     sleep 0.5
   done
 }
@@ -113,7 +122,7 @@ step "a) load off, bug toggle off" step_a
 step "b) close Sentinel PRs, cancel cd runs" step_b
 step "c) truncate runtime tables, re-seed" step_c
 step "d) staging and production on the last good version" step_d
-step "e) restart worker, wait for API" step_e
+step "e) restart worker, wait for API and worker" step_e
 step "f) flatten Prometheus (EXT)" step_f
 total=$(elapsed_since "$start")
 
@@ -122,9 +131,8 @@ check() { CHECKS+=("$1|$2|$3"); }
 state() { if "$@"; then echo GREEN; else echo RED; fi; }
 amber() { if "$@"; then echo GREEN; else echo AMBER; fi; }
 
-check "API" "$(state http_ok "$API_URL/health")" "$API_URL"
-if "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -qx sentinel-worker; then w=GREEN; else w=RED; fi
-check "Worker" "$w" "container running"
+check "API" "$(state http_ok "$API_URL/health/ready")" "$API_URL/health/ready"
+check "Worker" "$(state worker_ready)" "/health/ready: postgres, job loop"
 check "Web" "$(amber http_ok http://localhost:5173)" "http://localhost:5173"
 targets=$(curl -fsS --max-time 3 'http://localhost:9090/api/v1/targets?state=active' 2>/dev/null || echo '{}')
 active=$(jq '[.data.activeTargets[]?] | length' <<<"$targets")
