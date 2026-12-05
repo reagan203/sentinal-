@@ -35,6 +35,10 @@ If the remote `main` is still empty (no commits at all), GitHub cannot open a PR
 
 ## 2. Repository settings (Step 0.7, about 10 min)
 
+**Done 5 Dec 2026** (public; collaborators Varun-51 and Katee-Fidel invited with Write, invitations pending until
+they accept; read-only default workflow token; fork PR approval for all external contributors; secret scanning and
+push protection; squash-only merges with head-branch deletion; the five labels).
+
 GitHub → `reagan203/sentinal-` → **Settings**:
 
 1. **Make the repo public** (decision of 4 Dec 2026 in DEV1-PLAYBOOK.md; ADR 0005 not written yet). General → Danger zone → Change repository
@@ -62,6 +66,12 @@ gh label create dev3-ui --repo $repo --color fbca04
 
 ## 3. Branch protection (after the first CI run of `backend-ci`)
 
+**Done 5 Dec 2026.** `backend-ci` ran green on main (manual dispatch, run 47493854753). `main` now requires the
+`build-test` and `openapi-lint` checks from GitHub Actions (strict), 1 approving review with stale reviews
+dismissed, linear history, no force pushes, no deletion. `enforce_admins` is off, so you can still push or merge as
+admin. The path-filter caveat below applies: a PR that touches only `frontend/**`, `demo/**` or docs does not run
+`backend-ci`, so its required checks stay "Expected" and only an admin can merge it.
+
 Wait until `backend-ci / build-test` has run once on the PR from §1, so the check name exists. Then:
 
 ```powershell
@@ -82,6 +92,16 @@ own PR: either merge with admin rights (`enforce_admins` is false), or set `requ
 until Dev 2 and Dev 3 have joined.
 
 ## 4. GitHub environments (PL-12, Day 2, about 10 min)
+
+**Done 5 Dec 2026, except the secret.** `staging`, `production` (required reviewer reagan203, wait 0, self-review
+allowed) and `production-rollback` exist, each limited to `main`; the `SENTINEL_URL` and `PAYMENTS_SERVICE_ID`
+variables are set. **Still yours:** the `SENTINEL_TOKEN` secret in each environment, because its value is
+`SENTINEL_PIPELINE_TOKEN` from your `.env`, which I never read. `gh secret set` prompts for the value, so it never
+lands in your shell history:
+
+```powershell
+foreach ($e in 'staging', 'production', 'production-rollback') { gh secret set SENTINEL_TOKEN --env $e --repo reagan203/sentinal- }
+```
 
 Settings → **Environments**:
 
