@@ -22,12 +22,12 @@ gh auth login --hostname github.com --git-protocol ssh --web     # sign in as re
 gh auth status
 ```
 
-**Push the work.** Local `main` holds J-01..J-06, PL-01, PL-03..PL-10 and this handover. CLAUDE.md says never to
+**Push the work.** Local `main` holds J-01..J-06, PL-01, PL-03..PL-10, PL-12..PL-18 and this handover. CLAUDE.md says never to
 push to main yourself, so put the commits on a branch and open a PR:
 
 ```powershell
-git push -u origin main:refs/heads/day1-platform
-gh pr create --repo reagan203/sentinal- --base main --head day1-platform --title "Day 1: platform (J-01..J-06, PL-01, PL-03..PL-10)" --body-file docs/handover/day1-pl.md
+git push -u origin main:refs/heads/platform
+gh pr create --repo reagan203/sentinal- --base main --head platform --title "Platform: J-01..J-06, PL-01, PL-03..PL-10, PL-12..PL-18" --body-file docs/handover/day2-pl.md
 ```
 
 If the remote `main` is still empty (no commits at all), GitHub cannot open a PR against it. In that case push
@@ -158,19 +158,61 @@ GitHub → your avatar → Settings → **Developer settings** → GitHub Apps �
    `C:\Users\reagan\.sentinel\github-app.pem`.
 7. **Install App** → Only select repositories → `sentinal-`. The installation id is the number at the end of the
    installation's settings URL.
-8. Add to `.env` (never commit it):
+8. Add to `.env` (never commit it; I never read or write that file):
 
 ```text
+SENTINEL_GITHUB_REPOSITORY=reagan203/sentinal-
 SENTINEL_GITHUB_APP_ID=<app id from the App's General page>
 SENTINEL_GITHUB_INSTALLATION_ID=<installation id>
-SENTINEL_GITHUB_PRIVATE_KEY_PATH=C:\Users\reagan\.sentinel\github-app.pem
+GITHUB_APP_KEY_FILE=C:\Users\reagan\.sentinel\github-app.pem               # for docker compose (mounted as a secret)
+SENTINEL_GITHUB_PRIVATE_KEY_PATH=C:\Users\reagan\.sentinel\github-app.pem  # for dotnet run on the host
 SENTINEL_GITHUB_WEBHOOK_SECRET=<the secret from step 3>
 ```
 
 9. Confirm the App is **not** in any branch-protection bypass list (Settings → Branches → the `main` rule).
 
+10. **Relay webhooks to the laptop (PL-15).** While developing, run the smee client (an npx download, so yours to
+    start):
+
+```powershell
+npx smee-client --url https://smee.io/<channel> --target http://localhost:8080/api/v1/webhooks/github
+```
+
+   For the demo, a cloudflared quick tunnel is steadier. `cloudflared` is an install
+   (`winget install --id Cloudflare.cloudflared -e`). Then repoint the App without opening GitHub settings:
+
+```powershell
+cloudflared tunnel --url http://localhost:8080
+.\scripts\set-webhook-url.ps1 https://<random>.trycloudflare.com
+```
+
+11. **Run the worker against real GitHub (PL-14).** Add the overlay on top of the Sentinel stack:
+
+```powershell
+docker compose -f deploy/compose.sentinel.yml -f deploy/compose.github.yml --env-file .env up -d --wait
+```
+
+12. **Live check (opt-in).** This opens a real PR on the repo, checks it is idempotent, then closes it and deletes
+    the branch and label:
+
+```powershell
+$env:SENTINEL_GITHUB_LIVE = "1"; dotnet test --project tests/Sentinel.IntegrationTests --filter-trait "Category=GitHubLive"
+```
+
 Then tell me, and I will do PL-11. It covers the real `IRepositoryReader`, CT-04/CT-05 against the real repo, and
-PL-T22/PL-T23.
+PL-T22/PL-T23. Until then every GitHub call in the tests goes to a WireMock fake.
+
+## 7b. Real sandbox (PL-17)
+
+The sandbox adapter defaults to `Fake`. To run fixes in the Docker sandbox, build the image:
+
+```powershell
+.\scripts\build-sandbox-image.ps1
+```
+
+Then set `SANDBOX_ADAPTER=Real` and `SENTINEL_REPO_URL` in `.env`. The worker must be able to read the repo: it is
+public after §2, or reachable with the App token after §7. The worker mounts the Docker socket; the sandbox
+container never gets it.
 
 ## 8. Decisions for the team
 
@@ -179,9 +221,15 @@ PL-T22/PL-T23.
   to sponsor it, pin an older version, or skip snapshots.
 - **ITelemetryQuery environment parameter.** Adding `environment` to the contract is a shared change that needs
   all three of you to approve. Until then the real adapter uses `Sentinel:Prometheus:DefaultEnvironment`.
+- **Repeat `POST /deployments` returns 200.** The first report is 201; a repeat for the same run and environment
+  returns the stored deployment with 200. The contract only declares 201, so the action does not declare 200 either
+  (CT-14 compares them). Adding 200 to `contracts/openapi.yaml` is a shared change for all three of you.
 - **Shared changes I already made** (review them in the PR):
   - the PR URLs in `fixtures/inc-1042/events.json` now use `example-org/sentinel-demo`;
-  - the Humanizer 3.0.10 pin in `Directory.Packages.props`.
+  - the Humanizer 3.0.10 pin in `Directory.Packages.props`;
+  - `tests/Sentinel.ContractTests/ct14-pending.json` is now empty (every contract route is implemented);
+  - the CT-07 base class `PipelineGatewayContract.cs` sends a real one-line diff instead of the word "diff", which
+    the real gateway rejects. No change to `src/Sentinel.Domain`, `src/Sentinel.Contracts` or `contracts/`.
 
 ## 9. Optional local tools
 
@@ -198,3 +246,40 @@ Windows Postgres services hold ports 5432 and 5433, so the dev stack's Postgres 
 `.env`, set `POSTGRES_PORT=55432` and point `SENTINEL_DB` / `ConnectionStrings__Sentinel` at port 55432. The
 alternative is to stop the Windows services, which needs an admin PowerShell:
 `Stop-Service postgresql-x64-*` (and set them to Manual).
+
+## 11. PowerShell execution policy (blocks every .ps1 script)
+
+Windows PowerShell on this laptop refuses to run scripts ("running scripts is disabled on this system"). That is a
+Windows setting, so it is yours to change. For your user only:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+Or run a single script without changing the policy: `powershell -ExecutionPolicy Bypass -File .\scripts\demo-reset.ps1`.
+
+## 12. Demo infrastructure (PL-20)
+
+- **Dev 3's demo tools.** `demo-reset` calls `demo/tools/k6-stop.ps1|.sh` and `demo/tools/bug-toggle.ps1|.sh off`
+  when they exist, and `demo-ship-bug.ps1` needs `demo/tools/bug.patch` (applies on current main, reintroduces the
+  leak in `ProcessPaymentAsync`). Agree the names with Dev 3, or tell me theirs and I will adjust.
+- **Dev 2's health endpoint.** Put its URL in `.env` as `LLM_HEALTH_URL` so the readiness table checks the LLM.
+- **Failover laptop.** Run `.\scripts\failover-setup.ps1` on it, copy `.env` over out of band, and register the second
+  runner (label `sentinel-demo-failover`, stopped) with the lines it prints. Then test one switch end to end
+  (docs/runbook.md §6): `gh variable set RUNNER_LABEL --repo reagan203/sentinal- --body sentinel-demo-failover`.
+- **Prometheus admin API.** `docker-compose.dev.yml` now enables it and binds :9090 to localhost only. Recreate
+  Prometheus once: `docker compose -f docker-compose.dev.yml --env-file .env up -d prometheus`.
+- **PL-T43 and PL-T42.** With the full stack up: `wsl -d Ubuntu-24.04 -- bats tests/scripts/reset.bats` (three
+  resets under 90 s), then `.\tests\pipeline\PL-T42.ps1` (merges three version-bump PRs; each pipeline under 4 min).
+  Record the run URLs.
+
+## 13. Before the demo (PL-19)
+
+- The containerised API runs as `Demo` and refuses the `.env.example` secrets. If your `.env` still has them, run
+  `.\scripts\new-secrets.ps1`, paste the values into `.env`, and update the `SENTINEL_TOKEN` environment secrets
+  (= `SENTINEL_PIPELINE_TOKEN`). Changing `POSTGRES_PASSWORD` on an existing volume also needs
+  `ALTER USER sentinel PASSWORD '...'` or a volume reset.
+- If the web app is served from a tunnel, add its origin: `SENTINEL_CORS_ORIGINS=https://<tunnel>`.
+- At checkpoint C3, if coverage on Application and Agents is at least 70%, set the repo variable
+  `COVERAGE_ENFORCE=true` (Settings → Secrets and variables → Actions → Variables).
+- After the event: rotate the tokens listed in docs/security.md.

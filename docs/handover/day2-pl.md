@@ -1,0 +1,110 @@
+# Day 2 handover: Dev 1 (Platform & DevOps)
+
+Date: 5 Dec 2026. Everything below is squash-merged into local `main`, one commit per task, on top of Day 1
+([day1-pl.md](day1-pl.md)). **Nothing has been pushed yet**: GitHub access from this laptop is still not set up
+([manual-steps.md](manual-steps.md) §1).
+
+| Commit | Task |
+|---|---|
+| `f625e7d` | PL-13 container images, staging and production stacks, deploy and smoke scripts |
+| `a456183` | PL-12 PaymentsApi `ci.yml`, `cd.yml` and `rollback.yml` with the Sentinel gate |
+| `e2b9cf2` | PL-17 Docker sandbox runner and git patch workspace |
+| `bf21f60` | PL-15 GitHub webhook receiver, pipeline processor and polling fallback |
+| `4824544` | PL-16 deployments API, gate verdict endpoint and simulated verifier |
+| `23345b0` | PL-14 GitHub pipeline gateway: idempotent PRs and dispatches |
+| `27a4f75` | PL-18 incident, approval, pipeline and rollback write endpoints |
+| `79fd654` | PL-19 rate limits, request budgets, startup secret check, canary scan |
+| `d456dce` | PL-20 demo reset, warm-up, ship-bug, failover and fixture mode |
+
+**Still skipped: PL-11** (GitHub App + real `IRepositoryReader`): it needs the App created in your account
+(manual-steps §7). **Not done (EXT): PL-02** health/observability slices B and D.
+
+## Real vs fake now
+
+| Adapter | Real implementation | Contract tests on real | Default | Demo |
+|---|---|---|---|---|
+| Store, Events | EF store, persisted events + SignalR | CT-08, CT-10 | Fake | **Real** |
+| Telemetry | Prometheus + Postgres (PL-08) | CT-01..03 | Fake | Fake (flip once live PaymentsApi checks pass) |
+| Repository | none (PL-11 skipped) | fake only | Fake | Fake |
+| Workspace / Sandbox | `GitPatchWorkspace`, `DockerSandboxRunner` (PL-17) | CT-06 on real (needs Docker) | Fake | Fake; `SANDBOX_ADAPTER=Real` after building the image |
+| Pipeline | `GitHubPipelineGateway` (PL-14) | CT-07 against a WireMock GitHub; live test opt-in | Fake | Fake; `deploy/compose.github.yml` overlay = Real |
+| Verifier | `SimulatedDeploymentVerifier` (fake, database-backed); real is Dev 2's AI-12 | CT-13 | Fake | Fake |
+| Llm / Orchestrator | Dev 2 | CT-11/12 placeholders skipped | Fake | Fake |
+
+## What each task gives the team
+
+- **PL-12/13:** `payments-ci` on GitHub-hosted runners; `payments-cd` on the self-hosted runner (build, staging,
+  `verify-staging` gate, production behind the Environment reviewer); `rollback.yml` to `production-rollback`.
+  Both stacks run side by side (5101 / 5201), each with its own database. Docs: components/pipelines.md,
+  deploy/README.md.
+- **PL-17:** sandbox = internal network + throwaway Postgres, non-root, read-only rootfs, 1 GB / 2 CPU / 180 s, no
+  socket. Docs: components/sandbox.md.
+- **PL-15:** `POST /api/v1/webhooks/github`: HMAC, stored and queued in one transaction, processed by the worker;
+  5 s polling fallback. Docs: components/webhooks.md.
+- **PL-16:** `POST /api/v1/deployments` (pipeline token), `GET …/verification` (gate verdict, stored once),
+  `sentinel-gate.sh/.ps1`. Docs: components/pipelines.md.
+- **PL-14:** fix branch + PR through the Git Data API, idempotent per (incident, base, diff); workflow dispatch
+  idempotent per key; run status mapping. Docs: components/pipeline-gateway.md.
+- **PL-18:** create/investigate/close incidents, approve/reject remediations (server-side state guards, one
+  decision per remediation, Idempotency-Key replay), pipeline view, rollback propose/approve (only verified
+  targets). CT-14 has no pending routes left. Docs: components/api.md, Bruno requests in docs/api/bruno.
+- **PL-19:** 30/min login limit, webhook limit only on failed signatures, 1 MB body cap, CORS for :5173, security
+  headers, startup refusal of `.env.example` secrets in Demo/Production, canary scan of every text column, CI
+  vulnerable-package check, pipeline measurement scripts. Docs: docs/security.md.
+- **PL-20:** `demo-reset.ps1/.sh` (< 90 s, readiness table), `api demo-reset` (TRUNCATE, keeps deployment history),
+  `warm.ps1`, `demo-ship-bug.ps1`, `failover-setup.ps1` + `vars.RUNNER_LABEL`, fixture mode. Docs: docs/runbook.md.
+
+## Notes for Dev 2 and Dev 3
+
+1. **Approvals reach the orchestrator through a job.** The API stores the decision and enqueues
+   `approval.recorded`; the worker calls `IOrchestrator.OnApprovalAsync` (after dispatching an approved rollback).
+   Deployment reports reach `OnDeploymentAsync` the same way (`deployment.recorded`).
+2. **409 problem type.** Wrong-state writes answer 409 with `type: https://sentinel.dev/problems/invalid-state`
+   and `currentState`, so the UI can say why a button did nothing.
+3. **Redactor for prompts.** `ISecretRedactor` is registered in the worker. It lives in `Sentinel.Infrastructure`,
+   which Agents and Application do not reference. Proposal for the team (shared change): move the interface to
+   `Sentinel.Contracts` so Dev 2 can redact prompt inputs (deep-end A4).
+4. **Fixture mode** (`DOTNET_ENVIRONMENT=Fixture`) keeps Store and Events real and allows the INC-1042 replay
+   endpoint, so Dev 3's UI works with no GitHub, PaymentsApi or LLM.
+5. **Demo tools.** The reset and ship-bug scripts expect `demo/tools/bug.patch`, `k6-stop` and `bug-toggle off`
+   (manual-steps §12).
+6. **CORS.** Only `http://localhost:5173` (plus `SENTINEL_CORS_ORIGINS`). The SignalR client must send credentials
+   or use the access-token query string as before.
+
+## Changes to shared folders (need all three to approve)
+
+- `tests/Sentinel.ContractTests/ct14-pending.json` is now empty.
+- `tests/Sentinel.ContractTests/Contracts/PipelineGatewayContract.cs`: the CT-07 base request uses a real one-line
+  diff.
+- No changes to `src/Sentinel.Domain`, `src/Sentinel.Contracts`, `contracts/`, `fixtures/` or `docs/srs`.
+- Contract gap: a repeated `POST /deployments` answers 200 with the stored deployment; the contract only declares 201
+  (manual-steps §8).
+
+## Tests
+
+Full run on main at `d456dce` (`dotnet build -warnaserror`: 0 warnings):
+
+| Project | Total | Passed | Skipped | Failed |
+|---|---|---|---|---|
+| All four projects | 284 | 277 | 7 | 0 |
+
+- **Skipped (7):** CT-11 and CT-12 placeholders (Dev 2); the GitHubLive test (opt-in); four bash cases of the gate
+  script test (need Git Bash + jq; they run in `backend-ci` on Ubuntu).
+- **New ids green:** PL-T30..PL-T41, PL-T43 (database half), CT-07 on the real gateway, CT-12 at the API, CT-13,
+  NFR-S3 canary.
+- **Manual, need real GitHub / the runner:** PL-T25..PL-T29, PL-T42 (`tests/pipeline/*.ps1`), PL-T43 full
+  (`tests/scripts/reset.bats`), PL-T24 (`tests/scripts/smoke.bats`).
+- The test Postgres container now allows 500 connections and prunes idle pools quickly; the full suite had
+  outgrown the default 100.
+
+## Known issues
+
+- Docker Desktop had stopped overnight on 5 Dec; I started it again to run the suite.
+- PowerShell's execution policy blocks `.ps1` scripts on this laptop (manual-steps §11).
+- `WebhookDeliveries.Payload` keeps GitHub's raw signed payload unredacted (docs/security.md).
+- The worker has no `/health` endpoint yet (PL-02 slice B); the readiness table checks that its container runs.
+
+## Next
+
+1. Manual steps §1 (push), §2 (public repo), §4 (environments), §5 (runner), §7 (GitHub App), §11 (execution policy).
+2. Then PL-11, and checkpoint C3: full loop on real parts, `PL-T42.ps1` three times, `reset.bats`.
