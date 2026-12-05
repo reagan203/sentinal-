@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using Sentinel.Infrastructure.Jobs;
+using Sentinel.Infrastructure.Observability;
 
 namespace Sentinel.Worker;
 
@@ -21,6 +22,22 @@ public sealed partial class JobRunner(
     public static readonly ActivitySource Source = new("Sentinel.Worker");
 
     private readonly JobOptions _options = options.Value;
+    private long _lastLoopTimestamp; // 0 until the startup gate has passed and a slot has looped once
+
+    /// <summary>
+    /// Time since a slot last claimed (or tried to) or a running job last renewed its lease. The worker's
+    /// /health/ready reports Unhealthy when this is null (not started yet) or older than 10 s (PL-02).
+    /// </summary>
+    public TimeSpan? SinceLastLoop
+    {
+        get
+        {
+            var last = Interlocked.Read(ref _lastLoopTimestamp);
+            return last == 0 ? null : Stopwatch.GetElapsedTime(last);
+        }
+    }
+
+    private void MarkLoop() => Interlocked.Exchange(ref _lastLoopTimestamp, Stopwatch.GetTimestamp());
     private readonly CancellationTokenSource _hardStop = new();
 
     public string WorkerId { get; } = string.IsNullOrWhiteSpace(options.Value.WorkerId)
@@ -70,6 +87,7 @@ public sealed partial class JobRunner(
             try
             {
                 job = await queue.ClaimAsync(WorkerId, stopping);
+                MarkLoop();
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
             {
@@ -121,6 +139,7 @@ public sealed partial class JobRunner(
 
         Exception? failure = null;
         var retryable = true;
+        var started = Stopwatch.GetTimestamp();
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -163,6 +182,7 @@ public sealed partial class JobRunner(
                 }
                 else
                 {
+                    PlatformMetrics.JobCompleted(job.Kind, Stopwatch.GetElapsedTime(started));
                     LogCompleted(logger, job.Id, job.Kind, context.Continuations.Count);
                 }
             }
@@ -203,6 +223,7 @@ public sealed partial class JobRunner(
                 try
                 {
                     held = await queue.HeartbeatAsync(job.Id, job.FencingToken, stop);
+                    MarkLoop();
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

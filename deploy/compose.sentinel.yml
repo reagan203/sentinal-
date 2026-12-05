@@ -15,7 +15,10 @@ x-sentinel-env: &sentinel-env
   Sentinel__Prometheus__BaseUrl: http://prometheus:9090
   DOTNET_ENVIRONMENT: ${SENTINEL_ENVIRONMENT:-Demo}
   ASPNETCORE_ENVIRONMENT: ${SENTINEL_ENVIRONMENT:-Demo}
+  # PL-02: Sentinel's own traces and metrics go to the Collector (its spans are dropped before ingest; metrics reach
+  # Prometheus as sentinel_*). /health/ready probes the Collector's health_check extension.
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  Sentinel__Health__CollectorUrl: http://otel-collector:13133/
   # GitHub (PL-14, PL-15). Empty until the GitHub App exists; see docs/handover/manual-steps.md.
   SENTINEL_GITHUB_WEBHOOK_SECRET: ${SENTINEL_GITHUB_WEBHOOK_SECRET:-}
   SENTINEL_GITHUB_REPOSITORY: ${SENTINEL_GITHUB_REPOSITORY:-}
@@ -53,8 +56,9 @@ services:
       sentinel-migrate:
         condition: service_completed_successfully
     healthcheck:
-      # Chiseled image: no curl, the app probes itself (src/Sentinel.Api/HealthProbe.cs).
-      test: ["CMD", "dotnet", "Sentinel.Api.dll", "healthcheck"]
+      # Chiseled image: no curl, the app probes itself (src/Sentinel.Api/HealthProbe.cs). /health/ready is 503 only
+      # when Postgres is down; Prometheus, Collector and GitHub problems are Degraded (still 200). PL-02.
+      test: ["CMD", "dotnet", "Sentinel.Api.dll", "healthcheck", "http://localhost:8080/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -80,6 +84,14 @@ services:
     depends_on:
       sentinel-api:
         condition: service_healthy
+    # PL-02: the worker serves only /health/live and /health/ready on 8081 (not published). Ready = Postgres, the job
+    # loop ticked within the last 10 s (longer while a job runs: 1.5 x heartbeat), and Docker when the sandbox is Real.
+    healthcheck:
+      test: ["CMD", "dotnet", "Sentinel.Worker.dll", "healthcheck", "http://localhost:8081/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     # The ONLY service with the Docker socket (PL-17 starts sandbox containers). Never mount it into the API.
     # The socket is root:root 0660, so the non-root worker joins its group (0 on Docker Desktop; on a Linux host set
     # DOCKER_GID to the docker group's id: getent group docker).

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Sentinel.Api.Http;
 using Sentinel.Infrastructure.Pipeline;
+using Sentinel.Infrastructure.Observability;
 
 namespace Sentinel.Api.Webhooks;
 
@@ -57,6 +58,7 @@ public sealed partial class GitHubWebhookController(
         if (!GitHubWebhookSignature.IsValid(options.Value.Secret, body, signature))
         {
             LogRejected(logger, deliveryId ?? "(none)", string.IsNullOrEmpty(options.Value.Secret) ? "no webhook secret configured" : "bad or missing signature");
+            PlatformMetrics.WebhookDelivery("bad_signature");
             // PL-19: only failed signatures count against the strict 30/min limit; signed bursts use the 600/min policy.
             if (failures.RecordFailure(Hardening.ClientKey(HttpContext)) is { } retryAfter)
             {
@@ -89,6 +91,7 @@ public sealed partial class GitHubWebhookController(
 
         // b) + c) Store and enqueue atomically; a known delivery id is a duplicate and does nothing.
         var stored = await intake.AcceptAsync(deliveryId, gitHubEvent, json, ct);
+        PlatformMetrics.WebhookDelivery(stored ? "accepted" : "duplicate");
         LogAccepted(logger, deliveryId, gitHubEvent, stored ? "queued" : "duplicate");
         return StatusCode(StatusCodes.Status202Accepted, new WebhookAccepted(deliveryId, stored ? "queued" : "duplicate"));
     }

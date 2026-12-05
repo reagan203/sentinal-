@@ -15,9 +15,10 @@ Date: 5 Dec 2026. Everything below is squash-merged into local `main`, one commi
 | `27a4f75` | PL-18 incident, approval, pipeline and rollback write endpoints |
 | `79fd654` | PL-19 rate limits, request budgets, startup secret check, canary scan |
 | `d456dce` | PL-20 demo reset, warm-up, ship-bug, failover and fixture mode |
+| (latest) | PL-02 [EXT] health checks, platform metrics, Grafana dashboards |
 
 **Still skipped: PL-11** (GitHub App + real `IRepositoryReader`): it needs the App created in your account
-(manual-steps §7). **Not done (EXT): PL-02** health/observability slices B and D.
+(manual-steps §7). **PL-02 (EXT)** slices B and D are done (docs/components/observability.md).
 
 ## Real vs fake now
 
@@ -53,6 +54,10 @@ Date: 5 Dec 2026. Everything below is squash-merged into local `main`, one commi
   vulnerable-package check, pipeline measurement scripts. Docs: docs/security.md.
 - **PL-20:** `demo-reset.ps1/.sh` (< 90 s, readiness table), `api demo-reset` (TRUNCATE, keeps deployment history),
   `warm.ps1`, `demo-ship-bug.ps1`, `failover-setup.ps1` + `vars.RUNNER_LABEL`, fixture mode. Docs: docs/runbook.md.
+- **PL-02 (EXT):** `/health/live` and `/health/ready` on the API and on the worker (:8081, new web host), compose
+  healthchecks on ready; OTel traces and metrics to the Collector; `Sentinel.Platform` meter (7 instruments, bounded
+  labels); Grafana dashboards "Sentinel platform" and "PaymentsApi golden signals" (`--profile observability`).
+  Docs: components/observability.md.
 
 ## Notes for Dev 2 and Dev 3
 
@@ -102,7 +107,10 @@ Full run on main at `d456dce` (`dotnet build -warnaserror`: 0 warnings):
 - Docker Desktop had stopped overnight on 5 Dec; I started it again to run the suite.
 - PowerShell's execution policy blocks `.ps1` scripts on this laptop (manual-steps §11).
 - `WebhookDeliveries.Payload` keeps GitHub's raw signed payload unredacted (docs/security.md).
-- The worker has no `/health` endpoint yet (PL-02 slice B); the readiness table checks that its container runs.
+- The demo readiness table still checks that the worker container runs; it could read the worker's healthcheck
+  status now (PL-02).
+- Sentinel's own spans are dropped by the Collector (loop guard), so self-traces go nowhere until a tracing backend
+  is added; self-metrics do reach Prometheus.
 
 ## Next
 
