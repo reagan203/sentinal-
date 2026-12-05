@@ -15,10 +15,12 @@ Date: 5 Dec 2026. Everything below is squash-merged into local `main`, one commi
 | `27a4f75` | PL-18 incident, approval, pipeline and rollback write endpoints |
 | `79fd654` | PL-19 rate limits, request budgets, startup secret check, canary scan |
 | `d456dce` | PL-20 demo reset, warm-up, ship-bug, failover and fixture mode |
-| (latest) | PL-02 [EXT] health checks, platform metrics, Grafana dashboards |
+| `83bfee9` | PL-02 [EXT] health checks, platform metrics, Grafana dashboards |
+| (latest) | PL-11 real repository reader, FR-02 access check, GitHub rate limits |
 
-**Still skipped: PL-11** (GitHub App + real `IRepositoryReader`): it needs the App created in your account
-(manual-steps §7). **PL-02 (EXT)** slices B and D are done (docs/components/observability.md).
+**PL-11 code is done** (real `IRepositoryReader`, FR-02 access check, PL-T22/PL-T23, CT-04/CT-05 on a WireMock
+GitHub). Only its live checks are left; they need the GitHub App (manual-steps §7, steps 12 and 13).
+**PL-02 (EXT)** slices B and D are done (docs/components/observability.md).
 
 ## Real vs fake now
 
@@ -26,7 +28,7 @@ Date: 5 Dec 2026. Everything below is squash-merged into local `main`, one commi
 |---|---|---|---|---|
 | Store, Events | EF store, persisted events + SignalR | CT-08, CT-10 | Fake | **Real** |
 | Telemetry | Prometheus + Postgres (PL-08) | CT-01..03 | Fake | Fake (flip once live PaymentsApi checks pass) |
-| Repository | none (PL-11 skipped) | fake only | Fake | Fake |
+| Repository | `GitHubRepositoryReader` (PL-11) | CT-04/05 against a WireMock GitHub; live test opt-in | Fake | Fake; `deploy/compose.github.yml` overlay = Real |
 | Workspace / Sandbox | `GitPatchWorkspace`, `DockerSandboxRunner` (PL-17) | CT-06 on real (needs Docker) | Fake | Fake; `SANDBOX_ADAPTER=Real` after building the image |
 | Pipeline | `GitHubPipelineGateway` (PL-14) | CT-07 against a WireMock GitHub; live test opt-in | Fake | Fake; `deploy/compose.github.yml` overlay = Real |
 | Verifier | `SimulatedDeploymentVerifier` (fake, database-backed); real is Dev 2's AI-12 | CT-13 | Fake | Fake |
@@ -115,4 +117,5 @@ Full run on main at `d456dce` (`dotnet build -warnaserror`: 0 warnings):
 ## Next
 
 1. Manual steps §1 (push), §2 (public repo), §4 (environments), §5 (runner), §7 (GitHub App), §11 (execution policy).
-2. Then PL-11, and checkpoint C3: full loop on real parts, `PL-T42.ps1` three times, `reset.bats`.
+2. Then the PL-11 live checks (manual-steps §7 steps 12-13) and checkpoint C3: full loop on real parts,
+   `PL-T42.ps1` three times, `reset.bats`.

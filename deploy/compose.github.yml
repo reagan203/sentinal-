@@ -1,4 +1,5 @@
-# GitHub App overlay (PL-14): the worker opens fix PRs, dispatches rollbacks and polls runs on real GitHub.
+# GitHub App overlay (PL-14, PL-11): the worker opens fix PRs, dispatches rollbacks, polls runs and reads the code
+# (files, recent commits, diffs) on real GitHub.
 # Use it only once the App exists (docs/handover/manual-steps.md section 7), on top of compose.sentinel.yml:
 #   docker compose -f deploy/compose.sentinel.yml -f deploy/compose.github.yml --env-file .env up -d --wait
 # Needs in .env: SENTINEL_GITHUB_REPOSITORY, SENTINEL_GITHUB_APP_ID, SENTINEL_GITHUB_INSTALLATION_ID and
@@ -9,6 +10,7 @@ services:
   sentinel-worker:
     environment:
       Sentinel__Adapters__Pipeline: Real
+      Sentinel__Adapters__Repository: Real
       SENTINEL_GITHUB_APP_ID: ${SENTINEL_GITHUB_APP_ID:?set SENTINEL_GITHUB_APP_ID}
       SENTINEL_GITHUB_INSTALLATION_ID: ${SENTINEL_GITHUB_INSTALLATION_ID:?set SENTINEL_GITHUB_INSTALLATION_ID}
       SENTINEL_GITHUB_REPOSITORY: ${SENTINEL_GITHUB_REPOSITORY:?set SENTINEL_GITHUB_REPOSITORY}

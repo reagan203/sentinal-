@@ -38,9 +38,17 @@ public static class DependencyInjection
             Register<ITelemetryQuery, FixtureTelemetryQuery>(services, adapters.Telemetry, "Telemetry", "PL-08");
         }
 
-        Register<IRepositoryReader, SnapshotRepositoryReader>(services, adapters.Repository, "Repository", "PL-11");
         // GitHub identity first: the git workspace uses its token source (anonymous until the App's credentials are set).
         services.AddSentinelGitHubAccess(configuration);
+        if (adapters.Repository == AdapterMode.Real)
+        {
+            services.AddSentinelRepositoryReader(configuration);
+        }
+        else
+        {
+            Register<IRepositoryReader, SnapshotRepositoryReader>(services, adapters.Repository, "Repository", "PL-11");
+            services.TryAddSingleton<IRepositoryAccessCheck, NoRepositoryAccessCheck>();
+        }
         if (adapters.Workspace == AdapterMode.Real)
         {
             services.AddSentinelPatchWorkspace(configuration);

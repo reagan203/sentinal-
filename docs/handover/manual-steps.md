@@ -139,7 +139,7 @@ Check: `gh api repos/reagan203/sentinal-/actions/runners --jq '.runners[] | {nam
 Settings → Resources: give Docker at least 8 GB of memory. The Day 2 stack runs Postgres, Prometheus, the Collector,
 two PaymentsApi stacks, Sentinel and sandbox containers at the same time.
 
-## 7. GitHub App (unblocks PL-11, which I skipped)
+## 7. GitHub App (the last step of PL-11: the code is done, it needs the App)
 
 GitHub → your avatar → Settings → **Developer settings** → GitHub Apps → **New GitHub App**:
 
@@ -199,8 +199,18 @@ docker compose -f deploy/compose.sentinel.yml -f deploy/compose.github.yml --env
 $env:SENTINEL_GITHUB_LIVE = "1"; dotnet test --project tests/Sentinel.IntegrationTests --filter-trait "Category=GitHubLive"
 ```
 
-Then tell me, and I will do PL-11. It covers the real `IRepositoryReader`, CT-04/CT-05 against the real repo, and
-PL-T22/PL-T23. Until then every GitHub call in the tests goes to a WireMock fake.
+13. **Reader live check (PL-T23, read-only).** CT-04/CT-05 on the real `GitHubRepositoryReader` against the repo.
+    Needs Dev 3's PaymentsApi pushed (at least three commits on `main`, `demo/PaymentsApi/src/Services/PaymentProcessor.cs`
+    present):
+
+```powershell
+$env:SENTINEL_GITHUB_LIVE = "1"; dotnet test --project tests/Sentinel.ContractTests --filter-trait "Category=GitHubLive"
+```
+
+The PL-11 code (real `IRepositoryReader`, the FR-02 access check on `POST /projects/{id}/repositories`, rate-limit
+handling) is merged and tested against a WireMock GitHub (PL-T22, PL-T23, CT-04/CT-05 on the real reader). The
+overlay in step 11 turns it on in the worker (`Sentinel__Adapters__Repository: Real`). Steps 12 and 13 are the only
+PL-11 checks left, and they need this App.
 
 ## 7b. Real sandbox (PL-17)
 

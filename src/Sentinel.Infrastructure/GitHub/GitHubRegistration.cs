@@ -23,6 +23,21 @@ public static class GitHubRegistration
         return services;
     }
 
+    /// <summary>The real IRepositoryReader (PL-11): GitHub contents and commits API with the App's installation token.</summary>
+    public static IServiceCollection AddSentinelRepositoryReader(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSentinelGitHubAccess(configuration);
+        services.EnsurePersistence(configuration);
+        services.AddOptions<GitHubOptions>()
+            .Validate(o => o.HasCredentials,
+                "Set SENTINEL_GITHUB_APP_ID, SENTINEL_GITHUB_INSTALLATION_ID and SENTINEL_GITHUB_PRIVATE_KEY_PATH (or SENTINEL_GITHUB_TOKEN) when Sentinel:Adapters:Repository = Real.")
+            .ValidateOnStart();
+        services.TryAddSingleton<GitHubRepositoryReader>();
+        services.TryAddSingleton<IRepositoryReader>(sp => sp.GetRequiredService<GitHubRepositoryReader>());
+        services.TryAddSingleton<IRepositoryAccessCheck>(sp => sp.GetRequiredService<GitHubRepositoryReader>());
+        return services;
+    }
+
     /// <summary>The real IPipelineGateway (PL-14). Needs an IPatchWorkspace and the database (IdempotencyKeys).</summary>
     public static IServiceCollection AddSentinelPipelineGateway(this IServiceCollection services, IConfiguration configuration)
     {

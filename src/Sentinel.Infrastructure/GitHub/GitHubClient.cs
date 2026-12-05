@@ -159,23 +159,91 @@ public sealed class GitHubApiClient(IHttpClientFactory httpFactory, GitHubTokenP
 
     public async Task<JsonElement> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(options.Value.ApiBaseUrl), path));
-        AddStandardHeaders(request);
-        if (await tokens.GetTokenAsync(ct) is { } token)
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
-
-        if (body is not null)
-        {
-            request.Content = JsonContent.Create(body, options: Json);
-        }
-
-        using var response = await httpFactory.CreateClient(HttpClientName).SendAsync(request, ct);
-        await EnsureSuccessAsync(response, ct);
+        using var response = await SendRawAsync(method, path, body, accept: null, ct);
         var text = response.Content is null ? string.Empty : await response.Content.ReadAsStringAsync(ct);
         using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
         return doc.RootElement.Clone();
+    }
+
+    /// <summary>GET with a custom media type (e.g. application/vnd.github.diff), returned as text.</summary>
+    public async Task<string> GetTextAsync(string path, string accept, CancellationToken ct)
+    {
+        using var response = await SendRawAsync(HttpMethod.Get, path, null, accept, ct);
+        return await response.Content.ReadAsStringAsync(ct);
+    }
+
+    /// <summary>Longest wait for a rate-limit reset before giving up (PL-11): a demo cannot sit out an hour.</summary>
+    public static readonly TimeSpan MaxRateLimitWait = TimeSpan.FromSeconds(10);
+
+    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string path, object? body, string? accept, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(method, new Uri(new Uri(options.Value.ApiBaseUrl), path));
+            AddStandardHeaders(request);
+            if (accept is not null)
+            {
+                request.Headers.Accept.Clear();
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+            }
+
+            if (await tokens.GetTokenAsync(ct) is { } token)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            if (body is not null)
+            {
+                request.Content = JsonContent.Create(body, options: Json);
+            }
+
+            var response = await httpFactory.CreateClient(HttpClientName).SendAsync(request, ct);
+            if (attempt == 0 && RateLimitWait(response, DateTimeOffset.UtcNow) is { } wait && wait <= MaxRateLimitWait)
+            {
+                response.Dispose();
+                await Task.Delay(wait, ct);
+                continue;
+            }
+
+            try
+            {
+                await EnsureSuccessAsync(response, ct);
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
+            }
+
+            return response;
+        }
+    }
+
+    /// <summary>
+    /// How long GitHub asks us to wait: Retry-After on 429 or a secondary-limit 403, or x-ratelimit-reset when the
+    /// primary limit is spent (x-ratelimit-remaining: 0). Null when the response is not a rate-limit answer.
+    /// </summary>
+    public static TimeSpan? RateLimitWait(HttpResponseMessage response, DateTimeOffset now)
+    {
+        if (response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden))
+        {
+            return null;
+        }
+
+        if (response.Headers.RetryAfter is { } retry)
+        {
+            return retry.Delta ?? (retry.Date is { } date ? Max(date - now) : null);
+        }
+
+        if (response.Headers.TryGetValues("x-ratelimit-remaining", out var remaining) && remaining.FirstOrDefault() == "0"
+            && response.Headers.TryGetValues("x-ratelimit-reset", out var reset) && long.TryParse(reset.FirstOrDefault(), out var epoch))
+        {
+            return Max(DateTimeOffset.FromUnixTimeSeconds(epoch) - now + TimeSpan.FromSeconds(1));
+        }
+
+        return response.StatusCode == HttpStatusCode.TooManyRequests ? TimeSpan.FromSeconds(1) : null;
+
+        static TimeSpan Max(TimeSpan t) => t < TimeSpan.Zero ? TimeSpan.Zero : t;
     }
 
     internal static void AddStandardHeaders(HttpRequestMessage request)

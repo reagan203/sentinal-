@@ -30,6 +30,8 @@
     <Compile Include="..\Sentinel.IntegrationTests\Sandbox\SandboxTestEnvironment.cs" Link="Sandbox\SandboxTestEnvironment.cs" />
     <!-- Stateful fake of api.github.com for CT-07 on the real gateway (PL-14). -->
     <Compile Include="..\Sentinel.IntegrationTests\GitHub\FakeGitHub.cs" Link="GitHub\FakeGitHub.cs" />
+    <!-- Read side of api.github.com for CT-04/CT-05 on the real reader (PL-11). -->
+    <Compile Include="..\Sentinel.IntegrationTests\GitHub\FakeGitHubRepository.cs" Link="GitHub\FakeGitHubRepository.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ct14-pending.json" CopyToOutputDirectory="PreserveNewest" />

@@ -1,3 +1,4 @@
+using Sentinel.Infrastructure.GitHub;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Sentinel.Api.Http;
@@ -70,11 +71,18 @@ public sealed class ProjectsController(CatalogQueries catalog) : ControllerBase
     [ProblemResponse(401)]
     [ProblemResponse(403)]
     [ProblemResponse(404)]
-    public async Task<IActionResult> ConnectRepository(Guid id, ConnectRepositoryRequest request, [FromServices] IValidator<ConnectRepositoryRequest> validator, CancellationToken ct)
+    public async Task<IActionResult> ConnectRepository(Guid id, ConnectRepositoryRequest request, [FromServices] IValidator<ConnectRepositoryRequest> validator,
+        [FromServices] IRepositoryAccessCheck access, CancellationToken ct)
     {
         if (await this.ValidateAsync(validator, request, ct) is { } invalid)
         {
             return invalid;
+        }
+
+        // FR-02 (PL-11): with the real GitHub reader, the App installation must be able to read the repository first.
+        if (await access.CheckAccessAsync(request.Owner, request.Name, ct) is { } reason)
+        {
+            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Repository not accessible", detail: reason);
         }
 
         var repository = await catalog.ConnectRepositoryAsync(id, request.Owner, request.Name, request.DefaultBranch, request.InstallationId, ct);
