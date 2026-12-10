@@ -216,6 +216,30 @@ public sealed class AgentBaseTests
         result.Succeeded.ShouldBeFalse();
         result.Summary.ShouldBe("something went wrong");
     }
+    [Fact]
+    [Trait("Id", "AI-T106")]
+    public async Task ExecuteAsync_ProseThenValidJson_RepairsOnce()
+    {
+        var llm = Substitute.For<ILlmProvider>();
+        llm.CompleteAsync(Arg.Any<LlmRequest>(), Arg.Any<CancellationToken>()).Returns(
+            new LlmResponse("m", "sorry, here you go", 1, 1),
+            new LlmResponse("m", "{\"succeeded\":true,\"summary\":\"fixed\"}", 1, 1));
+        var result = await new StubAgent(llm, new ManualClock()).ExecuteAsync(IncidentFactory.MakeCtx(), CancellationToken.None);
+        result.Succeeded.ShouldBeTrue();
+        result.Summary.ShouldBe("fixed");
+        await llm.Received(1).CompleteAsync(Arg.Is<LlmRequest>(r => r.Prompt.Contains(StubAgent.RepairInstruction) && r.Prompt.Contains("<untrusted_data>")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T107")]
+    public async Task ExecuteAsync_InvalidJsonTwice_FailsAfterSingleRepair()
+    {
+        var (llm, _, agent) = Make("not json at all");
+        var result = await agent.ExecuteAsync(IncidentFactory.MakeCtx(), CancellationToken.None);
+        result.Succeeded.ShouldBeFalse();
+        result.Summary.ShouldContain("repair");
+        await llm.Received(2).CompleteAsync(Arg.Any<LlmRequest>(), Arg.Any<CancellationToken>());
+    }
 }
 
 internal sealed class StubAgent(ILlmProvider llm, IClock clock)

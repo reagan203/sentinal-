@@ -13,12 +13,12 @@ public sealed class DeploymentVerifierTests
 {
     private sealed record Rig(DeploymentVerifier Sut, ManualClock Clock, ITelemetryQuery Telemetry, DeploymentFacts Dep);
 
-    private static Rig Make(double errRate = 0.002, double poolPct = 12.0, double p95Ms = 180.0, double requests = 100.0, bool ready = true)
+    private static Rig Make(double errRate = 0.002, double poolPct = 12.0, double p95Ms = 180.0, double requests = 100.0, bool ready = true, string environment = "staging")
     {
         var clock = new ManualClock();
         var telemetry = Substitute.For<ITelemetryQuery>();
         var catalog = Substitute.For<IDeploymentCatalog>();
-        var dep = new DeploymentFacts(Guid.NewGuid(), Guid.NewGuid(), "payments-api", "production", "1.4.3", DeploymentType.Fix, clock.UtcNow);
+        var dep = new DeploymentFacts(Guid.NewGuid(), Guid.NewGuid(), "payments-api", environment, "1.4.3", DeploymentType.Fix, clock.UtcNow);
         catalog.GetAsync(dep.Id, Arg.Any<CancellationToken>()).Returns(dep);
         Setup(telemetry, MetricNames.ErrorRate, errRate);
         Setup(telemetry, MetricNames.PoolUsagePct, poolPct);
@@ -146,5 +146,55 @@ public sealed class DeploymentVerifierTests
         {
             System.Globalization.CultureInfo.CurrentCulture = prev;
         }
+    }
+    private static VerificationResult Minute(VerificationResultKind kind) =>
+        new(kind, new Dictionary<string, double>(), new Dictionary<string, double>(), kind.ToString());
+
+    [Fact]
+    [Trait("Id", "AI-T42")]
+    public void Streak_ThreeHealthyMinutes_Passes_SpikeResets_ShortIsPending()
+    {
+        var baseline = new Dictionary<string, double>();
+        DeploymentVerifier.StreakVerdict([Minute(VerificationResultKind.Passed), Minute(VerificationResultKind.Passed), Minute(VerificationResultKind.Passed)], 3, baseline)
+            .Result.ShouldBe(VerificationResultKind.Passed);
+        var reset = DeploymentVerifier.StreakVerdict([Minute(VerificationResultKind.Passed), Minute(VerificationResultKind.Failed), Minute(VerificationResultKind.Passed)], 3, baseline);
+        reset.Result.ShouldBe(VerificationResultKind.Inconclusive);
+        reset.Reason.ShouldContain("reset at 1 of 3");
+        DeploymentVerifier.StreakVerdict([Minute(VerificationResultKind.Passed)], 3, baseline).Result.ShouldBe(VerificationResultKind.Pending);
+        DeploymentVerifier.StreakVerdict([], 3, baseline).Result.ShouldBe(VerificationResultKind.Pending);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T43")]
+    public async Task Production_NeedsThreeHealthyMinutesAfterWarmUp()
+    {
+        var r = Make(environment: "production");
+        (await Verify(r)).Result.ShouldBe(VerificationResultKind.Pending);
+        r.Clock.Advance(TimeSpan.FromMinutes(2));
+        var verdict = await Verify(r);
+        verdict.Result.ShouldBe(VerificationResultKind.Passed);
+        verdict.Reason.ShouldContain("3 consecutive healthy minutes");
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T44")]
+    public async Task Production_Spiking_IsInconclusiveNotPassed()
+    {
+        var r = Make(errRate: 0.3, environment: "production");
+        r.Clock.Advance(TimeSpan.FromMinutes(2));
+        (await Verify(r)).Result.ShouldBe(VerificationResultKind.Inconclusive);
+    }
+
+    [Theory]
+    [Trait("Id", "AI-T45")]
+    [InlineData(VerificationResultKind.Passed, 60, GuardDecision.Healthy)]
+    [InlineData(VerificationResultKind.Failed, 60, GuardDecision.ProposeRollback)]
+    [InlineData(VerificationResultKind.Pending, 60, GuardDecision.KeepWatching)]
+    [InlineData(VerificationResultKind.Inconclusive, 599, GuardDecision.KeepWatching)]
+    [InlineData(VerificationResultKind.Inconclusive, 600, GuardDecision.ProposeRollback)]
+    public void Guard_Decides(VerificationResultKind kind, int secondsAfterDeploy, GuardDecision expected)
+    {
+        var deployedAt = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        DeploymentGuard.Decide(kind, deployedAt.AddSeconds(secondsAfterDeploy), deployedAt, TimeSpan.FromMinutes(10)).ShouldBe(expected);
     }
 }

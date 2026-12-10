@@ -212,6 +212,13 @@ public sealed partial class IncidentOrchestrator
             return null;
         }
 
+        var tknUsed = TokensUsed(incData);
+        if (tknUsed >= _cfgOpts.cfgTokenBudget)
+        {
+            await HaltAsync(incData, evtPending, $"BudgetExceeded: {tknUsed} of {_cfgOpts.cfgTokenBudget} LLM tokens used", ct);
+            return null;
+        }
+
         var agtInstance = _agtList.FirstOrDefault(a => a.Name == agtName)
             ?? throw new InvalidOperationException($"Agent '{agtName}' is not registered");
 
@@ -277,9 +284,15 @@ public sealed partial class IncidentOrchestrator
             evidenceIds = agtResult.NewEvidence.Select(e => e.Id),
             agtResult.Findings,
             agtResult.NextActions,
+            promptFile = llmUsage.PromptFile,
+            promptHash = llmUsage.PromptHash,
+            llmCalls = llmUsage.Calls,
         });
         return new AgentOutcome(agtRun, agtResult);
     }
+
+    internal static long TokensUsed(Incident incData) =>
+        incData.Investigations.SelectMany(i => i.AgentRuns).Sum(r => (long)r.InputTokens + r.OutputTokens);
 
     private void RecordAgentOutcome(Incident incData, AgentOutcome agtOutcome, List<PendingEvent> evtPending)
     {

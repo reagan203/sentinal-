@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Sentinel.Application.Orchestration;
 using Sentinel.Contracts;
 using Sentinel.Domain;
@@ -27,13 +28,17 @@ public sealed partial class DeploymentVerifier : IDeploymentVerifier
     private readonly IDeploymentCatalog _depCatalog;
     private readonly IClock _tsClock;
     private readonly ILogger<DeploymentVerifier> _depLogger;
+    private readonly OrchestrationOptions _cfgOpts;
 
-    public DeploymentVerifier(ITelemetryQuery metTelemetry, IDeploymentCatalog depCatalog, IClock tsClock, ILogger<DeploymentVerifier> depLogger)
+    public DeploymentVerifier(
+        ITelemetryQuery metTelemetry, IDeploymentCatalog depCatalog, IClock tsClock, ILogger<DeploymentVerifier> depLogger,
+        IOptions<OrchestrationOptions>? cfgOpts = null)
     {
         _metTelemetry = metTelemetry;
         _depCatalog = depCatalog;
         _tsClock = tsClock;
         _depLogger = depLogger;
+        _cfgOpts = cfgOpts?.Value ?? new OrchestrationOptions();
     }
 
     public async Task<VerificationResult> VerifyAsync(Guid depId, CancellationToken ct)
@@ -56,10 +61,14 @@ public sealed partial class DeploymentVerifier : IDeploymentVerifier
         var tsPostStart = depFacts.DeployedAt + depWarmUp;
         var tsPostEnd = tsPostStart + depWindow;
         var tsBaselineStart = depFacts.DeployedAt - depWindow;
+        var depIsProduction = string.Equals(depFacts.Environment, _cfgOpts.cfgProductionEnvironment, StringComparison.OrdinalIgnoreCase);
 
         try
         {
             await CollectAsync(depFacts.ServiceName, tsBaselineStart, depFacts.DeployedAt, metBaseline, ct);
+            if (depIsProduction)
+                return await JudgeStreakAsync(depFacts, metBaseline, tsNow, ct);
+
             await CollectAsync(depFacts.ServiceName, tsPostStart, tsPostEnd, metPost, ct);
         }
         catch (TelemetryUnavailableException ex)
@@ -105,6 +114,44 @@ public sealed partial class DeploymentVerifier : IDeploymentVerifier
 
         return new VerificationResult(VerificationResultKind.Passed, metBaseline, metPost,
             Invariant($"Healthy: error rate {metErrRate:P2}, pool {metPoolPct:F1}%, p95 {metP95Ms:F0} ms over {metRequests:0} requests"));
+    }
+
+    private async Task<VerificationResult> JudgeStreakAsync(
+        DeploymentFacts depFacts, Dictionary<string, double> metBaseline, DateTimeOffset tsNow, CancellationToken ct)
+    {
+        var metNeeded = Math.Max(1, _cfgOpts.cfgHealthyMinutes);
+        var tsLatestEnd = tsNow - depFreshness;
+        var tsEarliest = depFacts.DeployedAt + depWarmUp;
+        var metMinutes = new List<VerificationResult>();
+        for (var metIndex = 0; metIndex < metNeeded; metIndex++)
+        {
+            var tsEnd = tsLatestEnd - (depWindow * metIndex);
+            var tsStart = tsEnd - depWindow;
+            if (tsStart < tsEarliest) break;
+
+            var metMinute = new Dictionary<string, double>();
+            await CollectAsync(depFacts.ServiceName, tsStart, tsEnd, metMinute, ct);
+            metMinutes.Add(Judge(metBaseline, metMinute));
+        }
+
+        return StreakVerdict(metMinutes, metNeeded, metBaseline);
+    }
+
+    public static VerificationResult StreakVerdict(IReadOnlyList<VerificationResult> metMinutesNewestFirst, int metNeeded, IReadOnlyDictionary<string, double> metBaseline)
+    {
+        var metStreak = metMinutesNewestFirst.TakeWhile(m => m.Result == VerificationResultKind.Passed).Count();
+        var metLatest = metMinutesNewestFirst.Count > 0 ? metMinutesNewestFirst[0].Post : new Dictionary<string, double>();
+        if (metStreak >= metNeeded)
+            return new VerificationResult(VerificationResultKind.Passed, metBaseline, metLatest,
+                Invariant($"{metNeeded} consecutive healthy minutes. {metMinutesNewestFirst[0].Reason}"));
+
+        if (metMinutesNewestFirst.Count < metNeeded && metStreak == metMinutesNewestFirst.Count)
+            return new VerificationResult(VerificationResultKind.Pending, metBaseline, metLatest,
+                Invariant($"Healthy streak {metStreak} of {metNeeded} minutes so far"));
+
+        var metBreak = metMinutesNewestFirst[metStreak];
+        return new VerificationResult(VerificationResultKind.Inconclusive, metBaseline, metLatest,
+            Invariant($"Healthy streak reset at {metStreak} of {metNeeded} minutes: {metBreak.Reason}"));
     }
 
     private async Task CollectAsync(string svcName, DateTimeOffset tsFrom, DateTimeOffset tsTo, Dictionary<string, double> metBucket, CancellationToken ct)

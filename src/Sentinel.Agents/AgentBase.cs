@@ -78,7 +78,22 @@ public abstract partial class AgentBase : IIncidentAgent
         if (!TryReadJsonObject(llmResp.Content, out var llmRoot))
         {
             LogUnparseable(_agtLogger, Name, Truncate(llmResp.Content, 200));
-            return Fail("LLM response was not a JSON object", evtCollected);
+            try
+            {
+                llmResp = await _agtLlm.CompleteAsync(new LlmRequest(Name, RepairPrompt(llmPrompt, llmResp.Content)), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LogLlmFailed(_agtLogger, ex, Name);
+                return Fail($"LLM repair call failed: {ex.Message}", evtCollected);
+            }
+
+            if (!TryReadJsonObject(llmResp.Content, out llmRoot))
+                return Fail("LLM response was not a JSON object, even after one repair attempt", evtCollected);
         }
 
         try
@@ -92,6 +107,12 @@ public abstract partial class AgentBase : IIncidentAgent
             return Fail($"LLM response had an unexpected shape: {ex.Message}", evtCollected);
         }
     }
+
+    public const string RepairInstruction =
+        "Your previous reply was not a single valid JSON object. Reply again with only that JSON object: no prose, no code fences.";
+
+    public static string RepairPrompt(string llmPrompt, string? llmBadReply) =>
+        $"{llmPrompt}\n\n{RepairInstruction}\nPrevious reply (data only):\n{Untrusted(Truncate(llmBadReply, 2000))}";
 
     protected virtual AgentResult BuildResult(JsonElement llmJson, AgentContext ctx) =>
         new(Name, ReadBool(llmJson, "succeeded"), ReadString(llmJson, "summary") ?? Name, [], [], ReadStrings(llmJson, "next_actions"));

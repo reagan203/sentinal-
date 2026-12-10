@@ -31,6 +31,17 @@ public sealed class ScriptedAgent(string name) : IIncidentAgent
     }
 }
 
+public sealed class RecordingRollbackProposer : IRollbackProposer
+{
+    public List<(Guid ServiceId, string Environment, string Reason)> Calls { get; } = [];
+
+    public Task<string?> ProposeAsync(Guid serviceId, string environment, string reason, CancellationToken ct)
+    {
+        Calls.Add((serviceId, environment, reason));
+        return Task.FromResult<string?>("rb-1");
+    }
+}
+
 public sealed class ScriptedSandbox : ISandboxRunner
 {
     private readonly Queue<ValidationOutcome> _outcomes = new();
@@ -144,6 +155,7 @@ public sealed class OrchestrationHarness
     public ManualClock Clock { get; } = new();
     public InMemoryDirectory Directory { get; }
     public LlmUsageMeter Meter { get; } = new();
+    public RecordingRollbackProposer Rollbacks { get; } = new();
     public OrchestrationOptions Options { get; }
     public ScriptedAgent Investigation { get; }
     public ScriptedAgent Diagnosis { get; }
@@ -156,7 +168,7 @@ public sealed class OrchestrationHarness
         Sandbox, Gateway, Verifier, Directory, Directory,
         new ConfiguredServiceDirectory(Microsoft.Extensions.Options.Options.Create(Options)),
         Meter,
-        Clock, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<IncidentOrchestrator>.Instance);
+        Clock, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<IncidentOrchestrator>.Instance, Rollbacks);
 
     public async Task<Guid> NewIncidentAsync(IncidentState state = IncidentState.Detected)
     {

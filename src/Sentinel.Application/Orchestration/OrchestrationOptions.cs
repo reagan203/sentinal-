@@ -18,4 +18,10 @@ public sealed class OrchestrationOptions
     public int cfgSandboxTimeoutSecs { get; set; } = 180;
     public int cfgVerifyPollSecs { get; set; } = 15;
     public int cfgVerifyDeadlineSecs { get; set; } = 600;
+    public int cfgTokenBudget { get; set; } = 150_000;
+    public int cfgLlmTimeoutSecs { get; set; } = 60;
+    public int cfgHealthyMinutes { get; set; } = 3;
+    public double cfgHealthyErrorRate { get; set; } = 0.01;
+    public double cfgHealthyPoolPct { get; set; } = 70;
+    public int cfgGuardWindowSecs { get; set; } = 600;
 }

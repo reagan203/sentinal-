@@ -26,6 +26,9 @@ public static class WorkerRegistration
 
         services.TryAddSingleton<IStartupGate, MigratedDatabaseGate>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SchedulePruneOnStart>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, DetectionHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, DeploymentGuardHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, ScheduleDetectionOnStart>());
         var adapters = configuration.GetSection(SentinelAdapterOptions.SectionName).Get<SentinelAdapterOptions>() ?? new SentinelAdapterOptions();
         if (adapters.Sandbox == AdapterMode.Real)
         {
@@ -43,6 +46,7 @@ public static class WorkerRegistration
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SchedulePipelinePollOnStart>());
         services.TryAddSingleton<IIncidentLocator, EfIncidentLocator>();
         services.TryAddSingleton<IDeploymentCatalog, EfDeploymentCatalog>();
+        services.TryAddSingleton<IRollbackProposer, EfRollbackProposer>();
         services.AddSentinelOrchestration(configuration);
         services.TryAddSingleton<IOrchestrator, PlaceholderOrchestrator>();
 

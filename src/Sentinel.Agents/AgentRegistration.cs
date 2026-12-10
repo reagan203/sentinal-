@@ -25,23 +25,30 @@ public static class AgentRegistration
         svcColl.AddOptions<OrchestrationOptions>()
             .Bind(cfg.GetSection(OrchestrationOptions.SectionName))
             .Validate(o => o.cfgMaxAttempts >= 1 && o.cfgMaxAgentRuns >= 1 && o.cfgVerifyPollSecs >= 1
-                           && o.cfgVerifyDeadlineSecs >= o.cfgVerifyPollSecs && o.cfgSandboxTimeoutSecs >= 1,
+                           && o.cfgVerifyDeadlineSecs >= o.cfgVerifyPollSecs && o.cfgSandboxTimeoutSecs >= 1
+                           && o.cfgTokenBudget >= 1 && o.cfgLlmTimeoutSecs >= 1 && o.cfgHealthyMinutes >= 1 && o.cfgGuardWindowSecs >= 1,
                 $"{OrchestrationOptions.SectionName} limits must be positive and the verify deadline must not be shorter than the poll interval")
             .ValidateOnStart();
 
         if (cfgAdapters.Llm == AdapterMode.Real)
         {
-            svcColl.AddOptions<GeminiOptions>()
-                .Bind(cfg.GetSection(GeminiOptions.SectionName))
-                .Validate(o => !o.Validate().Any(), $"{GeminiOptions.SectionName} is invalid")
-                .ValidateOnStart();
-            svcColl.AddHttpClient<GeminiLlmProvider>();
-            svcColl.TryAddScoped<ILlmProvider>(sp => new MeteredLlmProvider(sp.GetRequiredService<GeminiLlmProvider>(), sp.GetRequiredService<LlmUsageMeter>()));
+            switch (cfg.GetValue(LlmHttpOptions.VendorKey, LlmVendor.Gemini))
+            {
+                case LlmVendor.Anthropic:
+                    AddVendor<AnthropicLlmProvider, AnthropicOptions>(svcColl, cfg, AnthropicOptions.SectionName);
+                    break;
+                case LlmVendor.OpenAI:
+                    AddVendor<OpenAiLlmProvider, OpenAiOptions>(svcColl, cfg, OpenAiOptions.SectionName);
+                    break;
+                default:
+                    AddVendor<GeminiLlmProvider, GeminiOptions>(svcColl, cfg, GeminiOptions.SectionName);
+                    break;
+            }
         }
         else
         {
             svcColl.TryAddSingleton(_ => new ReplayLlmProvider());
-            svcColl.TryAddScoped<ILlmProvider>(sp => new MeteredLlmProvider(sp.GetRequiredService<ReplayLlmProvider>(), sp.GetRequiredService<LlmUsageMeter>()));
+            svcColl.TryAddScoped<ILlmProvider>(sp => Metered<ReplayLlmProvider>(sp));
         }
 
         svcColl.TryAddScoped<LlmUsageMeter>();
@@ -64,4 +71,19 @@ public static class AgentRegistration
 
         return svcColl;
     }
+
+    private static void AddVendor<TProvider, TOpts>(IServiceCollection svcColl, IConfiguration cfg, string cfgSection)
+        where TProvider : class, ILlmProvider
+        where TOpts : LlmHttpOptions
+    {
+        svcColl.AddOptions<TOpts>()
+            .Bind(cfg.GetSection(cfgSection))
+            .Validate(o => !o.Validate().Any(), $"{cfgSection} is invalid")
+            .ValidateOnStart();
+        svcColl.AddHttpClient<TProvider>();
+        svcColl.TryAddScoped<ILlmProvider>(sp => Metered<TProvider>(sp));
+    }
+
+    private static MeteredLlmProvider Metered<TProvider>(IServiceProvider sp) where TProvider : ILlmProvider =>
+        new(sp.GetRequiredService<TProvider>(), sp.GetRequiredService<LlmUsageMeter>(), sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OrchestrationOptions>>());
 }

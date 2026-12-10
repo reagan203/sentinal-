@@ -272,6 +272,8 @@ public sealed partial class IncidentOrchestrator
         }
 
         await CommitAsync(incData, evtPending, ct);
+        if (depVerdict.Result != VerificationResultKind.Passed && _rbProposer is not null)
+            await _rbProposer.ProposeAsync(incData.ServiceId, depFacts.Environment, $"Production recovery not confirmed for {incData.Key}: {depVerdict.Reason}", ct);
     }
 
     private async Task<VerificationResult?> DecideAsync(Guid incId, DeploymentFacts depFacts, CancellationToken ct)

@@ -22,6 +22,7 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
     private readonly IClock _tsClock;
     private readonly OrchestrationOptions _cfgOpts;
     private readonly ILogger<IncidentOrchestrator> _orchLogger;
+    private readonly IRollbackProposer? _rbProposer;
 
     public IncidentOrchestrator(
         IIncidentStore incStore,
@@ -37,8 +38,10 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
         LlmUsageMeter llmMeter,
         IClock tsClock,
         IOptions<OrchestrationOptions> cfgOpts,
-        ILogger<IncidentOrchestrator> orchLogger)
+        ILogger<IncidentOrchestrator> orchLogger,
+        IRollbackProposer? rbProposer = null)
     {
+        _rbProposer = rbProposer;
         _incStore = incStore;
         _evtPublisher = evtPublisher;
         _jobScheduler = jobScheduler;

@@ -17,10 +17,10 @@ namespace Sentinel.AgentTests.Orchestration;
 [Trait("Category", "Agent")]
 public sealed class ReplayEndToEndTests
 {
-    private static OrchestrationHarness WithRealAgents()
+    internal static OrchestrationHarness WithRealAgents(ILlmProvider? llmInner = null, string rpoSource = "class PaymentProcessor {}")
     {
         var h = new OrchestrationHarness();
-        var llm = new MeteredLlmProvider(new ReplayLlmProvider(), h.Meter);
+        var llm = new MeteredLlmProvider(llmInner ?? new ReplayLlmProvider(), h.Meter, Microsoft.Extensions.Options.Options.Create(new OrchestrationOptions()));
         var telemetry = Substitute.For<ITelemetryQuery>();
         telemetry.GetMetricSeriesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(c => Task.FromResult<IReadOnlyList<MetricPoint>>([new MetricPoint((DateTimeOffset)c[3], 0.47, new Dictionary<string, string>())]));
@@ -33,7 +33,7 @@ public sealed class ReplayEndToEndTests
             .Returns(Task.FromResult<IReadOnlyList<CommitInfo>>([new CommitInfo("9c41e2d0000", "perf", "dev", h.Clock.UtcNow, ["demo/PaymentsApi/src/Services/PaymentProcessor.cs"])]));
         repo.GetCommitDiffAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns("diff");
         repo.GetFileAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<RepoFile?>(new RepoFile("demo/PaymentsApi/src/Services/PaymentProcessor.cs", "class PaymentProcessor {}", "sha")));
+            .Returns(Task.FromResult<RepoFile?>(new RepoFile("demo/PaymentsApi/src/Services/PaymentProcessor.cs", rpoSource, "sha")));
 
         h.Build(
         [

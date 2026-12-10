@@ -442,9 +442,13 @@ public sealed class IncidentOrchestratorTests
         h.Verifier.Then(VerificationResultKind.Failed);
         await h.RunAsync(id);
         h.State(id).ShouldBe(IncidentState.VerifyingRecovery);
+        h.Rollbacks.Calls.Count.ShouldBe(1);
+        h.Rollbacks.Calls[0].Environment.ShouldBe("production");
+        h.Rollbacks.Calls[0].Reason.ShouldContain("recovery not confirmed");
 
         await h.RunAsync(id);
         h.Verifier.Calls.Count.ShouldBe(2);
+        h.Rollbacks.Calls.Count.ShouldBe(1);
 
         var inc = h.Get(id);
         var rollback = new Remediation

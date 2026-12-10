@@ -19,6 +19,11 @@ public interface IServiceDirectory
     Task<ServiceContext> GetAsync(Guid serviceId, CancellationToken ct);
 }
 
+public interface IRollbackProposer
+{
+    Task<string?> ProposeAsync(Guid serviceId, string environment, string reason, CancellationToken ct);
+}
+
 public interface IIncidentLocator
 {
     Task<Guid?> FindIncidentIdByRemediationAsync(Guid remediationId, CancellationToken ct);

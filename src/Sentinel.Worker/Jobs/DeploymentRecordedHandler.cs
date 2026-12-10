@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Options;
+using Sentinel.Application.Deployments;
+using Sentinel.Application.Orchestration;
 using Sentinel.Contracts;
 using Sentinel.Infrastructure.Deployments;
 using Sentinel.Infrastructure.Jobs;
@@ -9,7 +12,8 @@ namespace Sentinel.Worker.Jobs;
 /// orchestrator hears about every recorded deployment even if the API restarts. Dev 2's verifier, recovery check and
 /// guard start from IOrchestrator.OnDeploymentAsync.
 /// </summary>
-public sealed class DeploymentRecordedHandler(IOrchestrator orchestrator) : IJobHandler
+public sealed class DeploymentRecordedHandler(
+    IOrchestrator orchestrator, IDeploymentCatalog depCatalog, IClock clock, IOptions<OrchestrationOptions> cfgOpts) : IJobHandler
 {
     public string Kind => DeploymentJobKinds.Recorded;
 
@@ -19,5 +23,9 @@ public sealed class DeploymentRecordedHandler(IOrchestrator orchestrator) : IJob
             ? g
             : throw new InvalidOperationException("deployment.recorded job without a deploymentId.");
         await orchestrator.OnDeploymentAsync(id, ct);
+
+        var depFacts = await depCatalog.GetAsync(id, ct);
+        if (depFacts is { IncidentId: null } && string.Equals(depFacts.Environment, cfgOpts.Value.cfgProductionEnvironment, StringComparison.OrdinalIgnoreCase))
+            context.Then(DeploymentGuard.depGuardKind, payload: DeploymentGuardHandler.Payload(id), notBefore: clock.UtcNow + DeploymentGuard.durPoll);
     }
 }

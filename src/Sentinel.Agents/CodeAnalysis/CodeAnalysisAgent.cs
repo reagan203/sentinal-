@@ -6,6 +6,8 @@ using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
 
+using Sentinel.Agents.Prompts;
+
 namespace Sentinel.Agents.CodeAnalysis;
 
 public sealed class CodeAnalysisAgent : AgentBase
@@ -22,48 +24,7 @@ public sealed class CodeAnalysisAgent : AgentBase
 
     public override string Name => AgentNames.CodeAnalysis;
 
-    protected override string PromptTemplate => """
-        You are the CodeAnalysisAgent for Sentinel, an autonomous SRE system.
-
-        {{UNTRUSTED_NOTICE}}
-
-        SERVICE: {{SERVICE}}
-        INCIDENT: {{INCIDENT_ID}}
-        ATTEMPT: {{ATTEMPT}}
-
-        EVIDENCE (telemetry + logs):
-        {{EVIDENCE}}
-
-        HYPOTHESES FROM DIAGNOSIS:
-        {{FINDINGS}}
-
-        RECENT COMMITS:
-        {{COMMITS}}
-
-        COMMIT DIFF (most suspicious commit):
-        {{DIFF}}
-
-        Your task: Identify the exact file, method, and line range that introduced the problem.
-        Match what the commit diff changed against the hypotheses.
-
-        Rules:
-        - Only suggest files under {{ALLOWED_ROOTS}}
-        - Be specific: repository-relative file path, method name, line range
-
-        Respond ONLY with valid JSON:
-        {
-          "succeeded": true,
-          "summary": "<1-2 sentence description of the root cause and where it is>",
-          "file": "<repository-relative path>",
-          "method": "<method name>",
-          "line_start": 1,
-          "line_end": 1,
-          "introducing_commit": "<sha>",
-          "root_cause_description": "<detailed explanation>",
-          "confidence": 0.0,
-          "next_actions": ["remediate"]
-        }
-        """;
+    protected override string PromptTemplate => PromptCatalog.For(Name).Text;
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
@@ -98,7 +59,31 @@ public sealed class CodeAnalysisAgent : AgentBase
             ["ALLOWED_ROOTS"] = string.Join(" or ", PatchPolicy.AllowedRoots.Select(r => r + "**")),
         });
 
-        return await CompleteAsync(ctx, llmPrompt, evtItems, ct);
+        var agtResult = await CompleteAsync(ctx, llmPrompt, evtItems, ct);
+        return agtResult.Succeeded ? await RefineLocationAsync(ctx, agtResult, ct) : agtResult;
+    }
+
+    private async Task<AgentResult> RefineLocationAsync(AgentContext ctx, AgentResult agtResult, CancellationToken ct)
+    {
+        var fndIndex = agtResult.Findings.ToList().FindIndex(f => f.Kind == FindingKind.CodeLocation);
+        if (fndIndex < 0 || CodeLocation.TryParse(agtResult.Findings[fndIndex].Description) is not { } rpoClaimed) return agtResult;
+
+        RepoFile? rpoFile;
+        try
+        {
+            rpoFile = await _rpoReader.GetFileAsync(ctx.RepositoryId, rpoClaimed.Path, null, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return agtResult;
+        }
+
+        if (rpoFile is null || !rpoClaimed.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) return agtResult;
+        if (RoslynLocator.Locate(rpoClaimed.Path, rpoFile.Content, rpoClaimed.Method, rpoClaimed.LineStart) is not { } rpoExact) return agtResult;
+
+        var fndList = agtResult.Findings.ToList();
+        fndList[fndIndex] = fndList[fndIndex] with { Description = rpoExact.Format() };
+        return agtResult with { Findings = fndList };
     }
 
     protected override AgentResult BuildResult(JsonElement llmJson, AgentContext ctx)
