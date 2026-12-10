@@ -261,7 +261,7 @@ public sealed partial class JobRunner(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    LogClaimFailed(logger, -1, ex);
+                    LogSweepFailed(logger, ex);
                 }
             }
         }
@@ -300,6 +300,9 @@ public sealed partial class JobRunner(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Job claim failed in slot {Slot}")]
     private static partial void LogClaimFailed(ILogger logger, int slot, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sweeping expired job leases failed")]
+    private static partial void LogSweepFailed(ILogger logger, Exception error);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{Count} job(s) marked Dead: lease expired on the last attempt")]
     private static partial void LogBuried(ILogger logger, int count);

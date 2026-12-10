@@ -19,6 +19,7 @@ public interface IJobHandler
 public sealed class JobContext
 {
     private readonly List<PendingJob> _continuations = [];
+    private JsonElement? _payload;
 
     public JobContext(Guid id, string kind, Guid? incidentId, string? payload, int attempt, long fencingToken, string? traceParent)
     {
@@ -48,7 +49,7 @@ public sealed class JobContext
 
     public string? TraceParent { get; }
 
-    public JsonElement? Payload => PayloadJson is null ? null : JsonDocument.Parse(PayloadJson).RootElement.Clone();
+    public JsonElement? Payload => _payload ??= Parse(PayloadJson);
 
     /// <summary>Jobs inserted in the same transaction that marks this one Done; dropped if this attempt fails.</summary>
     public IReadOnlyList<PendingJob> Continuations => _continuations;
@@ -57,6 +58,17 @@ public sealed class JobContext
     /// Schedules a follow-up job that is inserted only if this job completes (durable timer, deep-end O4: pass a
     /// future <paramref name="notBefore"/> instead of Task.Delay). Returns the new job's id.
     /// </summary>
+    private static JsonElement? Parse(string? json)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.Clone();
+    }
+
     public Guid Then(string kind, Guid? incidentId = null, string? payload = null, DateTimeOffset? notBefore = null)
     {
         var job = new PendingJob(Guid.NewGuid(), kind, incidentId, payload, notBefore, System.Diagnostics.Activity.Current?.Id ?? TraceParent);

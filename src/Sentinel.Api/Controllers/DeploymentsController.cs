@@ -100,7 +100,7 @@ public sealed class DeploymentReportValidator : AbstractValidator<DeploymentRepo
         RuleFor(x => x.Environment).NotEmpty().Must(e => e is "staging" or "production").WithMessage("environment must be staging or production.");
         RuleFor(x => x.Version).NotEmpty().MaximumLength(50);
         RuleFor(x => x.CommitSha).NotEmpty().Matches("^[0-9a-fA-F]{7,40}$").WithMessage("commitSha must be 7 to 40 hex characters.");
-        RuleFor(x => x.ImageTag).NotEmpty().MaximumLength(300)
+        RuleFor(x => x.ImageTag).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(300)
             .Must((report, tag) => report.Version is null || tag!.Contains(report.Version, StringComparison.Ordinal))
             .WithMessage("imageTag must contain the version (immutable version-sha tags, SRS A.4).");
         RuleFor(x => x.Type).NotNull().IsInEnum().WithMessage("type must be Normal, Fix or Rollback.");

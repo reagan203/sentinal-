@@ -70,9 +70,9 @@ public sealed partial class PipelineEventProcessor(
                 }
             }
 
-            if (GitHubPayloadParser.ParseMerged(deliveryId, delivery.Event, doc.RootElement, options.Value.FixBranchPrefix, delivery.ReceivedAt) is { } merged)
+            if (GitHubPayloadParser.ParseMerged(deliveryId, delivery.Event, doc.RootElement, options.Value.FixBranchPrefix, delivery.ReceivedAt) is { } merged
+                && await RecordMergeAsync(merged, ct))
             {
-                await RecordMergeAsync(merged, ct);
                 status = WebhookDeliveryStatus.Processed;
             }
         }
@@ -128,9 +128,10 @@ public sealed partial class PipelineEventProcessor(
                 PipelineRunStatus currentStatus;
                 PipelineConclusion? currentConclusion;
                 Guid? currentRemediation;
+                string currentDelivery;
                 await using (var select = new NpgsqlCommand(
                     """
-                    SELECT "Id", "Status", "Conclusion", "RemediationId" FROM "PipelineRuns"
+                    SELECT "Id", "Status", "Conclusion", "RemediationId", "DeliveryId" FROM "PipelineRuns"
                     WHERE "ExternalRunId" = @run AND "Job" IS NOT DISTINCT FROM @job
                     FOR UPDATE
                     """, connection, tx))
@@ -147,6 +148,16 @@ public sealed partial class PipelineEventProcessor(
                     currentStatus = Enum.Parse<PipelineRunStatus>(reader.GetString(1));
                     currentConclusion = reader.IsDBNull(2) ? null : Enum.Parse<PipelineConclusion>(reader.GetString(2));
                     currentRemediation = reader.IsDBNull(3) ? null : reader.GetGuid(3);
+                    currentDelivery = reader.GetString(4);
+                }
+
+                if (IsRedelivery(currentDelivery, currentStatus, currentConclusion, o))
+                {
+                    remediationId = currentRemediation ?? link?.RemediationId;
+                    incidentId = remediationId == link?.RemediationId ? link?.IncidentId : await IncidentOfAsync(connection, tx, remediationId, ct);
+                    await tx.CommitAsync(ct);
+                    await NotifyAsync(o, rowId, remediationId, incidentId, ct);
+                    return ApplyOutcome.Changed;
                 }
 
                 if (!MovesForward(currentStatus, currentConclusion, o.Status, o.Conclusion))
@@ -180,8 +191,15 @@ public sealed partial class PipelineEventProcessor(
         }
 
         LogChanged(logger, o.RunId, o.Workflow, o.Job ?? "-", o.Status.ToString(), o.Conclusion?.ToString() ?? "-");
+        await NotifyAsync(o, rowId, remediationId, incidentId, ct);
+        return ApplyOutcome.Changed;
+    }
 
-        // State is committed; now tell the timeline and the orchestrator (deep-end: save state first, then publish).
+    internal static bool IsRedelivery(string storedDelivery, PipelineRunStatus storedStatus, PipelineConclusion? storedConclusion, PipelineObservation o) =>
+        string.Equals(storedDelivery, Truncate(o.DeliveryId, 100), StringComparison.Ordinal) && storedStatus == o.Status && storedConclusion == o.Conclusion;
+
+    private async Task NotifyAsync(PipelineObservation o, Guid rowId, Guid? remediationId, Guid? incidentId, CancellationToken ct)
+    {
         if (incidentId is { } incident)
         {
             var payload = JsonSerializer.Serialize(new
@@ -203,8 +221,6 @@ public sealed partial class PipelineEventProcessor(
         {
             await EnsurePollScheduledAsync(ct);
         }
-
-        return ApplyOutcome.Changed;
     }
 
     /// <summary>
@@ -290,9 +306,9 @@ public sealed partial class PipelineEventProcessor(
     private static PipelineObservation Observation(PipelineRunInfo run, string? job, PipelineRunStatus status, PipelineConclusion? conclusion, string url, DateTimeOffset at) =>
         new($"poll:{run.RunId}:{job ?? "-"}:{status}:{conclusion?.ToString() ?? "-"}", run.RunId, run.Workflow, job, status, conclusion, url, null, null, at);
 
-    private async Task RecordMergeAsync(PullRequestMerged merged, CancellationToken ct)
+    private async Task<bool> RecordMergeAsync(PullRequestMerged merged, CancellationToken ct)
     {
-        Guid? remediationId = null;
+        Guid? remediationId;
         await using (var db = await contexts.CreateDbContextAsync(ct))
         {
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -309,8 +325,14 @@ public sealed partial class PipelineEventProcessor(
         }
 
         LogMerged(logger, merged.Number, merged.HeadBranch, remediationId?.ToString() ?? "none");
+        if (remediationId is null)
+        {
+            return false;
+        }
+
         await orchestrator.OnPipelineEventAsync(new PipelineEvent(merged.DeliveryId, 0, "pull_request", null,
             PipelineRunStatus.Completed, PipelineConclusion.Success, merged.Url, merged.HeadBranch, remediationId, merged.OccurredAt), ct);
+        return true;
     }
 
     /// <summary>By fix branch (CI), by the fix PR's merge commit (CD), else by another row of the same run (poll results carry neither).</summary>

@@ -15,6 +15,8 @@ on:
       - ".github/workflows/**"
       - "scripts/ci/**"
       - "scripts/check-workflows.sh"
+      - "frontend/**"
+      - "Directory.Packages.props"
   push:
     branches: [main]
     paths:
@@ -29,6 +31,8 @@ on:
       - ".github/workflows/**"
       - "scripts/ci/**"
       - "scripts/check-workflows.sh"
+      - "frontend/**"
+      - "Directory.Packages.props"
   workflow_dispatch:
 
 permissions:
@@ -50,7 +54,7 @@ jobs:
     name: build-test
     # GitHub-hosted only: PR code never runs on the self-hosted runner (deep-end S6).
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -63,6 +67,7 @@ jobs:
       - name: Workflow safety (deep-end S6) and lint
         run: |
           bash scripts/check-workflows.sh
+          bash scripts/ci/check-test-categories.sh
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
 
       - name: Restore
@@ -158,3 +163,49 @@ jobs:
       - uses: gitleaks/gitleaks-action@v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend/sentinel-web
+    steps:
+      - uses: actions/checkout@v7
+      - id: present
+        working-directory: .
+        run: |
+          if [ -f frontend/sentinel-web/package.json ]; then echo "has=true" >> "$GITHUB_OUTPUT"; else echo "has=false" >> "$GITHUB_OUTPUT"; echo "frontend/sentinel-web has no package.json yet; skipping." >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: steps.present.outputs.has == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/sentinel-web/package-lock.json
+      - if: steps.present.outputs.has == 'true'
+        run: npm ci
+      - if: steps.present.outputs.has == 'true'
+        run: npm run lint --if-present
+      - if: steps.present.outputs.has == 'true'
+        run: npm run typecheck --if-present
+      - if: steps.present.outputs.has == 'true'
+        run: npm test --if-present -- --run
+      - if: steps.present.outputs.has == 'true'
+        run: npm run build
+
+  all-green:
+    name: all-green
+    if: always()
+    needs: [build-test, openapi-lint, secrets-scan, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed or was skipped on purpose
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "::error::a CI job ended with $r"; exit 1 ;; esac
+          done

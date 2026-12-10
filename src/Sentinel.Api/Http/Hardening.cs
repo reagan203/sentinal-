@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Npgsql;
 using Sentinel.Api.Controllers;
@@ -13,6 +14,8 @@ public sealed class SecurityOptions
     public const string SectionName = "Sentinel:Security";
 
     public string[] CorsOrigins { get; set; } = ["http://localhost:5173"];
+
+    public string[] TrustedProxies { get; set; } = [];
 }
 
 /// <summary>
@@ -43,6 +46,18 @@ public static class Hardening
     public static WebApplicationBuilder AddSentinelHardening(this WebApplicationBuilder builder)
     {
         builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = MaxRequestBodyBytes);
+        var trustedProxies = builder.Configuration.GetSection($"{SecurityOptions.SectionName}:{nameof(SecurityOptions.TrustedProxies)}").Get<string[]>() ?? [];
+        builder.Services.Configure<ForwardedHeadersOptions>(o =>
+        {
+            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            o.ForwardLimit = 1;
+            o.KnownProxies.Clear();
+            o.KnownIPNetworks.Clear();
+            foreach (var proxy in trustedProxies)
+            {
+                o.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+            }
+        });
 
         builder.Services.AddOptions<SecurityOptions>()
             .Bind(builder.Configuration.GetSection(SecurityOptions.SectionName))
