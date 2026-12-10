@@ -1,293 +1,485 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Sentinel.AgentTests.Fakes;
 using Sentinel.Application.Orchestration;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
+using static Sentinel.AgentTests.Fakes.OrchestrationHarness;
 
 namespace Sentinel.AgentTests.Orchestration;
 
 [Trait("Category", "Agent")]
 public sealed class IncidentOrchestratorTests
 {
-    private static (IncidentOrchestrator sut, InMemoryIncidentStore store, RecordingEventPublisher events, NullJobScheduler jobs) Build(
-        IEnumerable<IIncidentAgent>? agents = null)
-    {
-        var store = new InMemoryIncidentStore();
-        var evts = new RecordingEventPublisher();
-        var jobs = new NullJobScheduler();
-        agents ??= [];
-        var sut = new IncidentOrchestrator(
-            store, evts, jobs,
-            agents,
-            Substitute.For<ISandboxRunner>(),
-            Substitute.For<IPipelineGateway>(),
-            Substitute.For<ITelemetryQuery>(),
-            Substitute.For<IRepositoryReader>(),
-            Substitute.For<IDeploymentVerifier>(),
-            new ManualClock(),
-            NullLogger<IncidentOrchestrator>.Instance);
-        return (sut, store, evts, jobs);
-    }
-
-    private static async Task<Incident> SaveDetected(InMemoryIncidentStore store, string key = "INC-1042")
-    {
-        var inc = IncidentFactory.Make(key, IncidentState.Detected);
-        await store.SaveAsync(inc, CancellationToken.None);
-        return inc;
-    }
+    private static JsonElement Payload(IncidentEvent evt) => JsonDocument.Parse(evt.Payload).RootElement;
 
     [Fact]
     [Trait("Id", "AI-T70")]
-    public async Task StartInvestigationAsync_MissingIncident_Throws()
+    public async Task StartInvestigation_MissingIncident_Throws()
     {
-        var (sut, _, _, _) = Build();
-        await Should.ThrowAsync<NotFoundException>(() => sut.StartInvestigationAsync(Guid.NewGuid(), CancellationToken.None));
+        var h = new OrchestrationHarness();
+        await Should.ThrowAsync<NotFoundException>(() => h.RunAsync(Guid.NewGuid()));
     }
 
     [Fact]
     [Trait("Id", "AI-T71")]
-    public async Task StartInvestigationAsync_Detected_TransitionsToInvestigating()
+    public async Task Detected_MovesToInvestigating_PublishesAndSchedules()
     {
-        var (sut, store, _, _) = Build();
-        var inc = await SaveDetected(store);
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        var loaded = await store.GetAsync(inc.Id, CancellationToken.None);
-        loaded!.State.ShouldBe(IncidentState.Investigating);
+        var h = new OrchestrationHarness();
+        var id = await h.NewIncidentAsync();
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.Investigating);
+        h.Events.OfType(IncidentEventTypes.IncidentStateChanged).ShouldHaveSingleItem();
+        h.Events.OfType(IncidentEventTypes.InvestigationStarted).ShouldHaveSingleItem();
+        h.Jobs.Scheduled.ShouldContain(j => j.Kind == JobKinds.IncidentRun && j.IncidentId == id);
     }
 
     [Fact]
     [Trait("Id", "AI-T72")]
-    public async Task StartInvestigationAsync_Detected_PublishesStateChangedAndInvestigationStarted()
+    public async Task HappyPath_ReachesAwaitingApproval_WithValidatedPatch()
     {
-        var (sut, store, evts, _) = Build();
-        var inc = await SaveDetected(store);
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        evts.OfType(IncidentEventTypes.IncidentStateChanged).ShouldHaveSingleItem();
-        evts.OfType(IncidentEventTypes.InvestigationStarted).ShouldHaveSingleItem();
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+
+        var inc = h.Get(id);
+        var rem = inc.Remediations.ShouldHaveSingleItem();
+        rem.Status.ShouldBe(RemediationStatus.Validated);
+        rem.Attempt.ShouldBe(1);
+        rem.ValidationRuns.ShouldHaveSingleItem().Outcome.ShouldBe(ValidationOutcome.Passed);
+        h.Events.OfType(IncidentEventTypes.ApprovalRequired).ShouldHaveSingleItem();
+        h.Events.OfType(IncidentEventTypes.RemediationGenerated).ShouldHaveSingleItem();
+        h.Sandbox.Requests.ShouldHaveSingleItem().RepositoryId.ShouldBe(h.Options.cfgRepositoryId);
     }
 
     [Fact]
     [Trait("Id", "AI-T73")]
-    public async Task StartInvestigationAsync_Detected_SchedulesNextJob()
+    public async Task HappyPath_EndToEnd_ReachesResolved()
     {
-        var (sut, store, _, jobs) = Build();
-        var inc = await SaveDetected(store);
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        jobs.Scheduled.ShouldHaveSingleItem();
-        jobs.Scheduled[0].Kind.ShouldBe(JobKinds.IncidentRun);
+        var h = new OrchestrationHarness();
+        var id = await h.ResolvedAsync();
+
+        var inc = h.Get(id);
+        inc.State.ShouldBe(IncidentState.Resolved);
+        inc.ResolvedAt.ShouldNotBeNull();
+        h.Gateway.Opened.ShouldHaveSingleItem().BranchName.ShouldBe($"sentinel/fix-{inc.Key}");
+        h.Events.OfType(IncidentEventTypes.PullRequestOpened).ShouldHaveSingleItem();
+        h.Events.OfType(IncidentEventTypes.IncidentResolved).ShouldHaveSingleItem();
+        h.Events.OfType(IncidentEventTypes.DeploymentVerified).Count().ShouldBe(2);
     }
 
     [Fact]
     [Trait("Id", "AI-T74")]
-    public async Task StartInvestigationAsync_Investigating_RunsInvestigationAgent()
+    public async Task HappyPath_EventSequencesAreGapFree_AndUseClock()
     {
-        var agent = Substitute.For<IIncidentAgent>();
-        agent.Name.Returns("InvestigationAgent");
-        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new AgentResult("InvestigationAgent", true, "ok", [], [], ["diagnose"])));
+        var h = new OrchestrationHarness();
+        var id = await h.ResolvedAsync();
 
-        var (sut, store, evts, _) = Build(new[] { agent });
-        var inc = IncidentFactory.Make("INC-X", IncidentState.Investigating);
-        inc.Investigations.Add(new Investigation { Id = Guid.NewGuid(), IncidentId = inc.Id, Status = InvestigationStatus.Running, StartedAt = DateTimeOffset.UtcNow });
-        await store.SaveAsync(inc, CancellationToken.None);
-
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-
-        await agent.Received(1).ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>());
-        var loaded = await store.GetAsync(inc.Id, CancellationToken.None);
-        loaded!.State.ShouldBe(IncidentState.Diagnosing);
+        var evts = h.Events.Events.Where(e => e.IncidentId == id).ToList();
+        evts.Select(e => e.Sequence).ToList().ShouldBe(Enumerable.Range(1, evts.Count).ToList());
+        evts.ShouldAllBe(e => e.CreatedAt == h.Clock.UtcNow);
     }
 
     [Fact]
     [Trait("Id", "AI-T75")]
-    public async Task StartInvestigationAsync_InvestigationFails_Escalates()
+    public async Task HappyPath_StateChangedEventsFormAValidChain()
     {
-        var agent = Substitute.For<IIncidentAgent>();
-        agent.Name.Returns("InvestigationAgent");
-        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new AgentResult("InvestigationAgent", false, "fail", [], [], [])));
+        var h = new OrchestrationHarness();
+        var id = await h.ResolvedAsync();
 
-        var (sut, store, evts, _) = Build(new[] { agent });
-        var inc = IncidentFactory.Make("INC-Y", IncidentState.Investigating);
-        inc.Investigations.Add(new Investigation { Id = Guid.NewGuid(), IncidentId = inc.Id, Status = InvestigationStatus.Running, StartedAt = DateTimeOffset.UtcNow });
-        await store.SaveAsync(inc, CancellationToken.None);
-
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-
-        var loaded = await store.GetAsync(inc.Id, CancellationToken.None);
-        loaded!.State.ShouldBe(IncidentState.Escalated);
-        evts.OfType(IncidentEventTypes.IncidentEscalated).ShouldHaveSingleItem();
+        var changes = h.Events.OfType(IncidentEventTypes.IncidentStateChanged).Where(e => e.IncidentId == id).Select(Payload).ToList();
+        changes[0].GetProperty("from").GetString().ShouldBe("Detected");
+        for (var i = 1; i < changes.Count; i++)
+            changes[i].GetProperty("from").GetString().ShouldBe(changes[i - 1].GetProperty("to").GetString());
+        foreach (var c in changes)
+            IncidentTransitions.IsAllowed(Enum.Parse<IncidentState>(c.GetProperty("from").GetString()!), Enum.Parse<IncidentState>(c.GetProperty("to").GetString()!)).ShouldBeTrue();
+        changes[^1].GetProperty("to").GetString().ShouldBe("Resolved");
     }
 
     [Fact]
     [Trait("Id", "AI-T76")]
-    public async Task StartInvestigationAsync_DiagnosisFails_TransitionsToNeedsHumanInvestigation()
+    public async Task InvestigationFails_Escalates_WithLastState()
     {
-        var agent = Substitute.For<IIncidentAgent>();
-        agent.Name.Returns("DiagnosisAgent");
-        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new AgentResult("DiagnosisAgent", false, "fail", [], [], [])));
+        var h = new OrchestrationHarness();
+        h.Investigation.Default = _ => Failed(AgentNames.Investigation);
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.Escalated);
 
-        var (sut, store, _, _) = Build(new[] { agent });
-        var inc = IncidentFactory.Make("INC-Z", IncidentState.Diagnosing);
-        inc.Investigations.Add(new Investigation { Id = Guid.NewGuid(), IncidentId = inc.Id, Status = InvestigationStatus.Running, StartedAt = DateTimeOffset.UtcNow });
-        await store.SaveAsync(inc, CancellationToken.None);
-
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-
-        var loaded = await store.GetAsync(inc.Id, CancellationToken.None);
-        loaded!.State.ShouldBe(IncidentState.NeedsHumanInvestigation);
+        var esc = Payload(h.Events.OfType(IncidentEventTypes.IncidentEscalated).ShouldHaveSingleItem());
+        esc.GetProperty("lastState").GetString().ShouldBe("Investigating");
+        h.Get(id).Investigations.ShouldAllBe(i => i.Status == InvestigationStatus.Failed);
     }
 
     [Fact]
     [Trait("Id", "AI-T77")]
-    public async Task StartInvestigationAsync_AgentPublishesStartedAndCompleted()
+    public async Task DiagnosisFails_GoesToNeedsHumanInvestigation()
     {
-        var agent = Substitute.For<IIncidentAgent>();
-        agent.Name.Returns("InvestigationAgent");
-        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new AgentResult("InvestigationAgent", true, "ok", [], [], [])));
-
-        var (sut, store, evts, _) = Build(new[] { agent });
-        var inc = IncidentFactory.Make("INC-A", IncidentState.Investigating);
-        inc.Investigations.Add(new Investigation { Id = Guid.NewGuid(), IncidentId = inc.Id, Status = InvestigationStatus.Running, StartedAt = DateTimeOffset.UtcNow });
-        await store.SaveAsync(inc, CancellationToken.None);
-
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-
-        evts.OfType(IncidentEventTypes.AgentStarted).ShouldHaveSingleItem();
-        evts.OfType(IncidentEventTypes.AgentCompleted).ShouldHaveSingleItem();
+        var h = new OrchestrationHarness();
+        h.Diagnosis.Default = _ => Failed(AgentNames.Diagnosis);
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.NeedsHumanInvestigation);
+        h.Events.OfType(IncidentEventTypes.IncidentEscalated).ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Id", "AI-T78")]
-    public async Task EscalateAsync_PublishesLastStateBeforeTransition()
+    public async Task AgentThrows_IsRecordedAsFailure_AndEscalates()
     {
-        var agent = Substitute.For<IIncidentAgent>();
-        agent.Name.Returns("InvestigationAgent");
-        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new AgentResult("InvestigationAgent", false, "fail", [], [], [])));
+        var h = new OrchestrationHarness();
+        h.CodeAnalysis.Default = _ => throw new InvalidOperationException("boom");
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.Escalated);
 
-        var (sut, store, evts, _) = Build(new[] { agent });
-        var inc = IncidentFactory.Make("INC-ESC", IncidentState.Investigating);
-        inc.Investigations.Add(new Investigation { Id = Guid.NewGuid(), IncidentId = inc.Id, Status = InvestigationStatus.Running, StartedAt = DateTimeOffset.UtcNow });
-        await store.SaveAsync(inc, CancellationToken.None);
-
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-
-        var escalated = evts.OfType(IncidentEventTypes.IncidentEscalated).Single();
-        var payload = JsonDocument.Parse(escalated.Payload).RootElement;
-        payload.GetProperty("lastState").GetString().ShouldBe("Investigating");
+        var run = h.Get(id).Investigations.SelectMany(i => i.AgentRuns).ToList().Single(r => r.Agent == AgentNames.CodeAnalysis);
+        run.Status.ShouldBe(AgentRunStatus.Failed);
     }
 
     [Fact]
-    [Trait("Id", "CT-12")]
-    public async Task StartInvestigationAsync_CalledTwice_IsIdempotent()
+    [Trait("Id", "AI-T79")]
+    public async Task MissingAgent_FailsLoudly_WithoutChangingState()
     {
-        var agent = Substitute.For<IIncidentAgent>();
-        agent.Name.Returns("InvestigationAgent");
-        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new AgentResult("InvestigationAgent", true, "ok", [], [], [])));
-        var (sut, store, evts, _) = Build(new[] { agent });
-        var inc = await SaveDetected(store);
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        evts.OfType(IncidentEventTypes.InvestigationStarted).ShouldHaveSingleItem();
-        await agent.Received(1).ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>());
+        var h = new OrchestrationHarness();
+        h.Build([h.Investigation]);
+        var id = await h.NewIncidentAsync();
+        await h.RunAsync(id);
+        await h.RunAsync(id);
+        await Should.ThrowAsync<InvalidOperationException>(() => h.RunAsync(id));
+        h.State(id).ShouldBe(IncidentState.Diagnosing);
     }
 
     [Fact]
     [Trait("Id", "AI-T80")]
-    public async Task OnApprovalAsync_NullRemediationLookup_ReturnsEarly()
+    public async Task AgentRuns_PublishStartedAndCompleted_ForEveryRun()
     {
-        var (sut, _, evts, _) = Build();
-        await sut.OnApprovalAsync(Guid.NewGuid(), ApprovalDecision.Approved, CancellationToken.None);
-        evts.Events.Count.ShouldBe(0);
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+
+        var runs = h.Get(id).Investigations.SelectMany(i => i.AgentRuns).ToList();
+        runs.Count.ShouldBe(4);
+        h.Events.OfType(IncidentEventTypes.AgentStarted).Count().ShouldBe(4);
+        var completed = h.Events.OfType(IncidentEventTypes.AgentCompleted).Select(Payload).ToList();
+        completed.Count.ShouldBe(4);
+        completed.ShouldAllBe(p => p.GetProperty("succeeded").GetBoolean());
     }
 
     [Fact]
     [Trait("Id", "AI-T81")]
-    public async Task OnPipelineEventAsync_NullRemediationId_ReturnsEarly()
+    public async Task Findings_AreLinkedToRun_ClampedAndFilteredToKnownEvidence()
     {
-        var (sut, _, evts, _) = Build();
-        var evt = new PipelineEvent("d1", 1, "pr", null, PipelineRunStatus.Completed, PipelineConclusion.Success, "url", null, null, DateTimeOffset.UtcNow);
-        await sut.OnPipelineEventAsync(evt, CancellationToken.None);
-        evts.Events.Count.ShouldBe(0);
+        var h = new OrchestrationHarness();
+        h.Diagnosis.Default = ctx => Ok(AgentNames.Diagnosis, "leak",
+            new AgentFinding(FindingKind.Hypothesis, "leak", 7.5m, [Guid.NewGuid(), .. ctx.Evidence.Select(e => e.Id)], null));
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.AnalyzingCode);
+
+        var inc = h.Get(id);
+        var finding = inc.Findings.Single(f => f.Kind == FindingKind.Hypothesis);
+        finding.Confidence.ShouldBe(1m);
+        finding.AgentRunId.ShouldBe(inc.Investigations.SelectMany(i => i.AgentRuns).ToList().Single(r => r.Agent == AgentNames.Diagnosis).Id);
+        finding.EvidenceIds.ShouldAllBe(e => inc.Evidence.Any(x => x.Id == e));
     }
 
     [Fact]
     [Trait("Id", "AI-T82")]
-    public async Task EventSequences_AreGapFreePerIncident()
+    public async Task Evidence_ForAnotherIncident_IsDropped()
     {
-        var (sut, store, evts, _) = Build();
-        var inc = await SaveDetected(store);
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        var incEvents = evts.Events.Where(e => e.IncidentId == inc.Id).ToList();
-        for (var i = 0; i < incEvents.Count; i++)
-            incEvents[i].Sequence.ShouldBe(i + 1);
+        var h = new OrchestrationHarness();
+        h.Investigation.Default = ctx => Evidence(ctx with { IncidentId = Guid.NewGuid() });
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.Diagnosing);
+        h.Get(id).Evidence.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Id", "CT-12")]
+    public async Task RepeatedRuns_AfterTerminalStep_DoNotRepeatWork()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        var before = h.Events.Events.Count;
+
+        await h.RunAsync(id);
+        await h.RunAsync(id);
+
+        h.Events.Events.Count.ShouldBe(before);
+        h.Remediation.Calls.Count.ShouldBe(1);
+        h.Sandbox.Requests.Count.ShouldBe(1);
     }
 
     [Fact]
     [Trait("Id", "AI-T83")]
-    public async Task StartInvestigationAsync_RemediatingState_RunsRemediationAgent()
+    public async Task InvalidPatch_FromAgent_RetriesThenEscalatesAtMax()
     {
-        var agent = Substitute.For<IIncidentAgent>();
-        agent.Name.Returns("RemediationAgent");
-        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new AgentResult("RemediationAgent", true,
-                JsonSerializer.Serialize(new { succeeded = true, summary = "fix", diff = "--- a/demo/PaymentsApi/src/X.cs\n+++ b/demo/PaymentsApi/src/X.cs\n@@ -1 +1 @@\n-old\n+new", risks = "none" }),
-                [], [], ["validate"])));
+        var h = new OrchestrationHarness();
+        h.Remediation.Default = _ => Proposal("--- a/demo/PaymentsApi/Payments.csproj\n+++ b/demo/PaymentsApi/Payments.csproj\n@@ -1,1 +1,1 @@\n-a\n+b\n");
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.Escalated, 60);
 
-        var (sut, store, _, _) = Build(new[] { agent });
-        var inc = IncidentFactory.Make("INC-REM", IncidentState.Remediating);
-        inc.Investigations.Add(new Investigation { Id = Guid.NewGuid(), IncidentId = inc.Id, Status = InvestigationStatus.Running, StartedAt = DateTimeOffset.UtcNow });
-        await store.SaveAsync(inc, CancellationToken.None);
-
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-
-        await agent.Received(1).ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>());
-        var loaded = await store.GetAsync(inc.Id, CancellationToken.None);
-        loaded!.State.ShouldBe(IncidentState.Validating);
+        h.Sandbox.Requests.ShouldBeEmpty();
+        h.Get(id).Remediations.ShouldNotContain(r => r.Diff.Contains(".csproj"));
     }
 
     [Fact]
     [Trait("Id", "AI-T84")]
-    public async Task StartInvestigationAsync_ValidationPassed_TransitionsToAwaitingApproval()
+    public async Task SandboxFailure_RecordsFeedback_AndRetries()
     {
-        var sbx = Substitute.For<ISandboxRunner>();
-        sbx.RunAsync(Arg.Any<SandboxRequest>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new SandboxResult(ValidationOutcome.Passed, 5, 0, 0, [], "ok", 1200)));
+        var h = new OrchestrationHarness();
+        h.Sandbox.Then(ValidationOutcome.Failed);
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.AwaitingApproval, 40);
 
-        var store = new InMemoryIncidentStore();
-        var evts = new RecordingEventPublisher();
-        var jobs = new NullJobScheduler();
-        var sut = new IncidentOrchestrator(
-            store, evts, jobs, [],
-            sbx,
-            Substitute.For<IPipelineGateway>(),
-            Substitute.For<ITelemetryQuery>(),
-            Substitute.For<IRepositoryReader>(),
-            Substitute.For<IDeploymentVerifier>(),
-            new ManualClock(),
-            NullLogger<IncidentOrchestrator>.Instance);
+        var inc = h.Get(id);
+        inc.Remediations.Count.ShouldBe(2);
+        inc.Remediations.Single(r => r.Attempt == 1).Status.ShouldBe(RemediationStatus.ValidationFailed);
+        inc.Evidence.ShouldContain(e => e.Source == EvidenceSources.Sandbox);
+        h.Remediation.Calls[1].Evidence.ShouldContain(e => e.Source == EvidenceSources.Sandbox);
+        h.Remediation.Calls[1].Attempt.ShouldBe(2);
+    }
 
-        var inc = IncidentFactory.Make("INC-VAL", IncidentState.Validating);
-        inc.Investigations.Add(new Investigation { Id = Guid.NewGuid(), IncidentId = inc.Id, Status = InvestigationStatus.Running, StartedAt = DateTimeOffset.UtcNow });
-        inc.Remediations.Add(new Remediation
+    [Fact]
+    [Trait("Id", "AI-T85")]
+    public async Task SandboxFailsEveryTime_EscalatesAfterMaxAttempts()
+    {
+        var h = new OrchestrationHarness();
+        h.Sandbox.Default = ValidationOutcome.Failed;
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.Escalated, 60);
+
+        h.Sandbox.Requests.Count.ShouldBe(h.Options.cfgMaxAttempts);
+        h.Get(id).Remediations.Count.ShouldBe(h.Options.cfgMaxAttempts);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T86")]
+    public async Task SandboxInconclusive_Escalates()
+    {
+        var h = new OrchestrationHarness();
+        h.Sandbox.Default = ValidationOutcome.Inconclusive;
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.Escalated);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T87")]
+    public async Task Rejection_RecordsReviewFeedback_AndRegenerates()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.RejectAsync(id, "Please dispose the command as well");
+        await h.RunUntilAsync(id, IncidentState.AwaitingApproval);
+
+        var inc = h.Get(id);
+        inc.Remediations.Single(r => r.Attempt == 1).Status.ShouldBe(RemediationStatus.Rejected);
+        inc.Evidence.ShouldContain(e => e.Source == EvidenceSources.Review && e.Content.Contains("dispose the command"));
+        h.Remediation.Calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T88")]
+    public async Task Approval_OfStaleRemediation_IsIgnored()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        var first = h.Latest(id).Id;
+        await h.RejectAsync(id);
+        await h.RunUntilAsync(id, IncidentState.AwaitingApproval);
+
+        await h.Sut.OnApprovalAsync(first, ApprovalDecision.Approved, CancellationToken.None);
+
+        h.State(id).ShouldBe(IncidentState.AwaitingApproval);
+        h.Gateway.Opened.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T89")]
+    public async Task Approval_UnknownRemediation_DoesNothing()
+    {
+        var h = new OrchestrationHarness();
+        await h.Sut.OnApprovalAsync(Guid.NewGuid(), ApprovalDecision.Approved, CancellationToken.None);
+        h.Events.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T90")]
+    public async Task Approval_Duplicate_OpensOnePullRequest()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.ApproveAsync(id);
+
+        h.Gateway.Opened.ShouldHaveSingleItem();
+        h.State(id).ShouldBe(IncidentState.PullRequestOpened);
+        h.Latest(id).Status.ShouldBe(RemediationStatus.PullRequestOpened);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T91")]
+    public async Task CiFailure_RecordsFeedback_AndRetries()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.CiAsync(id, PipelineConclusion.Failure);
+
+        h.State(id).ShouldBe(IncidentState.Remediating);
+        h.Get(id).Evidence.ShouldContain(e => e.Source == EvidenceSources.Ci);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T92")]
+    public async Task CiEvents_InProgressThenDuplicateSuccess_AreIdempotent()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.PipelineAsync(id, h.Options.cfgCiWorkflow, PipelineRunStatus.InProgress, null);
+        h.State(id).ShouldBe(IncidentState.CIRunning);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        h.State(id).ShouldBe(IncidentState.DeployingStaging);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T93")]
+    public async Task CiJobLevelFailure_IsIgnored()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.PipelineAsync(id, h.Options.cfgCiWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Failure, "lint");
+        h.State(id).ShouldBe(IncidentState.PullRequestOpened);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T94")]
+    public async Task PipelineEvent_WithoutRemediation_DoesNothing()
+    {
+        var h = new OrchestrationHarness();
+        await h.Sut.OnPipelineEventAsync(new PipelineEvent("d1", 1, "payments-ci", null, PipelineRunStatus.Completed,
+            PipelineConclusion.Success, "url", null, null, h.Clock.UtcNow), CancellationToken.None);
+        h.Events.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T95")]
+    public async Task StagingDeploy_MissedCiWebhook_FastForwards()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.DeployAsync(id, "staging");
+        h.State(id).ShouldBe(IncidentState.VerifyingStaging);
+        h.Jobs.Scheduled.Last().NotBefore.ShouldBe(h.Clock.UtcNow.AddSeconds(h.Options.cfgVerifyPollSecs));
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T96")]
+    public async Task StagingPending_RequeuesWithoutVerdict()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        await h.DeployAsync(id, "staging");
+        h.Verifier.Then(VerificationResultKind.Pending);
+        var jobs = h.Jobs.Scheduled.Count;
+
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.VerifyingStaging);
+        h.Jobs.Scheduled.Count.ShouldBe(jobs + 1);
+        h.Events.OfType(IncidentEventTypes.DeploymentVerified).ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T97")]
+    public async Task StagingFailed_IsRegression_AndEscalates()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        await h.DeployAsync(id, "staging");
+        h.Verifier.Then(VerificationResultKind.Failed);
+        await h.RunAsync(id);
+        h.State(id).ShouldBe(IncidentState.Escalated);
+        h.Events.OfType(IncidentEventTypes.IncidentStateChanged).Select(Payload)
+            .ShouldContain(p => p.GetProperty("to").GetString() == "StagingRegression");
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T98")]
+    public async Task StagingInconclusive_BeforeDeadline_Waits_AfterDeadline_Escalates()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        await h.DeployAsync(id, "staging");
+        h.Verifier.Default = VerificationResultKind.Inconclusive;
+
+        await h.RunAsync(id);
+        h.State(id).ShouldBe(IncidentState.VerifyingStaging);
+
+        h.Clock.Advance(TimeSpan.FromSeconds(h.Options.cfgVerifyDeadlineSecs + 1));
+        await h.RunAsync(id);
+        h.State(id).ShouldBe(IncidentState.Escalated);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T99")]
+    public async Task RecoveryFailed_WaitsForRollbackDecision_ThenRollsBackAndEscalates()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        await h.DeployAsync(id, "staging");
+        await h.RunAsync(id);
+        await h.PipelineAsync(id, h.Options.cfgCdWorkflow, PipelineRunStatus.InProgress, null, h.Options.cfgProductionJob);
+        await h.DeployAsync(id, "production");
+        h.Verifier.Then(VerificationResultKind.Failed);
+        await h.RunAsync(id);
+        h.State(id).ShouldBe(IncidentState.VerifyingRecovery);
+
+        await h.RunAsync(id);
+        h.Verifier.Calls.Count.ShouldBe(2);
+
+        var inc = h.Get(id);
+        var rollback = new Remediation
         {
-            Id = Guid.NewGuid(), IncidentId = inc.Id, Kind = RemediationKind.CodePatch,
-            Diff = "diff", Explanation = "fix", Risks = "none", Attempt = 1,
-            Status = RemediationStatus.Proposed, BranchName = "sentinel/fix-INC-VAL", CreatedAt = DateTimeOffset.UtcNow,
-        });
-        await store.SaveAsync(inc, CancellationToken.None);
+            Id = Guid.NewGuid(), IncidentId = id, Kind = RemediationKind.Rollback, Diff = string.Empty, Explanation = "roll back",
+            Risks = string.Empty, Attempt = 1, Status = RemediationStatus.Proposed, CreatedAt = h.Clock.UtcNow,
+        };
+        inc.Remediations.Add(rollback);
+        await h.Store.SaveAsync(inc, CancellationToken.None);
 
-        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
+        await h.Sut.OnApprovalAsync(rollback.Id, ApprovalDecision.Approved, CancellationToken.None);
+        h.State(id).ShouldBe(IncidentState.RollingBack);
 
-        var loaded = await store.GetAsync(inc.Id, CancellationToken.None);
-        loaded!.State.ShouldBe(IncidentState.AwaitingApproval);
-        evts.OfType(IncidentEventTypes.ApprovalRequired).ShouldHaveSingleItem();
+        await h.DeployAsync(id, "production", DeploymentType.Rollback);
+        h.State(id).ShouldBe(IncidentState.Escalated);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T100")]
+    public async Task AgentBudget_Exhausted_Halts()
+    {
+        var h = new OrchestrationHarness(new OrchestrationOptions { cfgMaxAgentRuns = 2 });
+        var id = await h.NewIncidentAsync();
+        await h.RunUntilAsync(id, IncidentState.Escalated);
+        h.Get(id).Investigations.SelectMany(i => i.AgentRuns).ToList().Count.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T101")]
+    public async Task EveryPublishedEventPayload_IsUnder16Kb_AndValidJson()
+    {
+        var h = new OrchestrationHarness();
+        h.Investigation.Default = ctx => Ok(AgentNames.Investigation, new string('x', 50_000));
+        var id = await h.ResolvedAsync();
+        h.Events.Events.ShouldAllBe(e => System.Text.Encoding.UTF8.GetByteCount(e.Payload) <= 16 * 1024);
+        _ = id;
     }
 }

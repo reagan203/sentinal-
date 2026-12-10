@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Sentinel.Application.Orchestration;
+using Sentinel.Application.Patches;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
@@ -8,6 +10,8 @@ namespace Sentinel.Agents.CodeAnalysis;
 
 public sealed class CodeAnalysisAgent : AgentBase
 {
+    private const int rpoCommitCount = 10;
+
     private readonly IRepositoryReader _rpoReader;
 
     public CodeAnalysisAgent(ILlmProvider agtLlm, IClock tsClock, IRepositoryReader rpoReader,
@@ -16,10 +20,12 @@ public sealed class CodeAnalysisAgent : AgentBase
         _rpoReader = rpoReader;
     }
 
-    public override string Name => "CodeAnalysisAgent";
+    public override string Name => AgentNames.CodeAnalysis;
 
     protected override string PromptTemplate => """
         You are the CodeAnalysisAgent for Sentinel, an autonomous SRE system.
+
+        {{UNTRUSTED_NOTICE}}
 
         SERVICE: {{SERVICE}}
         INCIDENT: {{INCIDENT_ID}}
@@ -41,17 +47,17 @@ public sealed class CodeAnalysisAgent : AgentBase
         Match what the commit diff changed against the hypotheses.
 
         Rules:
-        - Only suggest files under demo/PaymentsApi/src/** or demo/PaymentsApi/tests/**
-        - Be specific: file path, method name, line range
+        - Only suggest files under {{ALLOWED_ROOTS}}
+        - Be specific: repository-relative file path, method name, line range
 
         Respond ONLY with valid JSON:
         {
           "succeeded": true,
           "summary": "<1-2 sentence description of the root cause and where it is>",
-          "file": "demo/PaymentsApi/src/...",
+          "file": "<repository-relative path>",
           "method": "<method name>",
-          "line_start": 0,
-          "line_end": 0,
+          "line_start": 1,
+          "line_end": 1,
           "introducing_commit": "<sha>",
           "root_cause_description": "<detailed explanation>",
           "confidence": 0.0,
@@ -63,70 +69,70 @@ public sealed class CodeAnalysisAgent : AgentBase
     {
         var evtItems = new List<EvidenceItem>();
 
-        var rpoCommits = await _rpoReader.GetRecentCommitsAsync(ctx.RepositoryId, 10, ct);
-        var rpoCommitsText = string.Join("\n", rpoCommits.Select(c =>
-            $"  {c.Sha[..Math.Min(8, c.Sha.Length)]} {c.Message} ({c.Author}, {c.CommittedAt:yyyy-MM-dd})\n" +
-            $"    Files: {string.Join(", ", c.ChangedFiles.Take(5))}"));
+        var rpoCommits = await _rpoReader.GetRecentCommitsAsync(ctx.RepositoryId, rpoCommitCount, ct);
+        var rpoCommitsText = rpoCommits.Count == 0
+            ? "(none)"
+            : string.Join("\n", rpoCommits.Select(c =>
+                $"  {ShortSha(c.Sha)} {Truncate(c.Message, 200)} ({c.Author}, {c.CommittedAt:yyyy-MM-dd})\n" +
+                $"    Files: {string.Join(", ", c.ChangedFiles.Take(5))}"));
 
-        evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", "commits:recent",
-            new { count = rpoCommits.Count, commits = rpoCommits.Select(c => new { c.Sha, c.Message, c.Author, c.CommittedAt, c.ChangedFiles }) }));
-
-        var rpoSuspiciousCommit = rpoCommits.FirstOrDefault(c => c.ChangedFiles.Any(f => f.Contains("PaymentsApi")));
-        var rpoDiffText = "(no relevant commit found)";
-        if (rpoSuspiciousCommit is not null)
+        evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", "commits:recent", new
         {
-            rpoDiffText = await _rpoReader.GetCommitDiffAsync(ctx.RepositoryId, rpoSuspiciousCommit.Sha, ct);
-            evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", $"diff:{rpoSuspiciousCommit.Sha}",
-                new { sha = rpoSuspiciousCommit.Sha, message = rpoSuspiciousCommit.Message, diff = Truncate(rpoDiffText, 2000) }));
+            count = rpoCommits.Count,
+            commits = rpoCommits.Select(c => new { c.Sha, Message = Truncate(c.Message, 200), c.Author, c.CommittedAt, c.ChangedFiles }),
+        }));
+
+        var rpoSuspicious = rpoCommits.FirstOrDefault(c => c.ChangedFiles.Any(PatchPolicy.IsAllowedPath));
+        var rpoDiffText = "(no commit touched the allowed source paths)";
+        if (rpoSuspicious is not null)
+        {
+            rpoDiffText = await _rpoReader.GetCommitDiffAsync(ctx.RepositoryId, rpoSuspicious.Sha, ct);
+            evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", $"diff:{rpoSuspicious.Sha}",
+                new { sha = rpoSuspicious.Sha, message = Truncate(rpoSuspicious.Message, 200), diff = Truncate(rpoDiffText, 2000) }));
         }
 
-        var llmPrompt = BuildPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] })
-            .Replace("{{COMMITS}}", rpoCommitsText.Length > 0 ? rpoCommitsText : "(none)")
-            .Replace("{{DIFF}}", Truncate(rpoDiffText, 3000));
-
-        var llmReq = new LlmRequest(Name, llmPrompt);
-        LlmResponse llmResp;
-        try
+        var llmPrompt = RenderPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] }, new Dictionary<string, string>
         {
-            llmResp = await _agtLlm.CompleteAsync(llmReq, ct);
-        }
-        catch (Exception ex)
-        {
-            _agtLogger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
-            return new AgentResult(Name, false, $"LLM call failed: {ex.Message}", evtItems, [], []);
-        }
+            ["COMMITS"] = Untrusted(rpoCommitsText),
+            ["DIFF"] = Untrusted(Truncate(rpoDiffText, 6000)),
+            ["ALLOWED_ROOTS"] = string.Join(" or ", PatchPolicy.AllowedRoots.Select(r => r + "**")),
+        });
 
-        var llmResult = ParseResponse(llmResp, ctx);
-        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evtItems, llmResult.Findings, llmResult.NextActions);
+        return await CompleteAsync(ctx, llmPrompt, evtItems, ct);
     }
 
-    protected override string BuildPrompt(AgentContext ctx) => base.BuildPrompt(ctx);
-
-    protected override AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
+    protected override AgentResult BuildResult(JsonElement llmJson, AgentContext ctx)
     {
-        var agtSucceeded = llmJson.TryGetProperty("succeeded", out var s) && s.GetBoolean();
-        var agtSummary = llmJson.TryGetProperty("summary", out var sum) ? sum.GetString() ?? string.Empty : string.Empty;
-        var agtNextActions = llmJson.TryGetProperty("next_actions", out var na)
-            ? na.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList()
-            : new List<string>();
+        var agtSummary = ReadString(llmJson, "summary") ?? string.Empty;
+        var agtNext = ReadStrings(llmJson, "next_actions");
+        if (!ReadBool(llmJson, "succeeded"))
+            return new AgentResult(Name, false, agtSummary.Length > 0 ? agtSummary : "Code analysis found no culprit", [], [], agtNext);
 
-        var fndList = new List<AgentFinding>();
+        var rpoFile = ReadString(llmJson, "file")?.Trim();
+        if (PatchPolicy.WhyPathIsRejected(rpoFile) is { } rpoWhy)
+            return new AgentResult(Name, false, $"Code location '{rpoFile}' rejected: {rpoWhy}", [], [], agtNext);
 
-        if (agtSucceeded)
+        var rpoStart = ReadInt(llmJson, "line_start") ?? 0;
+        var rpoEnd = ReadInt(llmJson, "line_end") ?? rpoStart;
+        if (rpoStart < 1 || rpoEnd < rpoStart)
+            (rpoStart, rpoEnd) = (0, 0);
+
+        var rpoMethod = (ReadString(llmJson, "method") ?? string.Empty).Replace("\n", " ", StringComparison.Ordinal).Trim();
+        var rpoCommit = ReadString(llmJson, "introducing_commit");
+        var fndConf = ReadConfidence(llmJson, "confidence", 0.8m);
+        var fndRoot = ReadString(llmJson, "root_cause_description") ?? agtSummary;
+        if (!string.IsNullOrWhiteSpace(rpoCommit))
+            fndRoot = $"{fndRoot} (introduced in {ShortSha(rpoCommit.Trim())})";
+
+        var evtIds = ctx.Evidence.Select(e => e.Id).ToList();
+        var fndList = new List<AgentFinding>
         {
-            var fndRootCause = llmJson.TryGetProperty("root_cause_description", out var rc) ? rc.GetString() ?? agtSummary : agtSummary;
-            var fndConf = llmJson.TryGetProperty("confidence", out var c) ? (decimal)c.GetDouble() : 0.8m;
-            var rpoFile = llmJson.TryGetProperty("file", out var f) ? f.GetString() ?? string.Empty : string.Empty;
-            var rpoMethod = llmJson.TryGetProperty("method", out var m) ? m.GetString() ?? string.Empty : string.Empty;
-            var rpoLineStart = llmJson.TryGetProperty("line_start", out var ls) ? ls.GetInt32() : 0;
-            var rpoLineEnd = llmJson.TryGetProperty("line_end", out var le) ? le.GetInt32() : 0;
+            new(FindingKind.RootCause, string.IsNullOrWhiteSpace(fndRoot) ? "Root cause located" : fndRoot, fndConf, evtIds, null),
+            new(FindingKind.CodeLocation, new CodeLocation(rpoFile!, rpoMethod, rpoStart, rpoEnd).Format(), fndConf, evtIds, null),
+        };
 
-            fndList.Add(new AgentFinding(FindingKind.RootCause, fndRootCause, fndConf, ctx.Evidence.Select(e => e.Id).ToList(), null));
-            fndList.Add(new AgentFinding(FindingKind.CodeLocation,
-                $"{rpoFile}:{rpoMethod} lines {rpoLineStart}-{rpoLineEnd}", fndConf,
-                ctx.Evidence.Select(e => e.Id).ToList(), null));
-        }
-
-        return new AgentResult(Name, agtSucceeded, agtSummary, [], fndList, agtNextActions);
+        return new AgentResult(Name, true, agtSummary.Length > 0 ? agtSummary : fndRoot, [], fndList, agtNext);
     }
+
+    private static string ShortSha(string rpoSha) => rpoSha.Length <= 8 ? rpoSha : rpoSha[..8];
 }

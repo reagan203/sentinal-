@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Sentinel.Agents.Llm;
 using Sentinel.Application.Orchestration;
@@ -46,10 +47,12 @@ public sealed class DevTwoContracts
             store, evts, jobs, [agent],
             Substitute.For<ISandboxRunner>(),
             Substitute.For<IPipelineGateway>(),
-            Substitute.For<ITelemetryQuery>(),
-            Substitute.For<IRepositoryReader>(),
             Substitute.For<IDeploymentVerifier>(),
+            Substitute.For<IDeploymentCatalog>(),
+            Substitute.For<IIncidentLocator>(),
+            new ConfiguredServiceDirectory(Options.Create(new OrchestrationOptions())),
             new ManualClock(),
+            Options.Create(new OrchestrationOptions()),
             NullLogger<IncidentOrchestrator>.Instance);
 
         var inc = new Incident

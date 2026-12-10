@@ -1,13 +1,18 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Sentinel.Application.Orchestration;
+using Sentinel.Application.Patches;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
 
 namespace Sentinel.Agents.Remediation;
 
-public sealed class RemediationAgent : AgentBase
+public sealed partial class RemediationAgent : AgentBase
 {
+    private const int rpoFileLimit = 12_000;
+    private const int evtFeedbackLimit = 6;
+
     private readonly IRepositoryReader _rpoReader;
 
     public RemediationAgent(ILlmProvider agtLlm, IClock tsClock, IRepositoryReader rpoReader,
@@ -16,10 +21,12 @@ public sealed class RemediationAgent : AgentBase
         _rpoReader = rpoReader;
     }
 
-    public override string Name => "RemediationAgent";
+    public override string Name => AgentNames.Remediation;
 
     protected override string PromptTemplate => """
         You are the RemediationAgent for Sentinel, an autonomous SRE system.
+
+        {{UNTRUSTED_NOTICE}}
 
         SERVICE: {{SERVICE}}
         INCIDENT: {{INCIDENT_ID}}
@@ -28,27 +35,31 @@ public sealed class RemediationAgent : AgentBase
         ROOT CAUSE AND CODE LOCATION:
         {{FINDINGS}}
 
-        FILE CONTENT:
+        FILE CONTENT ({{FILE_PATH}}):
         {{FILE_CONTENT}}
 
-        PREVIOUS SANDBOX FAILURES (if any):
+        EVIDENCE:
         {{EVIDENCE}}
+
+        FEEDBACK ON EARLIER ATTEMPTS (sandbox failures, CI failures, reviewer rejections; do not repeat a rejected diff):
+        {{FEEDBACK}}
 
         Your task: Generate a minimal unified diff (git diff format) that fixes the root cause.
 
         STRICT RULES:
-        1. Only touch files under demo/PaymentsApi/src/** or demo/PaymentsApi/tests/**
-        2. Never touch *.csproj, *.props, *.targets, packages.lock.json, NuGet.Config, global.json
-        3. Keep the total diff under 200 lines
-        4. Never add symlinks, submodules, or binary patches
-        5. Never use '..' in paths
+        1. Only touch files under {{ALLOWED_ROOTS}}
+        2. Never touch *.csproj, *.props, *.targets, *.sln, packages.lock.json, NuGet.Config, global.json
+        3. Change at most {{MAX_LINES}} lines in total
+        4. Never add symlinks, submodules, renames, mode changes or binary patches
+        5. Never use '..' or absolute paths
+        6. Every hunk header must match the exact number of lines in the hunk
 
         Respond ONLY with valid JSON:
         {
           "succeeded": true,
           "summary": "<1-2 sentence description of what the fix does>",
           "diff": "<the complete unified diff in git diff format>",
-          "explanation": "<detailed explanation of why this fixes the root cause>",
+          "explanation": "<why this fixes the root cause>",
           "risks": "<any risks or caveats>",
           "next_actions": ["validate"]
         }
@@ -56,108 +67,84 @@ public sealed class RemediationAgent : AgentBase
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var evtItems = new List<EvidenceItem>();
+        var rpoLocation = ctx.PreviousFindings
+            .Where(f => f.Kind == FindingKind.CodeLocation)
+            .Select(f => CodeLocation.TryParse(f.Description))
+            .LastOrDefault(l => l is not null);
 
-        var fndCodeLocation = ctx.PreviousFindings.FirstOrDefault(f => f.Kind == FindingKind.CodeLocation);
-        var rpoFileContent = string.Empty;
-        var rpoFilePath = string.Empty;
+        if (rpoLocation is null)
+            return Fail("No code location finding to fix");
+        if (PatchPolicy.WhyPathIsRejected(rpoLocation.Path) is { } rpoWhy)
+            return Fail($"Code location '{rpoLocation.Path}' rejected: {rpoWhy}");
 
-        if (fndCodeLocation is not null)
+        var rpoFile = await _rpoReader.GetFileAsync(ctx.RepositoryId, rpoLocation.Path, null, ct);
+        if (rpoFile is null)
+            return Fail($"File {rpoLocation.Path} does not exist in the repository");
+
+        var evtItems = new List<EvidenceItem>
         {
-            var rpoParts = fndCodeLocation.Description.Split(':');
-            if (rpoParts.Length >= 1)
+            MakeEvidence(ctx, EvidenceType.CodeRef, "github", $"file:{rpoLocation.Path}", new
             {
-                rpoFilePath = rpoParts[0].Trim();
-                var rpoFile = await _rpoReader.GetFileAsync(ctx.RepositoryId, rpoFilePath, null, ct);
-                if (rpoFile is not null)
-                {
-                    rpoFileContent = rpoFile.Content;
-                    evtItems.Add(MakeEvidence(ctx, EvidenceType.CodeRef, "github", $"file:{rpoFilePath}",
-                        new { path = rpoFilePath, blobSha = rpoFile.BlobSha, lineCount = rpoFileContent.Split('\n').Length }));
-                }
-            }
-        }
+                path = rpoLocation.Path,
+                blobSha = rpoFile.BlobSha,
+                lineCount = rpoFile.Content.Split('\n').Length,
+                method = rpoLocation.Method,
+                lineStart = rpoLocation.LineStart,
+                lineEnd = rpoLocation.LineEnd,
+            }),
+        };
 
-        var llmPrompt = BuildPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] })
-            .Replace("{{FILE_CONTENT}}", Truncate(rpoFileContent, 3000));
+        var evtFeedback = ctx.Evidence
+            .Where(e => EvidenceSources.Feedback.Contains(e.Source))
+            .OrderByDescending(e => e.ObservedAt)
+            .Take(evtFeedbackLimit)
+            .Select(e => $"- [{e.Source}] {Truncate(e.Content, 4000)}")
+            .ToList();
 
-        var llmReq = new LlmRequest(Name, llmPrompt);
-        LlmResponse llmResp;
-        try
+        var llmPrompt = RenderPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] }, new Dictionary<string, string>
         {
-            llmResp = await _agtLlm.CompleteAsync(llmReq, ct);
-        }
-        catch (Exception ex)
+            ["FILE_PATH"] = rpoLocation.Path,
+            ["FILE_CONTENT"] = Untrusted(Truncate(rpoFile.Content, rpoFileLimit)),
+            ["FEEDBACK"] = Untrusted(evtFeedback.Count == 0 ? "(none: this is the first attempt)" : string.Join("\n", evtFeedback)),
+            ["ALLOWED_ROOTS"] = string.Join(" or ", PatchPolicy.AllowedRoots.Select(r => r + "**")),
+            ["MAX_LINES"] = PatchPolicy.MaxChangedLines.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+
+        var agtResult = await CompleteAsync(ctx, llmPrompt, evtItems, ct);
+        if (!agtResult.Succeeded) return agtResult;
+
+        var remProposal = RemediationProposal.TryParse(agtResult.Summary);
+        var remVerdict = PatchPolicy.Evaluate(remProposal?.Diff);
+        if (remProposal is null || !remVerdict.IsAllowed)
         {
-            _agtLogger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
-            return new AgentResult(Name, false, $"LLM call failed: {ex.Message}", evtItems, [], []);
+            var remWhy = string.Join("; ", remVerdict.Reasons);
+            LogPolicyViolation(_agtLogger, remWhy);
+            return Fail($"Generated diff violates the patch policy: {remWhy}", evtItems);
         }
 
-        var llmResult = ParseResponse(llmResp, ctx);
-
-        if (llmResult.Succeeded)
-        {
-            var rpoDiff = ExtractDiff(llmResp.Content);
-            if (!IsAllowedDiff(rpoDiff))
-            {
-                _agtLogger.LogWarning("RemediationAgent generated a diff that violates path policy");
-                return new AgentResult(Name, false, "Generated diff violates path allowlist policy", evtItems, [], []);
-            }
-        }
-
-        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evtItems, llmResult.Findings, llmResult.NextActions);
+        return agtResult;
     }
 
-    protected override string BuildPrompt(AgentContext ctx) => base.BuildPrompt(ctx);
-
-    protected override AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
+    protected override AgentResult BuildResult(JsonElement llmJson, AgentContext ctx)
     {
-        var agtSucceeded = llmJson.TryGetProperty("succeeded", out var s) && s.GetBoolean();
-        var agtNextActions = llmJson.TryGetProperty("next_actions", out var na)
-            ? na.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList()
-            : new List<string>();
+        var agtNext = ReadStrings(llmJson, "next_actions");
+        var remSummary = ReadString(llmJson, "summary") ?? string.Empty;
+        if (!ReadBool(llmJson, "succeeded"))
+            return new AgentResult(Name, false, remSummary.Length > 0 ? remSummary : "No fix proposed", [], [], agtNext);
 
-        return new AgentResult(Name, agtSucceeded, llmResp.Content, [], [], agtNextActions);
+        var remDiff = ReadString(llmJson, "diff");
+        if (string.IsNullOrWhiteSpace(remDiff))
+            return new AgentResult(Name, false, "Response contained no diff", [], [], agtNext);
+
+        var remProposal = new RemediationProposal(
+            Summary: remSummary,
+            Diff: remDiff.EndsWith('\n') ? remDiff : remDiff + "\n",
+            Explanation: ReadString(llmJson, "explanation") ?? remSummary,
+            Risks: ReadString(llmJson, "risks") ?? string.Empty);
+
+        return new AgentResult(Name, true, remProposal.ToJson(), [], [], agtNext);
     }
 
-    private static string ExtractDiff(string llmContent)
-    {
-        try
-        {
-            var llmJson = JsonDocument.Parse(llmContent.Trim().TrimStart('`').TrimEnd('`'));
-            if (llmJson.RootElement.TryGetProperty("diff", out var rpoDiff))
-                return rpoDiff.GetString() ?? string.Empty;
-        }
-        catch { }
-        return llmContent;
-    }
-
-    private static bool IsAllowedDiff(string rpoDiff)
-    {
-        if (string.IsNullOrWhiteSpace(rpoDiff)) return false;
-
-        var rpoLines = rpoDiff.Split('\n');
-        var durChangedLines = rpoLines.Count(l => l.StartsWith('+') || l.StartsWith('-'));
-        if (durChangedLines > 200)
-            return false;
-
-        foreach (var rpoLine in rpoLines.Where(l => l.StartsWith("--- ") || l.StartsWith("+++ ")))
-        {
-            var rpoPath = rpoLine[4..].Trim();
-            if (rpoPath == "/dev/null") continue;
-            if (rpoPath.StartsWith("a/") || rpoPath.StartsWith("b/")) rpoPath = rpoPath[2..];
-
-            if (!rpoPath.StartsWith("demo/PaymentsApi/src/") && !rpoPath.StartsWith("demo/PaymentsApi/tests/"))
-                return false;
-
-            if (rpoPath.Contains("..")) return false;
-
-            var rpoPathLower = rpoPath.ToLowerInvariant();
-            if (rpoPathLower.EndsWith(".csproj") || rpoPathLower.EndsWith(".props") || rpoPathLower.EndsWith(".targets") ||
-                rpoPathLower.EndsWith("packages.lock.json") || rpoPathLower.EndsWith("nuget.config") || rpoPathLower.EndsWith("global.json"))
-                return false;
-        }
-
-        return true;
-    }
+    [LoggerMessage(Level = LogLevel.Warning, Message = "RemediationAgent: generated diff rejected by the patch policy: {Reasons}")]
+    private static partial void LogPolicyViolation(ILogger logger, string reasons);
 }

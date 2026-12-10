@@ -23,7 +23,8 @@ public sealed class ReplayLlmProviderTests
     {
         var sut = Make();
         var resp = await sut.CompleteAsync(new LlmRequest("NoSuchAgent", "prompt"), CancellationToken.None);
-        resp.Content.ShouldContain("replay fallback");
+        resp.Content.ShouldContain("No recorded response");
+        System.Text.Json.JsonDocument.Parse(resp.Content).RootElement.GetProperty("succeeded").GetBoolean().ShouldBeFalse();
         resp.InputTokens.ShouldBe(0);
         resp.OutputTokens.ShouldBe(0);
     }
@@ -37,7 +38,7 @@ public sealed class ReplayLlmProviderTests
         foreach (var name in agents)
         {
             var resp = await sut.CompleteAsync(new LlmRequest(name, "prompt"), CancellationToken.None);
-            resp.Content.ShouldNotContain("replay fallback");
+            resp.Content.ShouldNotContain("No recorded response");
         }
     }
 
@@ -54,12 +55,30 @@ public sealed class ReplayLlmProviderTests
 
     [Fact]
     [Trait("Id", "AI-T05")]
-    public async Task CompleteAsync_QueueExhausted_ReturnsFallback()
+    public async Task CompleteAsync_RepeatedCalls_ReturnSameRecording_ForEveryIncident()
     {
         var sut = Make();
-        await sut.CompleteAsync(new LlmRequest("InvestigationAgent", "p"), CancellationToken.None);
+        var first = await sut.CompleteAsync(new LlmRequest("InvestigationAgent", "p"), CancellationToken.None);
         var second = await sut.CompleteAsync(new LlmRequest("InvestigationAgent", "p"), CancellationToken.None);
-        second.Content.ShouldContain("replay fallback");
+        second.ShouldBe(first);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T05b")]
+    public async Task CompleteAsync_IsThreadSafe()
+    {
+        var sut = Make();
+        var all = await Task.WhenAll(Enumerable.Range(0, 200).Select(_ => sut.CompleteAsync(new LlmRequest("DiagnosisAgent", "p"), CancellationToken.None)));
+        all.Select(r => r.Content).Distinct().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T05c")]
+    public void ReplayPatch_PassesPatchPolicy()
+    {
+        var verdict = Sentinel.Application.Patches.PatchPolicy.Evaluate(ReplayLlmProvider.ReplayPatch);
+        verdict.Reasons.ShouldBeEmpty();
+        verdict.IsAllowed.ShouldBeTrue();
     }
 
     [Fact]

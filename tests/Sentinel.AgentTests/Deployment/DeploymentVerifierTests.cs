@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Sentinel.AgentTests.Fakes;
 using Sentinel.Application.Deployments;
+using Sentinel.Application.Orchestration;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 
@@ -10,127 +11,140 @@ namespace Sentinel.AgentTests.Deployment;
 [Trait("Category", "Agent")]
 public sealed class DeploymentVerifierTests
 {
-    private static (DeploymentVerifier sut, ManualClock clock, ITelemetryQuery telemetry) Make(double errRate = 0.002, double poolPct = 12.0, double p95Ms = 180.0, double requests = 100.0)
+    private sealed record Rig(DeploymentVerifier Sut, ManualClock Clock, ITelemetryQuery Telemetry, DeploymentFacts Dep);
+
+    private static Rig Make(double errRate = 0.002, double poolPct = 12.0, double p95Ms = 180.0, double requests = 100.0, bool ready = true)
     {
         var clock = new ManualClock();
         var telemetry = Substitute.For<ITelemetryQuery>();
-        var now = clock.UtcNow;
-        SetupMetrics(telemetry, errRate, poolPct, p95Ms, requests);
-        return (new DeploymentVerifier(telemetry, clock, NullLogger<DeploymentVerifier>.Instance), clock, telemetry);
+        var catalog = Substitute.For<IDeploymentCatalog>();
+        var dep = new DeploymentFacts(Guid.NewGuid(), Guid.NewGuid(), "payments-api", "production", "1.4.3", DeploymentType.Fix, clock.UtcNow);
+        catalog.GetAsync(dep.Id, Arg.Any<CancellationToken>()).Returns(dep);
+        Setup(telemetry, MetricNames.ErrorRate, errRate);
+        Setup(telemetry, MetricNames.PoolUsagePct, poolPct);
+        Setup(telemetry, MetricNames.P95LatencyMs, p95Ms);
+        Setup(telemetry, MetricNames.RequestCount, requests);
+        if (ready) clock.Advance(DeploymentVerifier.depReadyAfter);
+        return new Rig(new DeploymentVerifier(telemetry, catalog, clock, NullLogger<DeploymentVerifier>.Instance), clock, telemetry, dep);
     }
 
-    private static void SetupMetrics(ITelemetryQuery t, double errRate, double poolPct, double p95Ms, double requests)
+    private static void Setup(ITelemetryQuery t, string metric, double? value) =>
+        t.GetMetricSeriesAsync(Arg.Any<string>(), metric, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(c => Task.FromResult<IReadOnlyList<MetricPoint>>(value is null ? [] : [new MetricPoint((DateTimeOffset)c[2], value.Value, new Dictionary<string, string>())]));
+
+    private static Task<VerificationResult> Verify(Rig r) => r.Sut.VerifyAsync(r.Dep.Id, CancellationToken.None);
+
+    [Fact]
+    [Trait("Id", "AI-T110")]
+    public async Task Healthy_Passes() => (await Verify(Make())).Result.ShouldBe(VerificationResultKind.Passed);
+
+    [Theory]
+    [Trait("Id", "AI-T111")]
+    [InlineData(0.05, 12.0, 180.0, "error rate")]
+    [InlineData(0.002, 85.0, 180.0, "pool usage")]
+    [InlineData(0.002, 12.0, 3000.0, "p95")]
+    public async Task OverThreshold_Fails(double err, double pool, double p95, string reason)
     {
-        t.GetMetricSeriesAsync(Arg.Any<string>(), MetricNames.ErrorRate, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(c => Task.FromResult<IReadOnlyList<MetricPoint>>(new[] { new MetricPoint((DateTimeOffset)c[2], errRate, new Dictionary<string, string>()) }));
-        t.GetMetricSeriesAsync(Arg.Any<string>(), MetricNames.PoolUsagePct, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(c => Task.FromResult<IReadOnlyList<MetricPoint>>(new[] { new MetricPoint((DateTimeOffset)c[2], poolPct, new Dictionary<string, string>()) }));
-        t.GetMetricSeriesAsync(Arg.Any<string>(), MetricNames.P95LatencyMs, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(c => Task.FromResult<IReadOnlyList<MetricPoint>>(new[] { new MetricPoint((DateTimeOffset)c[2], p95Ms, new Dictionary<string, string>()) }));
-        t.GetMetricSeriesAsync(Arg.Any<string>(), MetricNames.RequestCount, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(c => Task.FromResult<IReadOnlyList<MetricPoint>>(new[] { new MetricPoint((DateTimeOffset)c[2], requests, new Dictionary<string, string>()) }));
+        var r = await Verify(Make(err, pool, p95));
+        r.Result.ShouldBe(VerificationResultKind.Failed);
+        r.Reason.ShouldContain(reason);
+    }
+
+    [Theory]
+    [Trait("Id", "AI-T112")]
+    [InlineData(0.01, 70.0, 2000.0)]
+    [InlineData(0.0, 0.0, 0.0)]
+    public async Task AtThreshold_Passes(double err, double pool, double p95) =>
+        (await Verify(Make(err, pool, p95))).Result.ShouldBe(VerificationResultKind.Passed);
+
+    [Fact]
+    [Trait("Id", "AI-T113")]
+    public async Task LowTraffic_IsInconclusive()
+    {
+        var r = await Verify(Make(requests: 10));
+        r.Result.ShouldBe(VerificationResultKind.Inconclusive);
+        r.Reason.ShouldContain("Insufficient traffic");
+    }
+
+    [Theory]
+    [Trait("Id", "AI-T114")]
+    [InlineData(MetricNames.ErrorRate)]
+    [InlineData(MetricNames.PoolUsagePct)]
+    [InlineData(MetricNames.P95LatencyMs)]
+    [InlineData(MetricNames.RequestCount)]
+    public async Task MissingMetric_IsInconclusive_NeverPasses(string metric)
+    {
+        var rig = Make();
+        Setup(rig.Telemetry, metric, null);
+        (await Verify(rig)).Result.ShouldBe(VerificationResultKind.Inconclusive);
     }
 
     [Fact]
-    [Trait("Id", "AI-T90")]
-    public async Task VerifyAsync_AllMetricsHealthy_ReturnsPassed()
+    [Trait("Id", "AI-T115")]
+    public async Task TelemetryUnavailable_IsInconclusive()
     {
-        var (sut, _, _) = Make(errRate: 0.002, poolPct: 12.0, p95Ms: 180.0, requests: 100.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Result.ShouldBe(VerificationResultKind.Passed);
-    }
-
-    [Fact]
-    [Trait("Id", "AI-T91")]
-    public async Task VerifyAsync_ErrorRateAboveThreshold_ReturnsFailed()
-    {
-        var (sut, _, _) = Make(errRate: 0.05, requests: 100.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Result.ShouldBe(VerificationResultKind.Failed);
-        result.Reason.ShouldContain("Error rate");
-    }
-
-    [Fact]
-    [Trait("Id", "AI-T92")]
-    public async Task VerifyAsync_PoolUsageAboveThreshold_ReturnsFailed()
-    {
-        var (sut, _, _) = Make(poolPct: 85.0, requests: 100.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Result.ShouldBe(VerificationResultKind.Failed);
-        result.Reason.ShouldContain("Pool usage");
-    }
-
-    [Fact]
-    [Trait("Id", "AI-T93")]
-    public async Task VerifyAsync_P95AboveThreshold_ReturnsFailed()
-    {
-        var (sut, _, _) = Make(p95Ms: 3000.0, requests: 100.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Result.ShouldBe(VerificationResultKind.Failed);
-        result.Reason.ShouldContain("p95");
-    }
-
-    [Fact]
-    [Trait("Id", "AI-T94")]
-    public async Task VerifyAsync_InsufficientTraffic_ReturnsInconclusive()
-    {
-        var (sut, _, _) = Make(requests: 10.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Result.ShouldBe(VerificationResultKind.Inconclusive);
-        result.Reason.ShouldContain("Insufficient traffic");
-    }
-
-    [Fact]
-    [Trait("Id", "AI-T95")]
-    public async Task VerifyAsync_TelemetryUnavailable_ReturnsInconclusive()
-    {
-        var clock = new ManualClock();
-        var telemetry = Substitute.For<ITelemetryQuery>();
-        telemetry.GetMetricSeriesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+        var rig = Make();
+        rig.Telemetry.GetMetricSeriesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns<Task<IReadOnlyList<MetricPoint>>>(_ => throw new TelemetryUnavailableException("down"));
-        var sut = new DeploymentVerifier(telemetry, clock, NullLogger<DeploymentVerifier>.Instance);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Result.ShouldBe(VerificationResultKind.Inconclusive);
-        result.Reason.ShouldContain("Telemetry unavailable");
-    }
-
-    [Fact]
-    [Trait("Id", "AI-T96")]
-    public async Task VerifyAsync_PassedResult_IncludesBaselineAndPost()
-    {
-        var (sut, _, _) = Make(errRate: 0.002, requests: 100.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Baseline.ShouldNotBeEmpty();
-        result.Post.ShouldNotBeEmpty();
-    }
-
-    [Fact]
-    [Trait("Id", "AI-T97")]
-    public async Task VerifyAsync_PassedResult_HasMeaningfulReason()
-    {
-        var (sut, _, _) = Make(errRate: 0.002, poolPct: 12.0, p95Ms: 180.0, requests: 100.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Reason.ShouldNotBeEmpty();
-        result.Reason.ShouldContain("Recovery confirmed");
+        var r = await Verify(rig);
+        r.Result.ShouldBe(VerificationResultKind.Inconclusive);
+        r.Reason.ShouldContain("Telemetry unavailable");
     }
 
     [Fact]
     [Trait("Id", "CT-13")]
-    public async Task VerifyAsync_RepeatedCalls_ConsistentResults()
+    public async Task BeforeWindowCloses_IsPending_ThenDecides()
     {
-        var (sut, _, _) = Make(errRate: 0.002, requests: 100.0);
-        var id = Guid.NewGuid();
-        var r1 = await sut.VerifyAsync(id, CancellationToken.None);
-        var r2 = await sut.VerifyAsync(id, CancellationToken.None);
-        r1.Result.ShouldBe(r2.Result);
+        var rig = Make(ready: false);
+        (await Verify(rig)).Result.ShouldBe(VerificationResultKind.Pending);
+        await rig.Telemetry.DidNotReceiveWithAnyArgs().GetMetricSeriesAsync(default!, default!, default, default, default);
+
+        rig.Clock.Advance(DeploymentVerifier.depReadyAfter);
+        var r1 = await Verify(rig);
+        var r2 = await Verify(rig);
+        r1.Result.ShouldBe(VerificationResultKind.Passed);
+        r2.Result.ShouldBe(r1.Result);
     }
 
     [Fact]
-    [Trait("Id", "AI-T99")]
-    public async Task VerifyAsync_ExactlyAtErrThreshold_ReturnsPassed()
+    [Trait("Id", "AI-T116")]
+    public async Task Windows_AreAnchoredOnDeployedAt_AndUseDeploymentService()
     {
-        var (sut, _, _) = Make(errRate: 0.009, requests: 100.0);
-        var result = await sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None);
-        result.Result.ShouldBe(VerificationResultKind.Passed);
+        var rig = Make();
+        rig.Clock.Advance(TimeSpan.FromHours(3));
+        await Verify(rig);
+
+        var at = rig.Dep.DeployedAt;
+        await rig.Telemetry.Received().GetMetricSeriesAsync("payments-api", MetricNames.ErrorRate, at - DeploymentVerifier.depWindow, at, Arg.Any<CancellationToken>());
+        await rig.Telemetry.Received().GetMetricSeriesAsync("payments-api", MetricNames.ErrorRate, at + DeploymentVerifier.depWarmUp,
+            at + DeploymentVerifier.depWarmUp + DeploymentVerifier.depWindow, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T117")]
+    public async Task UnknownDeployment_Throws()
+    {
+        var rig = Make();
+        await Should.ThrowAsync<NotFoundException>(() => rig.Sut.VerifyAsync(Guid.NewGuid(), CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T118")]
+    public async Task Result_CarriesBaselineAndPost_AndInvariantReason()
+    {
+        var prev = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+        try
+        {
+            var r = await Verify(Make(p95Ms: 2500.5));
+            r.Baseline.ShouldNotBeEmpty();
+            r.Post.ShouldNotBeEmpty();
+            r.Reason.ShouldContain("2500");
+            r.Reason.ShouldNotContain("2.500");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = prev;
+        }
     }
 }

@@ -14,7 +14,7 @@ public sealed class RemediationAgentTests
 {
     private const string AllowedDiff = @"--- a/demo/PaymentsApi/src/Services/PaymentProcessor.cs
 +++ b/demo/PaymentsApi/src/Services/PaymentProcessor.cs
-@@ -39,4 +39,4 @@
+@@ -39 +39 @@
 -            var conn = new NpgsqlConnection(_cs);
 +            await using var conn = new NpgsqlConnection(_cs);";
 

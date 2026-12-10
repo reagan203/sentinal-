@@ -78,12 +78,88 @@ public sealed class AgentBaseTests
 
     [Fact]
     [Trait("Id", "AI-T15")]
-    public async Task ParseResponse_MalformedJson_ReturnsTrueWithRawContent()
+    public async Task ParseResponse_MalformedJson_Fails()
     {
         var (_, _, agent) = Make("not json at all");
         var result = await agent.ExecuteAsync(IncidentFactory.MakeCtx(), CancellationToken.None);
-        result.Succeeded.ShouldBeTrue();
-        result.Summary.ShouldContain("not json");
+        result.Succeeded.ShouldBeFalse();
+    }
+
+    [Theory]
+    [Trait("Id", "AI-T15b")]
+    [InlineData("Sure! Here it is: {\"succeeded\":true,\"summary\":\"prose\"} hope it helps", true, "prose")]
+    [InlineData("[1,2,3]", false, null)]
+    [InlineData("\"just a string\"", false, null)]
+    [InlineData("", false, null)]
+    [InlineData("{\"succeeded\":\"true\",\"summary\":\"str bool\"}", true, "str bool")]
+    [InlineData("{\"succeeded\":1,\"summary\":\"num bool\"}", false, "num bool")]
+    [InlineData("{\"summary\":42}", false, "StubAgent")]
+    [InlineData("{\"succeeded\":true,\"summary\":\"trailing\",}", true, "trailing")]
+    public async Task ParseResponse_ToleratesShapes_ButNeverCrashes(string content, bool succeeded, string? summary)
+    {
+        var (_, _, agent) = Make(content);
+        var result = await agent.ExecuteAsync(IncidentFactory.MakeCtx(), CancellationToken.None);
+        result.Succeeded.ShouldBe(succeeded);
+        if (summary is not null) result.Summary.ShouldBe(summary);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T15c")]
+    public async Task Cancellation_IsPropagated_NotSwallowed()
+    {
+        var llm = Substitute.For<ILlmProvider>();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        llm.CompleteAsync(Arg.Any<LlmRequest>(), Arg.Any<CancellationToken>())
+            .Returns<Task<LlmResponse>>(_ => throw new OperationCanceledException(cts.Token));
+        var agent = new StubAgent(llm, new ManualClock());
+        await Should.ThrowAsync<OperationCanceledException>(() => agent.ExecuteAsync(IncidentFactory.MakeCtx(), cts.Token));
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T15d")]
+    public async Task InternalTimeout_IsAFailure_NotACancellation()
+    {
+        var llm = Substitute.For<ILlmProvider>();
+        llm.CompleteAsync(Arg.Any<LlmRequest>(), Arg.Any<CancellationToken>())
+            .Returns<Task<LlmResponse>>(_ => throw new TaskCanceledException("timed out"));
+        var agent = new StubAgent(llm, new ManualClock());
+        (await agent.ExecuteAsync(IncidentFactory.MakeCtx(), CancellationToken.None)).Succeeded.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T15e")]
+    public async Task Placeholders_InEvidence_AreNotExpanded()
+    {
+        string? capturedPrompt = null;
+        var llm = Substitute.For<ILlmProvider>();
+        llm.CompleteAsync(Arg.Any<LlmRequest>(), Arg.Any<CancellationToken>())
+            .Returns(c =>
+            {
+                capturedPrompt = ((LlmRequest)c[0]).Prompt;
+                return Task.FromResult(new LlmResponse("m", "{\"succeeded\":true,\"summary\":\"x\"}", 1, 1));
+            });
+        var incId = Guid.NewGuid();
+        var evidence = new EvidenceItem(Guid.NewGuid(), incId, EvidenceType.Log, "logs", "tc", "{{SERVICE}} {{INCIDENT_ID}}", DateTimeOffset.UtcNow);
+        await new StubAgent(llm, new ManualClock()).ExecuteAsync(new AgentContext(incId, "svc", "repo", [evidence], [], 1), CancellationToken.None);
+        capturedPrompt!.ShouldContain("{{SERVICE}} {{INCIDENT_ID}}");
+    }
+
+    [Theory]
+    [Trait("Id", "AI-T15f")]
+    [InlineData("{\"c\":0.75}", 0.75)]
+    [InlineData("{\"c\":85}", 0.85)]
+    [InlineData("{\"c\":-3}", 0.0)]
+    [InlineData("{\"c\":5000}", 1.0)]
+    [InlineData("{\"c\":\"0.6\"}", 0.6)]
+    [InlineData("{\"c\":\"70%\"}", 0.7)]
+    [InlineData("{\"c\":0.333333}", 0.33)]
+    [InlineData("{\"c\":null}", 0.5)]
+    [InlineData("{}", 0.5)]
+    public void ReadConfidence_ClampsScalesAndRounds(string json, double expected)
+    {
+        using var doc = JsonDocument.Parse(json);
+        StubAgent.Confidence(doc.RootElement).ShouldBe((decimal)expected);
     }
 
     [Fact]
@@ -148,4 +224,5 @@ internal sealed class StubAgent(ILlmProvider llm, IClock clock)
     public override string Name => "StubAgent";
     protected override string PromptTemplate => "SERVICE:{{SERVICE}} INCIDENT:{{INCIDENT_ID}} ATTEMPT:{{ATTEMPT}} EVIDENCE:{{EVIDENCE}} FINDINGS:{{FINDINGS}}";
     public AgentResult CallFail(string reason) => Fail(reason);
+    public static decimal Confidence(JsonElement json) => ReadConfidence(json, "c", 0.5m);
 }

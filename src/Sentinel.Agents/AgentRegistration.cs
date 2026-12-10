@@ -22,18 +22,30 @@ public static class AgentRegistration
         var cfgAdapters = cfg.GetSection(SentinelAdapterOptions.SectionName)
             .Get<SentinelAdapterOptions>() ?? new SentinelAdapterOptions();
 
+        svcColl.AddOptions<OrchestrationOptions>()
+            .Bind(cfg.GetSection(OrchestrationOptions.SectionName))
+            .Validate(o => o.cfgMaxAttempts >= 1 && o.cfgMaxAgentRuns >= 1 && o.cfgVerifyPollSecs >= 1
+                           && o.cfgVerifyDeadlineSecs >= o.cfgVerifyPollSecs && o.cfgSandboxTimeoutSecs >= 1,
+                $"{OrchestrationOptions.SectionName} limits must be positive and the verify deadline must not be shorter than the poll interval")
+            .ValidateOnStart();
+
         if (cfgAdapters.Llm == AdapterMode.Real)
         {
             svcColl.AddOptions<GeminiOptions>()
                 .Bind(cfg.GetSection(GeminiOptions.SectionName))
+                .Validate(o => !o.Validate().Any(), $"{GeminiOptions.SectionName} is invalid")
                 .ValidateOnStart();
             svcColl.AddHttpClient<GeminiLlmProvider>();
-            svcColl.TryAddSingleton<ILlmProvider, GeminiLlmProvider>();
+            svcColl.TryAddTransient<ILlmProvider>(sp => sp.GetRequiredService<GeminiLlmProvider>());
         }
         else
         {
-            svcColl.TryAddSingleton<ILlmProvider, ReplayLlmProvider>();
+            svcColl.TryAddSingleton<ILlmProvider>(_ => new ReplayLlmProvider());
         }
+
+        svcColl.TryAddSingleton<IServiceDirectory, ConfiguredServiceDirectory>();
+        svcColl.TryAddSingleton<IIncidentLocator, UnwiredIncidentLocator>();
+        svcColl.TryAddSingleton<IDeploymentCatalog, UnwiredDeploymentCatalog>();
 
         if (cfgAdapters.Orchestrator == AdapterMode.Real)
             svcColl.TryAddScoped<IOrchestrator, IncidentOrchestrator>();
