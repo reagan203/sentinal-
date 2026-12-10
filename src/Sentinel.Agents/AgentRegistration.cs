@@ -36,12 +36,15 @@ public static class AgentRegistration
                 .Validate(o => !o.Validate().Any(), $"{GeminiOptions.SectionName} is invalid")
                 .ValidateOnStart();
             svcColl.AddHttpClient<GeminiLlmProvider>();
-            svcColl.TryAddTransient<ILlmProvider>(sp => sp.GetRequiredService<GeminiLlmProvider>());
+            svcColl.TryAddScoped<ILlmProvider>(sp => new MeteredLlmProvider(sp.GetRequiredService<GeminiLlmProvider>(), sp.GetRequiredService<LlmUsageMeter>()));
         }
         else
         {
-            svcColl.TryAddSingleton<ILlmProvider>(_ => new ReplayLlmProvider());
+            svcColl.TryAddSingleton(_ => new ReplayLlmProvider());
+            svcColl.TryAddScoped<ILlmProvider>(sp => new MeteredLlmProvider(sp.GetRequiredService<ReplayLlmProvider>(), sp.GetRequiredService<LlmUsageMeter>()));
         }
+
+        svcColl.TryAddScoped<LlmUsageMeter>();
 
         svcColl.TryAddSingleton<IServiceDirectory, ConfiguredServiceDirectory>();
         svcColl.TryAddSingleton<IIncidentLocator, UnwiredIncidentLocator>();

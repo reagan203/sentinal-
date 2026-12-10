@@ -10,6 +10,8 @@ public sealed partial class IncidentOrchestrator
 {
     private const int evtSummaryMax = 280;
     private const int evtTextMax = 500;
+    private const int agtModelMax = 100;
+    private const int prTextMax = 4000;
 
     private sealed record PendingEvent(string Type, object Payload);
 

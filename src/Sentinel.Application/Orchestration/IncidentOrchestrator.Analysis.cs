@@ -247,6 +247,7 @@ public sealed partial class IncidentOrchestrator
         evtPending.Add(new(IncidentEventTypes.AgentStarted, new { agentRunId = agtRun.Id, agent = agtName }));
         await CommitAsync(incData, evtPending, ct);
 
+        _llmMeter.Take();
         var durStart = Stopwatch.GetTimestamp();
         AgentResult agtResult;
         try
@@ -263,8 +264,12 @@ public sealed partial class IncidentOrchestrator
             agtResult = new AgentResult(agtName, false, $"{agtName} threw {ex.GetType().Name}: {ex.Message}", [], [], []);
         }
 
+        var llmUsage = _llmMeter.Take();
         agtRun.Status = agtResult.Succeeded ? AgentRunStatus.Succeeded : AgentRunStatus.Failed;
         agtRun.DurationMs = (long)Stopwatch.GetElapsedTime(durStart).TotalMilliseconds;
+        agtRun.Model = Clip(llmUsage.Model, agtModelMax);
+        agtRun.InputTokens = llmUsage.InputTokens;
+        agtRun.OutputTokens = llmUsage.OutputTokens;
         agtRun.Output = JsonSerializer.Serialize(new
         {
             agtResult.Succeeded,

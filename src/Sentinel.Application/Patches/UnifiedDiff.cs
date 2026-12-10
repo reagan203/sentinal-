@@ -105,7 +105,22 @@ public sealed partial record UnifiedDiff(
                 continue;
             }
 
-            if (rpoLine.StartsWith("diff --git ", StringComparison.Ordinal) || rpoLine.StartsWith("index ", StringComparison.Ordinal))
+            if (rpoLine.StartsWith("diff --git ", StringComparison.Ordinal))
+            {
+                var rpoGit = GitHeader().Match(rpoLine);
+                if (!rpoGit.Success || rpoGit.Groups["old"].Value != rpoGit.Groups["new"].Value)
+                {
+                    rpoProblems.Add($"Line {i + 1}: diff --git header must name one unquoted path on both sides");
+                    continue;
+                }
+
+                var rpoGitPath = rpoGit.Groups["new"].Value;
+                if (!rpoFiles.Contains(rpoGitPath, StringComparer.Ordinal))
+                    rpoFiles.Add(rpoGitPath);
+                continue;
+            }
+
+            if (rpoLine.StartsWith("index ", StringComparison.Ordinal))
                 continue;
 
             if (rpoLine.StartsWith("new file mode ", StringComparison.Ordinal) || rpoLine.StartsWith("deleted file mode ", StringComparison.Ordinal))
@@ -163,6 +178,9 @@ public sealed partial record UnifiedDiff(
         return rpoPath;
     }
 
-    [GeneratedRegex(@"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^@@ -(\d{1,7})(?:,(\d{1,7}))? \+(\d{1,7})(?:,(\d{1,7}))? @@", RegexOptions.CultureInvariant)]
     private static partial Regex HunkHeader();
+
+    [GeneratedRegex(@"^diff --git a/(?<old>[^\s""]+) b/(?<new>[^\s""]+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex GitHeader();
 }

@@ -51,6 +51,7 @@ public sealed class DevTwoContracts
             Substitute.For<IDeploymentCatalog>(),
             Substitute.For<IIncidentLocator>(),
             new ConfiguredServiceDirectory(Options.Create(new OrchestrationOptions())),
+            new LlmUsageMeter(),
             new ManualClock(),
             Options.Create(new OrchestrationOptions()),
             NullLogger<IncidentOrchestrator>.Instance);

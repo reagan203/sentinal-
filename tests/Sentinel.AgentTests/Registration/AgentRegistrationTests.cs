@@ -56,7 +56,8 @@ public sealed class AgentRegistrationTests
         scope.ServiceProvider.GetServices<IIncidentAgent>().Select(a => a.Name).ShouldBe(
             [AgentNames.Investigation, AgentNames.Diagnosis, AgentNames.CodeAnalysis, AgentNames.Remediation, AgentNames.Verification], ignoreOrder: true);
         sp.GetRequiredService<IDeploymentVerifier>().ShouldBeOfType<DeploymentVerifier>();
-        sp.GetRequiredService<ILlmProvider>().ShouldBeOfType<ReplayLlmProvider>();
+        scope.ServiceProvider.GetRequiredService<ILlmProvider>().ShouldBeOfType<MeteredLlmProvider>();
+        sp.GetRequiredService<ReplayLlmProvider>().ShouldNotBeNull();
     }
 
     [Fact]
@@ -64,7 +65,9 @@ public sealed class AgentRegistrationTests
     public void RealLlm_WithKey_ResolvesGemini()
     {
         using var sp = Build(new() { ["Sentinel:Adapters:Llm"] = "Real", ["Sentinel:Gemini:cfgApiKey"] = "k" });
-        sp.GetRequiredService<ILlmProvider>().ShouldBeOfType<GeminiLlmProvider>();
+        using var scope = sp.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ILlmProvider>().ShouldBeOfType<MeteredLlmProvider>();
+        scope.ServiceProvider.GetRequiredService<GeminiLlmProvider>().ShouldNotBeNull();
     }
 
     [Fact]

@@ -82,6 +82,17 @@ public sealed class GeminiLlmProviderTests
     }
 
     [Theory]
+    [Trait("Id", "AI-G03b")]
+    [InlineData("https://generativelanguage.googleapis.com/v1beta")]
+    [InlineData("https://generativelanguage.googleapis.com/v1beta/")]
+    public async Task Endpoint_WithOrWithoutTrailingSlash_KeepsVersionPath(string endpoint)
+    {
+        var (sut, h) = Make(new GeminiOptions { cfgApiKey = "k", cfgModel = "m", cfgEndpoint = endpoint }, Json(HttpStatusCode.OK, Answer("{}")));
+        await Call(sut);
+        h.Requests[0].RequestUri!.ToString().ShouldBe("https://generativelanguage.googleapis.com/v1beta/models/m:generateContent");
+    }
+
+    [Theory]
     [Trait("Id", "AI-G04")]
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.ServiceUnavailable)]

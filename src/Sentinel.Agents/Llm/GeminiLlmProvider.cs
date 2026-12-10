@@ -27,7 +27,7 @@ public sealed partial class GeminiLlmProvider : ILlmProvider
 
     public async Task<LlmResponse> CompleteAsync(LlmRequest llmReq, CancellationToken ct)
     {
-        var llmUri = new Uri(new Uri(_cfgOpts.cfgEndpoint), $"models/{Uri.EscapeDataString(_cfgOpts.cfgModel)}:generateContent");
+        var llmUri = new Uri(new Uri(_cfgOpts.cfgEndpoint.EndsWith('/') ? _cfgOpts.cfgEndpoint : _cfgOpts.cfgEndpoint + "/"), $"models/{Uri.EscapeDataString(_cfgOpts.cfgModel)}:generateContent");
         var llmBody = new GeminiRequest(
             Contents: [new GeminiContent("user", [new GeminiPart(llmReq.Prompt)])],
             GenerationConfig: new GeminiGenerationConfig(_cfgOpts.cfgMaxTkn, _cfgOpts.cfgTemperature, "application/json"));

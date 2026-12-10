@@ -143,6 +143,7 @@ public sealed class OrchestrationHarness
     public ScriptedVerifier Verifier { get; } = new();
     public ManualClock Clock { get; } = new();
     public InMemoryDirectory Directory { get; }
+    public LlmUsageMeter Meter { get; } = new();
     public OrchestrationOptions Options { get; }
     public ScriptedAgent Investigation { get; }
     public ScriptedAgent Diagnosis { get; }
@@ -154,6 +155,7 @@ public sealed class OrchestrationHarness
         Store, Events, Jobs, agents ?? [Investigation, Diagnosis, CodeAnalysis, Remediation],
         Sandbox, Gateway, Verifier, Directory, Directory,
         new ConfiguredServiceDirectory(Microsoft.Extensions.Options.Options.Create(Options)),
+        Meter,
         Clock, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<IncidentOrchestrator>.Instance);
 
     public async Task<Guid> NewIncidentAsync(IncidentState state = IncidentState.Detected)

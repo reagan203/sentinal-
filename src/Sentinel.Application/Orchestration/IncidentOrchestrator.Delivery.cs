@@ -182,7 +182,7 @@ public sealed partial class IncidentOrchestrator
         }
 
         if (IsEnvironment(depFacts, _cfgOpts.cfgStagingEnvironment)
-            && incData.State is IncidentState.PullRequestOpened or IncidentState.CIRunning or IncidentState.DeployingStaging)
+            && incData.State is IncidentState.PullRequestOpened or IncidentState.CIRunning or IncidentState.DeployingStaging or IncidentState.VerifyingStaging)
         {
             AdvanceAlong(incData, evtPending,
                 (IncidentState.CIRunning, "CI started on the fix branch"),
@@ -190,7 +190,7 @@ public sealed partial class IncidentOrchestrator
                 (IncidentState.VerifyingStaging, $"Staging deployment {depFacts.Version} recorded; verifying"));
         }
         else if (IsEnvironment(depFacts, _cfgOpts.cfgProductionEnvironment)
-            && incData.State is IncidentState.VerifyingStaging or IncidentState.AwaitingProductionApproval or IncidentState.DeployingProduction)
+            && incData.State is IncidentState.VerifyingStaging or IncidentState.AwaitingProductionApproval or IncidentState.DeployingProduction or IncidentState.VerifyingRecovery)
         {
             AdvanceAlong(incData, evtPending,
                 (IncidentState.AwaitingProductionApproval, "Staging verified by the deployment gate"),
@@ -355,8 +355,8 @@ public sealed partial class IncidentOrchestrator
 
     private static string BuildPrBody(Incident incData, Remediation remData)
     {
-        var fndRoot = incData.Findings.LastOrDefault(f => f.Kind == FindingKind.RootCause)?.Description ?? "See the investigation findings.";
-        var fndLocation = incData.Findings.LastOrDefault(f => f.Kind == FindingKind.CodeLocation)?.Description;
+        var fndRoot = Clip(incData.Findings.LastOrDefault(f => f.Kind == FindingKind.RootCause)?.Description ?? "See the investigation findings.", prTextMax);
+        var fndLocation = incData.Findings.LastOrDefault(f => f.Kind == FindingKind.CodeLocation)?.Description is { } fndLoc ? Clip(fndLoc.Replace("`", "'", StringComparison.Ordinal), 300) : null;
         var vldLatest = remData.ValidationRuns.OrderByDescending(v => v.ExecutedAt).FirstOrDefault();
         var vldSummary = vldLatest is null
             ? "No sandbox run recorded."
@@ -370,11 +370,11 @@ public sealed partial class IncidentOrchestrator
             {(fndLocation is null ? string.Empty : $"\nLocation: `{fndLocation}`\n")}
             ## Change
 
-            {remData.Explanation}
+            {Clip(remData.Explanation, prTextMax)}
 
             ## Risk
 
-            {(string.IsNullOrWhiteSpace(remData.Risks) ? "None identified." : remData.Risks)}
+            {(string.IsNullOrWhiteSpace(remData.Risks) ? "None identified." : Clip(remData.Risks, prTextMax))}
 
             ## Sandbox
 

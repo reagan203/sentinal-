@@ -37,6 +37,7 @@ public static class PatchPolicy
         if (rpoPath.StartsWith('/') || rpoPath.Contains(':', StringComparison.Ordinal) || rpoPath.StartsWith('~'))
             return "absolute paths are not allowed";
         if (rpoPath.Any(char.IsControl)) return "control characters are not allowed";
+        if (rpoPath.Any(char.IsWhiteSpace)) return "whitespace is not allowed";
 
         var rpoSegments = rpoPath.Split('/');
         if (rpoSegments.Any(s => s is "" or "." or ".."))

@@ -208,7 +208,7 @@ public sealed class IncidentOrchestratorTests
 
     [Fact]
     [Trait("Id", "AI-T83")]
-    public async Task InvalidPatch_FromAgent_RetriesThenEscalatesAtMax()
+    public async Task InvalidPatch_FromAgent_EscalatesWithoutReachingSandbox()
     {
         var h = new OrchestrationHarness();
         h.Remediation.Default = _ => Proposal("--- a/demo/PaymentsApi/Payments.csproj\n+++ b/demo/PaymentsApi/Payments.csproj\n@@ -1,1 +1,1 @@\n-a\n+b\n");
@@ -460,6 +460,63 @@ public sealed class IncidentOrchestratorTests
 
         await h.DeployAsync(id, "production", DeploymentType.Rollback);
         h.State(id).ShouldBe(IncidentState.Escalated);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T99b")]
+    public async Task RecoveryFailed_ThenHotfixRedeploy_IsReverified_AndResolves()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        await h.DeployAsync(id, "staging");
+        await h.RunAsync(id);
+        await h.DeployAsync(id, "production");
+        h.Verifier.Then(VerificationResultKind.Failed);
+        await h.RunAsync(id);
+        h.State(id).ShouldBe(IncidentState.VerifyingRecovery);
+
+        h.Clock.Advance(TimeSpan.FromMinutes(5));
+        var hotfix = await h.DeployAsync(id, "production");
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.Resolved);
+        h.Verifier.Calls.Last().ShouldBe(hotfix.Id);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T99c")]
+    public async Task StagingRedeploy_WhileVerifying_VerifiesNewestDeployment()
+    {
+        var h = new OrchestrationHarness();
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+        await h.CiAsync(id, PipelineConclusion.Success);
+        await h.DeployAsync(id, "staging");
+        h.Clock.Advance(TimeSpan.FromSeconds(30));
+        var second = await h.DeployAsync(id, "staging");
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.AwaitingProductionApproval);
+        h.Verifier.Calls.ShouldBe([second.Id]);
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T99d")]
+    public async Task PullRequestBody_IsBounded_AndCarriesMarker()
+    {
+        var h = new OrchestrationHarness();
+        h.CodeAnalysis.Default = ctx => Ok(AgentNames.CodeAnalysis, "found",
+            Finding(FindingKind.RootCause, ctx, new string('r', 50_000)),
+            Finding(FindingKind.CodeLocation, ctx, "demo/PaymentsApi/src/Services/PaymentProcessor.cs:Process`Async lines 40-44"));
+        var id = await h.AwaitingApprovalAsync();
+        await h.ApproveAsync(id);
+
+        var body = h.Gateway.Opened.ShouldHaveSingleItem().Body;
+        body.Length.ShouldBeLessThan(10_000);
+        body.ShouldContain($"sentinel:remediation={h.Latest(id).Id}");
+        body.ShouldNotContain("Process`Async");
     }
 
     [Fact]

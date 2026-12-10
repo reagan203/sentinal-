@@ -88,6 +88,8 @@ public sealed class UnifiedDiffTests
     [InlineData("diff --git a/x b/x\nnew file mode 120000\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+/etc/passwd\n")]
     [InlineData("diff --git a/x b/x\nsimilarity index 90%\ncopy from x\ncopy to y\n")]
     [InlineData("diff --git a/x b/x\nnew file mode 160000\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+Subproject commit abc\n")]
+    [InlineData("--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -99999999999 +1 @@\n-a\n+b\n")]
+    [InlineData("diff --git a/demo/PaymentsApi/src/A.cs b/demo/PaymentsApi/src/B.cs\n--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1 +1 @@\n-a\n+b\n")]
     public void Parse_Malformed_OrDangerous_IsNotWellFormed(string? diff)
     {
         UnifiedDiff.Parse(diff).IsWellFormed.ShouldBeFalse();
@@ -130,7 +132,20 @@ public sealed class PatchPolicyTests
     [InlineData("demo/PaymentsApi/src/NuGet.Config")]
     [InlineData("demo/PaymentsApi/src/global.json")]
     [InlineData("demo/PaymentsApi/src/A\u0000.cs")]
+    [InlineData("demo/PaymentsApi/src/My File.cs")]
+    [InlineData("demo/PaymentsApi/src/A.cs\t")]
     public void RejectedPaths(string? path) => PatchPolicy.IsAllowedPath(path).ShouldBeFalse();
+
+    [Fact]
+    [Trait("Id", "AI-P11b")]
+    public void Evaluate_GitHeaderOnlySection_ForForbiddenPath_IsRejected()
+    {
+        var verdict = PatchPolicy.Evaluate(
+            "--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1 +1 @@\n-a\n+b\n" +
+            "diff --git a/.github/workflows/evil.yml b/.github/workflows/evil.yml\nnew file mode 100644\nindex 0000000..e69de29\n");
+        verdict.IsAllowed.ShouldBeFalse();
+        verdict.Diff.Files.ShouldContain(".github/workflows/evil.yml");
+    }
 
     [Fact]
     [Trait("Id", "AI-P12")]

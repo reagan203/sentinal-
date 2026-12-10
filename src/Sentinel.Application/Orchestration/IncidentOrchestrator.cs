@@ -18,6 +18,7 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
     private readonly IDeploymentCatalog _depCatalog;
     private readonly IIncidentLocator _incLocator;
     private readonly IServiceDirectory _svcDirectory;
+    private readonly LlmUsageMeter _llmMeter;
     private readonly IClock _tsClock;
     private readonly OrchestrationOptions _cfgOpts;
     private readonly ILogger<IncidentOrchestrator> _orchLogger;
@@ -33,6 +34,7 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
         IDeploymentCatalog depCatalog,
         IIncidentLocator incLocator,
         IServiceDirectory svcDirectory,
+        LlmUsageMeter llmMeter,
         IClock tsClock,
         IOptions<OrchestrationOptions> cfgOpts,
         ILogger<IncidentOrchestrator> orchLogger)
@@ -47,6 +49,7 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
         _depCatalog = depCatalog;
         _incLocator = incLocator;
         _svcDirectory = svcDirectory;
+        _llmMeter = llmMeter;
         _tsClock = tsClock;
         _cfgOpts = cfgOpts.Value;
         _orchLogger = orchLogger;
