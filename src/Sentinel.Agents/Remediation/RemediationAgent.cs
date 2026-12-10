@@ -6,18 +6,14 @@ using Sentinel.Domain.Entities;
 
 namespace Sentinel.Agents.Remediation;
 
-/// <summary>
-/// Generates a unified diff patch for the identified code location.
-/// The diff must stay within the 200-line cap and the allowed path allowlist.
-/// </summary>
 public sealed class RemediationAgent : AgentBase
 {
-    private readonly IRepositoryReader _repo;
+    private readonly IRepositoryReader _rpoReader;
 
-    public RemediationAgent(ILlmProvider llm, IClock clock, IRepositoryReader repo,
-        ILogger<RemediationAgent> logger) : base(llm, clock, logger)
+    public RemediationAgent(ILlmProvider agtLlm, IClock tsClock, IRepositoryReader rpoReader,
+        ILogger<RemediationAgent> agtLogger) : base(agtLlm, tsClock, agtLogger)
     {
-        _repo = repo;
+        _rpoReader = rpoReader;
     }
 
     public override string Name => "RemediationAgent";
@@ -60,117 +56,109 @@ public sealed class RemediationAgent : AgentBase
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var evidence = new List<EvidenceItem>();
+        var evtItems = new List<EvidenceItem>();
 
-        // Find the code location finding
-        var codeLocation = ctx.PreviousFindings.FirstOrDefault(f => f.Kind == FindingKind.CodeLocation);
-        var fileContent = string.Empty;
-        var filePath = string.Empty;
+        var fndCodeLocation = ctx.PreviousFindings.FirstOrDefault(f => f.Kind == FindingKind.CodeLocation);
+        var rpoFileContent = string.Empty;
+        var rpoFilePath = string.Empty;
 
-        if (codeLocation is not null)
+        if (fndCodeLocation is not null)
         {
-            // Extract file path from "file:method lines X-Y" format
-            var parts = codeLocation.Description.Split(':');
-            if (parts.Length >= 1)
+            var rpoParts = fndCodeLocation.Description.Split(':');
+            if (rpoParts.Length >= 1)
             {
-                filePath = parts[0].Trim();
-                var file = await _repo.GetFileAsync(ctx.RepositoryId, filePath, null, ct);
-                if (file is not null)
+                rpoFilePath = rpoParts[0].Trim();
+                var rpoFile = await _rpoReader.GetFileAsync(ctx.RepositoryId, rpoFilePath, null, ct);
+                if (rpoFile is not null)
                 {
-                    fileContent = file.Content;
-                    evidence.Add(MakeEvidence(ctx, EvidenceType.CodeRef, "github", $"file:{filePath}",
-                        new { path = filePath, blobSha = file.BlobSha, lineCount = fileContent.Split('\n').Length }));
+                    rpoFileContent = rpoFile.Content;
+                    evtItems.Add(MakeEvidence(ctx, EvidenceType.CodeRef, "github", $"file:{rpoFilePath}",
+                        new { path = rpoFilePath, blobSha = rpoFile.BlobSha, lineCount = rpoFileContent.Split('\n').Length }));
                 }
             }
         }
 
-        var prompt = BuildPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evidence] })
-            .Replace("{{FILE_CONTENT}}", Truncate(fileContent, 3000));
+        var llmPrompt = BuildPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] })
+            .Replace("{{FILE_CONTENT}}", Truncate(rpoFileContent, 3000));
 
-        var request = new LlmRequest(Name, prompt);
-        LlmResponse response;
+        var llmReq = new LlmRequest(Name, llmPrompt);
+        LlmResponse llmResp;
         try
         {
-            response = await Llm.CompleteAsync(request, ct);
+            llmResp = await _agtLlm.CompleteAsync(llmReq, ct);
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
-            return new AgentResult(Name, false, $"LLM call failed: {ex.Message}", evidence, [], []);
+            _agtLogger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
+            return new AgentResult(Name, false, $"LLM call failed: {ex.Message}", evtItems, [], []);
         }
 
-        var llmResult = ParseResponse(response, ctx);
+        var llmResult = ParseResponse(llmResp, ctx);
 
-        // Validate the diff against our path allowlist (AI-side complement to DiffPolicy)
         if (llmResult.Succeeded)
         {
-            var diff = ExtractDiff(response.Content);
-            if (!IsAllowedDiff(diff))
+            var rpoDiff = ExtractDiff(llmResp.Content);
+            if (!IsAllowedDiff(rpoDiff))
             {
-                Logger.LogWarning("RemediationAgent generated a diff that violates path policy");
-                return new AgentResult(Name, false, "Generated diff violates path allowlist policy", evidence, [], []);
+                _agtLogger.LogWarning("RemediationAgent generated a diff that violates path policy");
+                return new AgentResult(Name, false, "Generated diff violates path allowlist policy", evtItems, [], []);
             }
         }
 
-        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evidence, llmResult.Findings, llmResult.NextActions);
+        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evtItems, llmResult.Findings, llmResult.NextActions);
     }
 
     protected override string BuildPrompt(AgentContext ctx)
     {
-        var base1 = base.BuildPrompt(ctx);
-        return base1.Replace("{{FILE_CONTENT}}", "(injected)");
+        var llmBase = base.BuildPrompt(ctx);
+        return llmBase.Replace("{{FILE_CONTENT}}", "(injected)");
     }
 
-    protected override AgentResult BuildResult(JsonElement json, LlmResponse response, AgentContext ctx)
+    protected override AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
     {
-        var succeeded = json.TryGetProperty("succeeded", out var s) && s.GetBoolean();
-        var summary = json.TryGetProperty("summary", out var sum) ? sum.GetString() ?? string.Empty : string.Empty;
-        var nextActions = json.TryGetProperty("next_actions", out var na)
+        var agtSucceeded = llmJson.TryGetProperty("succeeded", out var s) && s.GetBoolean();
+        var agtNextActions = llmJson.TryGetProperty("next_actions", out var na)
             ? na.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList()
             : new List<string>();
 
-        // The diff is extracted by the orchestrator from the raw LLM content
-        return new AgentResult(Name, succeeded, response.Content, [], [], nextActions);
+        return new AgentResult(Name, agtSucceeded, llmResp.Content, [], [], agtNextActions);
     }
 
-    private static string ExtractDiff(string content)
+    private static string ExtractDiff(string llmContent)
     {
         try
         {
-            var json = JsonDocument.Parse(content.Trim().TrimStart('`').TrimEnd('`'));
-            if (json.RootElement.TryGetProperty("diff", out var d))
-                return d.GetString() ?? string.Empty;
+            var llmJson = JsonDocument.Parse(llmContent.Trim().TrimStart('`').TrimEnd('`'));
+            if (llmJson.RootElement.TryGetProperty("diff", out var rpoDiff))
+                return rpoDiff.GetString() ?? string.Empty;
         }
         catch { }
-        return content;
+        return llmContent;
     }
 
-    private static bool IsAllowedDiff(string diff)
+    private static bool IsAllowedDiff(string rpoDiff)
     {
-        if (string.IsNullOrWhiteSpace(diff)) return false;
+        if (string.IsNullOrWhiteSpace(rpoDiff)) return false;
 
-        var lines = diff.Split('\n');
-        var totalChangedLines = lines.Count(l => l.StartsWith('+') || l.StartsWith('-'));
-        if (totalChangedLines > 200)
-        {
+        var rpoLines = rpoDiff.Split('\n');
+        var durChangedLines = rpoLines.Count(l => l.StartsWith('+') || l.StartsWith('-'));
+        if (durChangedLines > 200)
             return false;
-        }
 
-        foreach (var line in lines.Where(l => l.StartsWith("--- ") || l.StartsWith("+++ ")))
+        foreach (var rpoLine in rpoLines.Where(l => l.StartsWith("--- ") || l.StartsWith("+++ ")))
         {
-            var path = line[4..].Trim();
-            if (path == "/dev/null") continue;
-            // Strip a/ or b/ git diff prefix
-            if (path.StartsWith("a/") || path.StartsWith("b/")) path = path[2..];
+            var rpoPath = rpoLine[4..].Trim();
+            if (rpoPath == "/dev/null") continue;
+            if (rpoPath.StartsWith("a/") || rpoPath.StartsWith("b/")) rpoPath = rpoPath[2..];
 
-            if (!path.StartsWith("demo/PaymentsApi/src/") && !path.StartsWith("demo/PaymentsApi/tests/"))
+            if (!rpoPath.StartsWith("demo/PaymentsApi/src/") && !rpoPath.StartsWith("demo/PaymentsApi/tests/"))
                 return false;
 
-            if (path.Contains("..")) return false;
+            if (rpoPath.Contains("..")) return false;
 
-            var lower = path.ToLowerInvariant();
-            if (lower.EndsWith(".csproj") || lower.EndsWith(".props") || lower.EndsWith(".targets") ||
-                lower.EndsWith("packages.lock.json") || lower.EndsWith("nuget.config") || lower.EndsWith("global.json"))
+            var rpoPathLower = rpoPath.ToLowerInvariant();
+            if (rpoPathLower.EndsWith(".csproj") || rpoPathLower.EndsWith(".props") || rpoPathLower.EndsWith(".targets") ||
+                rpoPathLower.EndsWith("packages.lock.json") || rpoPathLower.EndsWith("nuget.config") || rpoPathLower.EndsWith("global.json"))
                 return false;
         }
 

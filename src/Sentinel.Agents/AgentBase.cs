@@ -8,18 +8,17 @@ using Sentinel.Domain.Entities;
 
 namespace Sentinel.Agents;
 
-/// <summary>Base class for all incident agents. Loads the versioned prompt, calls the LLM once, parses JSON.</summary>
 public abstract class AgentBase : IIncidentAgent
 {
-    protected readonly ILlmProvider Llm;
-    protected readonly IClock Clock;
-    protected readonly ILogger Logger;
+    protected readonly ILlmProvider _agtLlm;
+    protected readonly IClock _tsClock;
+    protected readonly ILogger _agtLogger;
 
-    protected AgentBase(ILlmProvider llm, IClock clock, ILogger logger)
+    protected AgentBase(ILlmProvider agtLlm, IClock tsClock, ILogger agtLogger)
     {
-        Llm = llm;
-        Clock = clock;
-        Logger = logger;
+        _agtLlm = agtLlm;
+        _tsClock = tsClock;
+        _agtLogger = agtLogger;
     }
 
     public abstract string Name { get; }
@@ -28,30 +27,30 @@ public abstract class AgentBase : IIncidentAgent
 
     public virtual async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var prompt = BuildPrompt(ctx);
-        var request = new LlmRequest(Name, prompt);
+        var llmPrompt = BuildPrompt(ctx);
+        var llmReq = new LlmRequest(Name, llmPrompt);
 
-        LlmResponse response;
+        LlmResponse llmResp;
         try
         {
-            response = await Llm.CompleteAsync(request, ct);
+            llmResp = await _agtLlm.CompleteAsync(llmReq, ct);
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
+            _agtLogger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
             return Fail($"LLM call failed: {ex.Message}");
         }
 
-        return ParseResponse(response, ctx);
+        return ParseResponse(llmResp, ctx);
     }
 
     protected virtual string BuildPrompt(AgentContext ctx)
     {
-        var evidenceSummary = ctx.Evidence.Count == 0
+        var evtSummary = ctx.Evidence.Count == 0
             ? "(none yet)"
             : string.Join("\n", ctx.Evidence.Take(20).Select(e => $"- [{e.Type}] {e.Source}: {Truncate(e.Content, 200)}"));
 
-        var findingsSummary = ctx.PreviousFindings.Count == 0
+        var fndSummary = ctx.PreviousFindings.Count == 0
             ? "(none yet)"
             : string.Join("\n", ctx.PreviousFindings.Select(f => $"- [{f.Kind}] {f.Description} (confidence: {f.Confidence:P0})"));
 
@@ -59,54 +58,52 @@ public abstract class AgentBase : IIncidentAgent
             .Replace("{{SERVICE}}", ctx.ServiceName)
             .Replace("{{INCIDENT_ID}}", ctx.IncidentId.ToString())
             .Replace("{{ATTEMPT}}", ctx.Attempt.ToString())
-            .Replace("{{EVIDENCE}}", evidenceSummary)
-            .Replace("{{FINDINGS}}", findingsSummary);
+            .Replace("{{EVIDENCE}}", evtSummary)
+            .Replace("{{FINDINGS}}", fndSummary);
     }
 
-    protected virtual AgentResult ParseResponse(LlmResponse response, AgentContext ctx)
+    protected virtual AgentResult ParseResponse(LlmResponse llmResp, AgentContext ctx)
     {
         try
         {
-            var content = response.Content.Trim();
-            // Strip markdown code fences if present
-            if (content.StartsWith("```json")) content = content[7..];
-            if (content.StartsWith("```")) content = content[3..];
-            if (content.EndsWith("```")) content = content[..^3];
+            var llmContent = llmResp.Content.Trim();
+            if (llmContent.StartsWith("```json")) llmContent = llmContent[7..];
+            if (llmContent.StartsWith("```")) llmContent = llmContent[3..];
+            if (llmContent.EndsWith("```")) llmContent = llmContent[..^3];
 
-            var json = JsonDocument.Parse(content.Trim());
-            return BuildResult(json.RootElement, response, ctx);
+            var llmJson = JsonDocument.Parse(llmContent.Trim());
+            return BuildResult(llmJson.RootElement, llmResp, ctx);
         }
         catch (JsonException ex)
         {
-            Logger.LogWarning(ex, "Agent {Name} failed to parse LLM JSON response", Name);
-            // Return a best-effort result from plain text
-            return new AgentResult(Name, true, response.Content, [], [], []);
+            _agtLogger.LogWarning(ex, "Agent {Name} failed to parse LLM JSON response", Name);
+            return new AgentResult(Name, true, llmResp.Content, [], [], []);
         }
     }
 
-    protected virtual AgentResult BuildResult(JsonElement json, LlmResponse response, AgentContext ctx)
+    protected virtual AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
     {
-        var succeeded = json.TryGetProperty("succeeded", out var s) && s.GetBoolean();
-        var summary = json.TryGetProperty("summary", out var sum) ? sum.GetString() ?? Name : Name;
-        var nextActions = json.TryGetProperty("next_actions", out var na)
+        var agtSucceeded = llmJson.TryGetProperty("succeeded", out var s) && s.GetBoolean();
+        var agtSummary = llmJson.TryGetProperty("summary", out var sum) ? sum.GetString() ?? Name : Name;
+        var agtNextActions = llmJson.TryGetProperty("next_actions", out var na)
             ? na.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList()
             : new List<string>();
 
-        return new AgentResult(Name, succeeded, summary, [], [], nextActions);
+        return new AgentResult(Name, agtSucceeded, agtSummary, [], [], agtNextActions);
     }
 
-    protected static AgentResult Fail(string reason) =>
-        new(string.Empty, false, reason, [], [], []);
+    protected static AgentResult Fail(string agtReason) =>
+        new(string.Empty, false, agtReason, [], [], []);
 
-    protected EvidenceItem MakeEvidence(AgentContext ctx, EvidenceType type, string source, string toolCallId, object content) =>
-        new(Guid.NewGuid(), ctx.IncidentId, type, source, toolCallId, JsonSerializer.Serialize(content), Clock.UtcNow);
+    protected EvidenceItem MakeEvidence(AgentContext ctx, EvidenceType evtType, string evtSource, string evtToolCallId, object evtContent) =>
+        new(Guid.NewGuid(), ctx.IncidentId, evtType, evtSource, evtToolCallId, JsonSerializer.Serialize(evtContent), _tsClock.UtcNow);
 
     protected static string Truncate(string s, int max) =>
         s.Length <= max ? s : s[..max] + "…";
 
-    protected static string PromptHash(string prompt)
+    protected static string PromptHash(string llmPrompt)
     {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(prompt));
-        return Convert.ToHexString(hash)[..16].ToLowerInvariant();
+        var tknHash = SHA256.HashData(Encoding.UTF8.GetBytes(llmPrompt));
+        return Convert.ToHexString(tknHash)[..16].ToLowerInvariant();
     }
 }

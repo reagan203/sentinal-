@@ -6,18 +6,14 @@ using Sentinel.Domain.Entities;
 
 namespace Sentinel.Agents.CodeAnalysis;
 
-/// <summary>
-/// Reads recent commits and diffs to identify the faulty file, method, and introducing commit.
-/// Produces FindingKind.RootCause and FindingKind.CodeLocation items.
-/// </summary>
 public sealed class CodeAnalysisAgent : AgentBase
 {
-    private readonly IRepositoryReader _repo;
+    private readonly IRepositoryReader _rpoReader;
 
-    public CodeAnalysisAgent(ILlmProvider llm, IClock clock, IRepositoryReader repo,
-        ILogger<CodeAnalysisAgent> logger) : base(llm, clock, logger)
+    public CodeAnalysisAgent(ILlmProvider agtLlm, IClock tsClock, IRepositoryReader rpoReader,
+        ILogger<CodeAnalysisAgent> agtLogger) : base(agtLlm, tsClock, agtLogger)
     {
-        _repo = repo;
+        _rpoReader = rpoReader;
     }
 
     public override string Name => "CodeAnalysisAgent";
@@ -65,80 +61,76 @@ public sealed class CodeAnalysisAgent : AgentBase
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var evidence = new List<EvidenceItem>();
+        var evtItems = new List<EvidenceItem>();
 
-        // Fetch recent commits
-        var commits = await _repo.GetRecentCommitsAsync(ctx.RepositoryId, 10, ct);
-        var commitsText = string.Join("\n", commits.Select(c =>
+        var rpoCommits = await _rpoReader.GetRecentCommitsAsync(ctx.RepositoryId, 10, ct);
+        var rpoCommitsText = string.Join("\n", rpoCommits.Select(c =>
             $"  {c.Sha[..8]} {c.Message} ({c.Author}, {c.CommittedAt:yyyy-MM-dd})\n" +
             $"    Files: {string.Join(", ", c.ChangedFiles.Take(5))}"));
 
-        evidence.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", "commits:recent",
-            new { count = commits.Count, commits = commits.Select(c => new { c.Sha, c.Message, c.Author, c.CommittedAt, c.ChangedFiles }) }));
+        evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", "commits:recent",
+            new { count = rpoCommits.Count, commits = rpoCommits.Select(c => new { c.Sha, c.Message, c.Author, c.CommittedAt, c.ChangedFiles }) }));
 
-        // Fetch diff of the most recent commit touching PaymentsApi
-        var suspiciousCommit = commits.FirstOrDefault(c => c.ChangedFiles.Any(f => f.Contains("PaymentsApi")));
-        var diffText = "(no relevant commit found)";
-        if (suspiciousCommit is not null)
+        var rpoSuspiciousCommit = rpoCommits.FirstOrDefault(c => c.ChangedFiles.Any(f => f.Contains("PaymentsApi")));
+        var rpoDiffText = "(no relevant commit found)";
+        if (rpoSuspiciousCommit is not null)
         {
-            diffText = await _repo.GetCommitDiffAsync(ctx.RepositoryId, suspiciousCommit.Sha, ct);
-            evidence.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", $"diff:{suspiciousCommit.Sha}",
-                new { sha = suspiciousCommit.Sha, message = suspiciousCommit.Message, diff = Truncate(diffText, 2000) }));
+            rpoDiffText = await _rpoReader.GetCommitDiffAsync(ctx.RepositoryId, rpoSuspiciousCommit.Sha, ct);
+            evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", $"diff:{rpoSuspiciousCommit.Sha}",
+                new { sha = rpoSuspiciousCommit.Sha, message = rpoSuspiciousCommit.Message, diff = Truncate(rpoDiffText, 2000) }));
         }
 
-        // Build the prompt with injected code context
-        var prompt = BuildPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evidence] })
-            .Replace("{{COMMITS}}", commitsText.Length > 0 ? commitsText : "(none)")
-            .Replace("{{DIFF}}", Truncate(diffText, 3000));
+        var llmPrompt = BuildPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] })
+            .Replace("{{COMMITS}}", rpoCommitsText.Length > 0 ? rpoCommitsText : "(none)")
+            .Replace("{{DIFF}}", Truncate(rpoDiffText, 3000));
 
-        var request = new LlmRequest(Name, prompt);
-        LlmResponse response;
+        var llmReq = new LlmRequest(Name, llmPrompt);
+        LlmResponse llmResp;
         try
         {
-            response = await Llm.CompleteAsync(request, ct);
+            llmResp = await _agtLlm.CompleteAsync(llmReq, ct);
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
-            return new AgentResult(Name, false, $"LLM call failed: {ex.Message}", evidence, [], []);
+            _agtLogger.LogWarning(ex, "Agent {Name} LLM call failed", Name);
+            return new AgentResult(Name, false, $"LLM call failed: {ex.Message}", evtItems, [], []);
         }
 
-        var llmResult = ParseResponse(response, ctx);
-        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evidence, llmResult.Findings, llmResult.NextActions);
+        var llmResult = ParseResponse(llmResp, ctx);
+        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evtItems, llmResult.Findings, llmResult.NextActions);
     }
 
     protected override string BuildPrompt(AgentContext ctx)
     {
-        var base1 = base.BuildPrompt(ctx);
-        // Placeholders for commits/diff are filled in ExecuteAsync
-        return base1.Replace("{{COMMITS}}", "(injected)").Replace("{{DIFF}}", "(injected)");
+        var llmBase = base.BuildPrompt(ctx);
+        return llmBase.Replace("{{COMMITS}}", "(injected)").Replace("{{DIFF}}", "(injected)");
     }
 
-    protected override AgentResult BuildResult(JsonElement json, LlmResponse response, AgentContext ctx)
+    protected override AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
     {
-        var succeeded = json.TryGetProperty("succeeded", out var s) && s.GetBoolean();
-        var summary = json.TryGetProperty("summary", out var sum) ? sum.GetString() ?? string.Empty : string.Empty;
-        var nextActions = json.TryGetProperty("next_actions", out var na)
+        var agtSucceeded = llmJson.TryGetProperty("succeeded", out var s) && s.GetBoolean();
+        var agtSummary = llmJson.TryGetProperty("summary", out var sum) ? sum.GetString() ?? string.Empty : string.Empty;
+        var agtNextActions = llmJson.TryGetProperty("next_actions", out var na)
             ? na.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList()
             : new List<string>();
 
-        var findings = new List<AgentFinding>();
+        var fndList = new List<AgentFinding>();
 
-        if (succeeded)
+        if (agtSucceeded)
         {
-            var rootCause = json.TryGetProperty("root_cause_description", out var rc) ? rc.GetString() ?? summary : summary;
-            var confidence = json.TryGetProperty("confidence", out var c) ? (decimal)c.GetDouble() : 0.8m;
-            var file = json.TryGetProperty("file", out var f) ? f.GetString() ?? string.Empty : string.Empty;
-            var method = json.TryGetProperty("method", out var m) ? m.GetString() ?? string.Empty : string.Empty;
-            var lineStart = json.TryGetProperty("line_start", out var ls) ? ls.GetInt32() : 0;
-            var lineEnd = json.TryGetProperty("line_end", out var le) ? le.GetInt32() : 0;
+            var fndRootCause = llmJson.TryGetProperty("root_cause_description", out var rc) ? rc.GetString() ?? agtSummary : agtSummary;
+            var fndConf = llmJson.TryGetProperty("confidence", out var c) ? (decimal)c.GetDouble() : 0.8m;
+            var rpoFile = llmJson.TryGetProperty("file", out var f) ? f.GetString() ?? string.Empty : string.Empty;
+            var rpoMethod = llmJson.TryGetProperty("method", out var m) ? m.GetString() ?? string.Empty : string.Empty;
+            var rpoLineStart = llmJson.TryGetProperty("line_start", out var ls) ? ls.GetInt32() : 0;
+            var rpoLineEnd = llmJson.TryGetProperty("line_end", out var le) ? le.GetInt32() : 0;
 
-            findings.Add(new AgentFinding(FindingKind.RootCause, rootCause, confidence, ctx.Evidence.Select(e => e.Id).ToList(), null));
-            findings.Add(new AgentFinding(FindingKind.CodeLocation,
-                $"{file}:{method} lines {lineStart}-{lineEnd}", confidence,
+            fndList.Add(new AgentFinding(FindingKind.RootCause, fndRootCause, fndConf, ctx.Evidence.Select(e => e.Id).ToList(), null));
+            fndList.Add(new AgentFinding(FindingKind.CodeLocation,
+                $"{rpoFile}:{rpoMethod} lines {rpoLineStart}-{rpoLineEnd}", fndConf,
                 ctx.Evidence.Select(e => e.Id).ToList(), null));
         }
 
-        return new AgentResult(Name, succeeded, summary, [], findings, nextActions);
+        return new AgentResult(Name, agtSucceeded, agtSummary, [], fndList, agtNextActions);
     }
 }

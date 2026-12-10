@@ -6,14 +6,10 @@ using Sentinel.Domain.Entities;
 
 namespace Sentinel.Agents.Diagnosis;
 
-/// <summary>
-/// Forms ranked hypotheses from the evidence collected by InvestigationAgent.
-/// Produces FindingKind.Hypothesis items with disproof conditions.
-/// </summary>
 public sealed class DiagnosisAgent : AgentBase
 {
-    public DiagnosisAgent(ILlmProvider llm, IClock clock, ILogger<DiagnosisAgent> logger)
-        : base(llm, clock, logger) { }
+    public DiagnosisAgent(ILlmProvider agtLlm, IClock tsClock, ILogger<DiagnosisAgent> agtLogger)
+        : base(agtLlm, tsClock, agtLogger) { }
 
     public override string Name => "DiagnosisAgent";
 
@@ -36,7 +32,7 @@ public sealed class DiagnosisAgent : AgentBase
         - A disproof condition (what would rule it out)
 
         Rules:
-        - If p95_latency_ms has saturated=true, write "p95 ≥ X ms" not "p95 = X ms"
+        - If p95_latency_ms has saturated=true, write "p95 >= X ms" not "p95 = X ms"
         - Focus on what the evidence directly supports; do not invent data
 
         Respond ONLY with valid JSON:
@@ -55,36 +51,35 @@ public sealed class DiagnosisAgent : AgentBase
         }
         """;
 
-    protected override AgentResult BuildResult(JsonElement json, LlmResponse response, AgentContext ctx)
+    protected override AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
     {
-        var succeeded = json.TryGetProperty("succeeded", out var s) && s.GetBoolean();
-        var summary = json.TryGetProperty("summary", out var sum) ? sum.GetString() ?? Name : Name;
-        var nextActions = json.TryGetProperty("next_actions", out var na)
+        var agtSucceeded = llmJson.TryGetProperty("succeeded", out var s) && s.GetBoolean();
+        var agtSummary = llmJson.TryGetProperty("summary", out var sum) ? sum.GetString() ?? Name : Name;
+        var agtNextActions = llmJson.TryGetProperty("next_actions", out var na)
             ? na.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList()
             : new List<string>();
 
-        var findings = new List<AgentFinding>();
-        if (json.TryGetProperty("hypotheses", out var hyps))
+        var fndList = new List<AgentFinding>();
+        if (llmJson.TryGetProperty("hypotheses", out var llmHyps))
         {
-            foreach (var hyp in hyps.EnumerateArray())
+            foreach (var llmHyp in llmHyps.EnumerateArray())
             {
-                var description = hyp.TryGetProperty("description", out var d) ? d.GetString() ?? string.Empty : string.Empty;
-                var confidence = hyp.TryGetProperty("confidence", out var c) ? (decimal)c.GetDouble() : 0.5m;
-                var disproof = hyp.TryGetProperty("disproof", out var dp) ? dp.GetString() : null;
+                var fndDesc = llmHyp.TryGetProperty("description", out var d) ? d.GetString() ?? string.Empty : string.Empty;
+                var fndConf = llmHyp.TryGetProperty("confidence", out var c) ? (decimal)c.GetDouble() : 0.5m;
+                var fndDisproof = llmHyp.TryGetProperty("disproof", out var dp) ? dp.GetString() : null;
 
-                findings.Add(new AgentFinding(
+                fndList.Add(new AgentFinding(
                     Kind: FindingKind.Hypothesis,
-                    Description: description,
-                    Confidence: confidence,
+                    Description: fndDesc,
+                    Confidence: fndConf,
                     EvidenceIds: ctx.Evidence.Select(e => e.Id).ToList(),
-                    Disproof: disproof));
+                    Disproof: fndDisproof));
             }
         }
 
-        // If no hypotheses found but LLM succeeded, we can't diagnose → return failure
-        if (findings.Count == 0 && succeeded)
-            succeeded = false;
+        if (fndList.Count == 0 && agtSucceeded)
+            agtSucceeded = false;
 
-        return new AgentResult(Name, succeeded, summary, [], findings, nextActions);
+        return new AgentResult(Name, agtSucceeded, agtSummary, [], fndList, agtNextActions);
     }
 }

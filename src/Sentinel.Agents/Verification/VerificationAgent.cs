@@ -6,19 +6,14 @@ using Sentinel.Domain.Entities;
 
 namespace Sentinel.Agents.Verification;
 
-/// <summary>
-/// Checks post-deploy telemetry to confirm the incident is resolved.
-/// Used to summarise recovery for the IncidentResolved event; the actual verdict
-/// comes from IDeploymentVerifier.
-/// </summary>
 public sealed class VerificationAgent : AgentBase
 {
-    private readonly ITelemetryQuery _telemetry;
+    private readonly ITelemetryQuery _metTelemetry;
 
-    public VerificationAgent(ILlmProvider llm, IClock clock, ITelemetryQuery telemetry,
-        ILogger<VerificationAgent> logger) : base(llm, clock, logger)
+    public VerificationAgent(ILlmProvider agtLlm, IClock tsClock, ITelemetryQuery metTelemetry,
+        ILogger<VerificationAgent> agtLogger) : base(agtLlm, tsClock, agtLogger)
     {
-        _telemetry = telemetry;
+        _metTelemetry = metTelemetry;
     }
 
     public override string Name => "VerificationAgent";
@@ -56,34 +51,34 @@ public sealed class VerificationAgent : AgentBase
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var now = Clock.UtcNow;
-        var from = now.AddMinutes(-5);
-        var to = now.AddSeconds(-10);
+        var tsNow = _tsClock.UtcNow;
+        var tsFrom = tsNow.AddMinutes(-5);
+        var tsTo = tsNow.AddSeconds(-10);
 
-        var evidence = new List<EvidenceItem>();
+        var evtItems = new List<EvidenceItem>();
 
-        foreach (var metric in new[] { MetricNames.ErrorRate, MetricNames.P95LatencyMs, MetricNames.PoolUsagePct })
+        foreach (var metName in new[] { MetricNames.ErrorRate, MetricNames.P95LatencyMs, MetricNames.PoolUsagePct })
         {
             try
             {
-                var series = await _telemetry.GetMetricSeriesAsync(ctx.ServiceName, metric, from, to, ct);
-                if (series.Count == 0) continue;
-                evidence.Add(MakeEvidence(ctx, EvidenceType.Metric, "prometheus", $"post:{metric}",
-                    new { metric, latestValue = series.Last().Value, points = series.Count }));
+                var metSeries = await _metTelemetry.GetMetricSeriesAsync(ctx.ServiceName, metName, tsFrom, tsTo, ct);
+                if (metSeries.Count == 0) continue;
+                evtItems.Add(MakeEvidence(ctx, EvidenceType.Metric, "prometheus", $"post:{metName}",
+                    new { metric = metName, latestValue = metSeries.Last().Value, points = metSeries.Count }));
             }
             catch (TelemetryUnavailableException) { }
         }
 
-        var enriched = ctx with { Evidence = [.. ctx.Evidence, .. evidence] };
-        var llmResult = await base.ExecuteAsync(enriched, ct);
+        var ctxEnriched = ctx with { Evidence = [.. ctx.Evidence, .. evtItems] };
+        var llmResult = await base.ExecuteAsync(ctxEnriched, ct);
 
-        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evidence, llmResult.Findings, llmResult.NextActions);
+        return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evtItems, llmResult.Findings, llmResult.NextActions);
     }
 
     protected override string BuildPrompt(AgentContext ctx)
     {
-        var base1 = base.BuildPrompt(ctx);
-        return base1
+        var llmBase = base.BuildPrompt(ctx);
+        return llmBase
             .Replace("{{BASELINE}}", "(baseline from pre-deploy window)")
             .Replace("{{EVIDENCE}}", string.Join("\n", ctx.Evidence.Select(e => $"- {e.Source}: {Truncate(e.Content, 150)}")));
     }

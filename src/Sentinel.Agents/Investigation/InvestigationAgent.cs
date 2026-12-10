@@ -6,18 +6,14 @@ using Sentinel.Domain.Entities;
 
 namespace Sentinel.Agents.Investigation;
 
-/// <summary>
-/// Queries telemetry (error rate, latency, pool usage, logs, traces) and collects raw observations
-/// as evidence. Does not form hypotheses — that is the DiagnosisAgent's job.
-/// </summary>
 public sealed class InvestigationAgent : AgentBase
 {
-    private readonly ITelemetryQuery _telemetry;
+    private readonly ITelemetryQuery _metTelemetry;
 
-    public InvestigationAgent(ILlmProvider llm, IClock clock, ITelemetryQuery telemetry,
-        ILogger<InvestigationAgent> logger) : base(llm, clock, logger)
+    public InvestigationAgent(ILlmProvider agtLlm, IClock tsClock, ITelemetryQuery metTelemetry,
+        ILogger<InvestigationAgent> agtLogger) : base(agtLlm, tsClock, agtLogger)
     {
-        _telemetry = telemetry;
+        _metTelemetry = metTelemetry;
     }
 
     public override string Name => "InvestigationAgent";
@@ -50,86 +46,73 @@ public sealed class InvestigationAgent : AgentBase
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var now = Clock.UtcNow;
-        var from = now.AddMinutes(-10);
-        var to = now.AddSeconds(-10); // freshness: end 10 s before now
+        var tsNow = _tsClock.UtcNow;
+        var tsFrom = tsNow.AddMinutes(-10);
+        var tsTo = tsNow.AddSeconds(-10);
 
-        var evidence = new List<EvidenceItem>();
+        var evtItems = new List<EvidenceItem>();
 
-        // Collect metrics
-        var metrics = new[] { MetricNames.ErrorRate, MetricNames.P95LatencyMs, MetricNames.PoolUsagePct, MetricNames.RequestRate };
-        foreach (var metric in metrics)
+        var metNames = new[] { MetricNames.ErrorRate, MetricNames.P95LatencyMs, MetricNames.PoolUsagePct, MetricNames.RequestRate };
+        foreach (var metName in metNames)
         {
             try
             {
-                var series = await _telemetry.GetMetricSeriesAsync(ctx.ServiceName, metric, from, to, ct);
-                if (series.Count == 0) continue;
+                var metSeries = await _metTelemetry.GetMetricSeriesAsync(ctx.ServiceName, metName, tsFrom, tsTo, ct);
+                if (metSeries.Count == 0) continue;
 
-                var latest = series.Last();
-                var isSaturated = latest.Labels.TryGetValue("saturated", out var sat) && sat == "true";
-                var valueStr = isSaturated ? $"≥ {latest.Value:F2}" : $"{latest.Value:F4}";
+                var metLatest = metSeries.Last();
+                var metSaturated = metLatest.Labels.TryGetValue("saturated", out var sat) && sat == "true";
 
-                evidence.Add(MakeEvidence(ctx, EvidenceType.Metric, "prometheus", $"metric:{metric}",
-                    new { metric, latestValue = latest.Value, saturated = isSaturated, points = series.Count, windowFrom = from, windowTo = to }));
+                evtItems.Add(MakeEvidence(ctx, EvidenceType.Metric, "prometheus", $"metric:{metName}",
+                    new { metric = metName, latestValue = metLatest.Value, saturated = metSaturated, points = metSeries.Count, windowFrom = tsFrom, windowTo = tsTo }));
             }
             catch (TelemetryUnavailableException)
             {
-                Logger.LogWarning("Telemetry unavailable for metric {Metric}", metric);
+                _agtLogger.LogWarning("Telemetry unavailable for metric {Metric}", metName);
             }
         }
 
-        // Check traffic absence
         try
         {
-            var absent = await _telemetry.GetMetricSeriesAsync(ctx.ServiceName, MetricNames.TrafficAbsent, from, to, ct);
-            var allAbsent = absent.Count > 0 && absent.All(p => p.Value >= 1.0);
-            if (allAbsent)
-                evidence.Add(MakeEvidence(ctx, EvidenceType.Metric, "prometheus", "metric:traffic_absent",
+            var metAbsent = await _metTelemetry.GetMetricSeriesAsync(ctx.ServiceName, MetricNames.TrafficAbsent, tsFrom, tsTo, ct);
+            var metAllAbsent = metAbsent.Count > 0 && metAbsent.All(p => p.Value >= 1.0);
+            if (metAllAbsent)
+                evtItems.Add(MakeEvidence(ctx, EvidenceType.Metric, "prometheus", "metric:traffic_absent",
                     new { metric = MetricNames.TrafficAbsent, absent = true, note = "No request traffic detected" }));
         }
         catch (TelemetryUnavailableException) { }
 
-        // Collect logs
         try
         {
-            var logs = await _telemetry.SearchLogsAsync(ctx.ServiceName, null, from, to, 50, ct);
-            if (logs.Count > 0)
-            {
-                evidence.Add(MakeEvidence(ctx, EvidenceType.Log, "postgres:TelemetryLogs", "logs:recent",
-                    new { count = logs.Count, sample = logs.TakeLast(10).Select(l => new { l.Timestamp, l.Severity, l.Body }) }));
-            }
+            var evtLogs = await _metTelemetry.SearchLogsAsync(ctx.ServiceName, null, tsFrom, tsTo, 50, ct);
+            if (evtLogs.Count > 0)
+                evtItems.Add(MakeEvidence(ctx, EvidenceType.Log, "postgres:TelemetryLogs", "logs:recent",
+                    new { count = evtLogs.Count, sample = evtLogs.TakeLast(10).Select(l => new { l.Timestamp, l.Severity, l.Body }) }));
 
-            // Specifically search for pool exhaustion messages
-            var poolLogs = await _telemetry.SearchLogsAsync(ctx.ServiceName, "connection pool", from, to, 20, ct);
-            if (poolLogs.Count > 0)
-            {
-                evidence.Add(MakeEvidence(ctx, EvidenceType.Log, "postgres:TelemetryLogs", "logs:pool",
-                    new { count = poolLogs.Count, messages = poolLogs.Select(l => l.Body).Distinct().Take(5) }));
-            }
+            var evtPoolLogs = await _metTelemetry.SearchLogsAsync(ctx.ServiceName, "connection pool", tsFrom, tsTo, 20, ct);
+            if (evtPoolLogs.Count > 0)
+                evtItems.Add(MakeEvidence(ctx, EvidenceType.Log, "postgres:TelemetryLogs", "logs:pool",
+                    new { count = evtPoolLogs.Count, messages = evtPoolLogs.Select(l => l.Body).Distinct().Take(5) }));
         }
         catch (TelemetryUnavailableException) { }
 
-        // Collect slow traces
         try
         {
-            var traces = await _telemetry.GetSlowTracesAsync(ctx.ServiceName, from, to, 10, ct);
-            if (traces.Count > 0)
-            {
-                evidence.Add(MakeEvidence(ctx, EvidenceType.Trace, "postgres:TelemetrySpans", "traces:slow",
-                    new { count = traces.Count, slowest = traces.First().DurationMs, sample = traces.Take(5).Select(t => new { t.TraceId, t.RootName, t.DurationMs, t.SlowestSpanName }) }));
-            }
+            var metTraces = await _metTelemetry.GetSlowTracesAsync(ctx.ServiceName, tsFrom, tsTo, 10, ct);
+            if (metTraces.Count > 0)
+                evtItems.Add(MakeEvidence(ctx, EvidenceType.Trace, "postgres:TelemetrySpans", "traces:slow",
+                    new { count = metTraces.Count, slowest = metTraces.First().DurationMs, sample = metTraces.Take(5).Select(t => new { t.TraceId, t.RootName, t.DurationMs, t.SlowestSpanName }) }));
         }
         catch (TelemetryUnavailableException) { }
 
-        // Build updated context with fresh evidence for the LLM
-        var enrichedCtx = ctx with { Evidence = [.. ctx.Evidence, .. evidence] };
-        var llmResult = await base.ExecuteAsync(enrichedCtx, ct);
+        var ctxEnriched = ctx with { Evidence = [.. ctx.Evidence, .. evtItems] };
+        var llmResult = await base.ExecuteAsync(ctxEnriched, ct);
 
         return new AgentResult(
             AgentName: Name,
-            Succeeded: llmResult.Succeeded || evidence.Count > 0,
+            Succeeded: llmResult.Succeeded || evtItems.Count > 0,
             Summary: llmResult.Summary,
-            NewEvidence: evidence,
+            NewEvidence: evtItems,
             Findings: llmResult.Findings,
             NextActions: llmResult.NextActions);
     }

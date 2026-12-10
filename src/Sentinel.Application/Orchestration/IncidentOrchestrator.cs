@@ -6,655 +6,612 @@ using Sentinel.Domain.Entities;
 
 namespace Sentinel.Application.Orchestration;
 
-/// <summary>
-/// Deterministic incident state machine (AI-02). The LLM never decides the next step — all branching
-/// is C#. Each call to StartInvestigationAsync loads the incident, advances exactly one step, saves,
-/// publishes, and schedules the next job continuation. This makes restarts safe.
-/// </summary>
 public sealed partial class IncidentOrchestrator : IOrchestrator
 {
     private const int MaxAttempts = 3;
     private const int MaxAgentSteps = 40;
     private const int MaxTotalTokens = 150_000;
 
-    private readonly IIncidentStore _store;
-    private readonly IEventPublisher _events;
-    private readonly IJobScheduler _jobs;
-    private readonly IEnumerable<IIncidentAgent> _agents;
-    private readonly ISandboxRunner _sandbox;
-    private readonly IPipelineGateway _pipeline;
-    private readonly ITelemetryQuery _telemetry;
-    private readonly IRepositoryReader _repository;
-    private readonly IDeploymentVerifier _verifier;
-    private readonly IClock _clock;
-    private readonly ILogger<IncidentOrchestrator> _logger;
+    private readonly IIncidentStore _incStore;
+    private readonly IEventPublisher _evtPublisher;
+    private readonly IJobScheduler _jobScheduler;
+    private readonly IEnumerable<IIncidentAgent> _agtList;
+    private readonly ISandboxRunner _sbxRunner;
+    private readonly IPipelineGateway _prGateway;
+    private readonly ITelemetryQuery _metTelemetry;
+    private readonly IRepositoryReader _rpoReader;
+    private readonly IDeploymentVerifier _depVerifier;
+    private readonly IClock _tsClock;
+    private readonly ILogger<IncidentOrchestrator> _orchLogger;
 
     public IncidentOrchestrator(
-        IIncidentStore store,
-        IEventPublisher events,
-        IJobScheduler jobs,
-        IEnumerable<IIncidentAgent> agents,
-        ISandboxRunner sandbox,
-        IPipelineGateway pipeline,
-        ITelemetryQuery telemetry,
-        IRepositoryReader repository,
-        IDeploymentVerifier verifier,
-        IClock clock,
-        ILogger<IncidentOrchestrator> logger)
+        IIncidentStore incStore,
+        IEventPublisher evtPublisher,
+        IJobScheduler jobScheduler,
+        IEnumerable<IIncidentAgent> agtList,
+        ISandboxRunner sbxRunner,
+        IPipelineGateway prGateway,
+        ITelemetryQuery metTelemetry,
+        IRepositoryReader rpoReader,
+        IDeploymentVerifier depVerifier,
+        IClock tsClock,
+        ILogger<IncidentOrchestrator> orchLogger)
     {
-        _store = store;
-        _events = events;
-        _jobs = jobs;
-        _agents = agents;
-        _sandbox = sandbox;
-        _pipeline = pipeline;
-        _telemetry = telemetry;
-        _repository = repository;
-        _verifier = verifier;
-        _clock = clock;
-        _logger = logger;
+        _incStore = incStore;
+        _evtPublisher = evtPublisher;
+        _jobScheduler = jobScheduler;
+        _agtList = agtList;
+        _sbxRunner = sbxRunner;
+        _prGateway = prGateway;
+        _metTelemetry = metTelemetry;
+        _rpoReader = rpoReader;
+        _depVerifier = depVerifier;
+        _tsClock = tsClock;
+        _orchLogger = orchLogger;
     }
 
-    public async Task StartInvestigationAsync(Guid incidentId, CancellationToken ct)
+    public async Task StartInvestigationAsync(Guid incId, CancellationToken ct)
     {
-        var incident = await _store.GetAsync(incidentId, ct)
-            ?? throw new NotFoundException(incidentId.ToString(), "Incident");
+        var incData = await _incStore.GetAsync(incId, ct)
+            ?? throw new NotFoundException(incId.ToString(), "Incident");
 
-        LogStep(_logger, incident.Key, incident.State.ToString());
+        LogStep(_orchLogger, incData.Key, incData.State.ToString());
 
-        switch (incident.State)
+        switch (incData.State)
         {
             case IncidentState.Detected:
-                await BeginInvestigatingAsync(incident, ct);
+                await BeginInvestigatingAsync(incData, ct);
                 break;
             case IncidentState.Investigating:
-                await RunInvestigationAgentAsync(incident, ct);
+                await RunInvestigationAgentAsync(incData, ct);
                 break;
             case IncidentState.Diagnosing:
-                await RunDiagnosisAgentAsync(incident, ct);
+                await RunDiagnosisAgentAsync(incData, ct);
                 break;
             case IncidentState.AnalyzingCode:
-                await RunCodeAnalysisAgentAsync(incident, ct);
+                await RunCodeAnalysisAgentAsync(incData, ct);
                 break;
             case IncidentState.Remediating:
-                await RunRemediationAgentAsync(incident, ct);
+                await RunRemediationAgentAsync(incData, ct);
                 break;
             case IncidentState.Validating:
-                await RunValidationAsync(incident, ct);
+                await RunValidationAsync(incData, ct);
                 break;
             default:
-                LogUnexpectedState(_logger, incident.Key, incident.State.ToString());
+                LogUnexpectedState(_orchLogger, incData.Key, incData.State.ToString());
                 break;
         }
     }
 
-    public async Task OnApprovalAsync(Guid remediationId, ApprovalDecision decision, CancellationToken ct)
+    public async Task OnApprovalAsync(Guid remId, ApprovalDecision decision, CancellationToken ct)
     {
-        var remediation = await FindRemediationAsync(remediationId, ct);
-        if (remediation is null) return;
+        var remLookup = await FindRemediationAsync(remId, ct);
+        if (remLookup is null) return;
 
-        var (incident, _) = remediation.Value;
-        incident = await _store.GetAsync(incident.Id, ct) ?? incident;
+        var (incData, _) = remLookup.Value;
+        incData = await _incStore.GetAsync(incData.Id, ct) ?? incData;
 
-        LogApproval(_logger, incident.Key, decision.ToString());
+        LogApproval(_orchLogger, incData.Key, decision.ToString());
 
         if (decision == ApprovalDecision.Approved)
-        {
-            await OpenFixPrAsync(incident, remediationId, ct);
-        }
+            await OpenFixPrAsync(incData, remId, ct);
         else
-        {
-            await HandleRejectionAsync(incident, remediationId, ct);
-        }
+            await HandleRejectionAsync(incData, remId, ct);
     }
 
-    public async Task OnPipelineEventAsync(PipelineEvent e, CancellationToken ct)
+    public async Task OnPipelineEventAsync(PipelineEvent evtPipeline, CancellationToken ct)
     {
-        if (e.RemediationId is null) return;
-        var remediation = await FindRemediationAsync(e.RemediationId.Value, ct);
-        if (remediation is null) return;
+        if (evtPipeline.RemediationId is null) return;
+        var remLookup = await FindRemediationAsync(evtPipeline.RemediationId.Value, ct);
+        if (remLookup is null) return;
 
-        var (incident, rem) = remediation.Value;
-        incident = await _store.GetAsync(incident.Id, ct) ?? incident;
+        var (incData, remData) = remLookup.Value;
+        incData = await _incStore.GetAsync(incData.Id, ct) ?? incData;
 
-        LogPipelineEvent(_logger, incident.Key, e.Workflow, e.Status.ToString(), e.Conclusion?.ToString() ?? "null");
+        LogPipelineEvent(_orchLogger, incData.Key, evtPipeline.Workflow, evtPipeline.Status.ToString(), evtPipeline.Conclusion?.ToString() ?? "null");
 
-        // PR merged → CI pipeline will start
-        if (e.Workflow == "pull_request" && e.Status == PipelineRunStatus.Completed && e.Conclusion == PipelineConclusion.Success)
+        if (evtPipeline.Workflow == "pull_request" && evtPipeline.Status == PipelineRunStatus.Completed && evtPipeline.Conclusion == PipelineConclusion.Success)
         {
-            if (incident.State == IncidentState.PullRequestOpened)
+            if (incData.State == IncidentState.PullRequestOpened)
             {
-                incident.TransitionTo(IncidentState.CIRunning);
-                await SaveAndPublishStateAsync(incident, IncidentState.PullRequestOpened, "PR merged; CI starting", ct);
+                incData.TransitionTo(IncidentState.CIRunning);
+                await SaveAndPublishStateAsync(incData, IncidentState.PullRequestOpened, "PR merged; CI starting", ct);
             }
             return;
         }
 
-        // CI completed
-        if (e.Status == PipelineRunStatus.Completed)
+        if (evtPipeline.Status == PipelineRunStatus.Completed)
         {
-            if (e.Conclusion == PipelineConclusion.Success && incident.State == IncidentState.CIRunning)
+            if (evtPipeline.Conclusion == PipelineConclusion.Success && incData.State == IncidentState.CIRunning)
             {
-                incident.TransitionTo(IncidentState.DeployingStaging);
-                await SaveAndPublishStateAsync(incident, IncidentState.CIRunning, "CI passed; deploying to staging", ct);
+                incData.TransitionTo(IncidentState.DeployingStaging);
+                await SaveAndPublishStateAsync(incData, IncidentState.CIRunning, "CI passed; deploying to staging", ct);
             }
-            else if (e.Conclusion != PipelineConclusion.Success && incident.State == IncidentState.CIRunning)
+            else if (evtPipeline.Conclusion != PipelineConclusion.Success && incData.State == IncidentState.CIRunning)
             {
-                await HandleCiFailureAsync(incident, rem, ct);
+                await HandleCiFailureAsync(incData, remData, ct);
             }
         }
     }
 
-    public async Task OnDeploymentAsync(Guid deploymentId, CancellationToken ct)
+    public async Task OnDeploymentAsync(Guid depId, CancellationToken ct)
     {
-        // Find the incident via the deployment's remediation link
-        var incident = await FindIncidentForDeploymentAsync(deploymentId, ct);
-        if (incident is null) return;
+        var incData = await FindIncidentForDeploymentAsync(depId, ct);
+        if (incData is null) return;
 
-        LogDeployment(_logger, incident.Key, deploymentId.ToString());
+        LogDeployment(_orchLogger, incData.Key, depId.ToString());
 
-        switch (incident.State)
+        switch (incData.State)
         {
             case IncidentState.DeployingStaging:
-                incident.TransitionTo(IncidentState.VerifyingStaging);
-                await SaveAndPublishStateAsync(incident, IncidentState.DeployingStaging, "Staging deployment recorded; verifying", ct);
-                // Schedule verification check in 70 s (window 60 s + 10 s warm-up per S8)
-                await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id, null,
-                    _clock.UtcNow.AddSeconds(70), ct);
+                incData.TransitionTo(IncidentState.VerifyingStaging);
+                await SaveAndPublishStateAsync(incData, IncidentState.DeployingStaging, "Staging deployment recorded; verifying", ct);
+                await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incData.Id, null,
+                    _tsClock.UtcNow.AddSeconds(70), ct);
                 break;
 
             case IncidentState.DeployingProduction:
-                incident.TransitionTo(IncidentState.VerifyingRecovery);
-                await SaveAndPublishStateAsync(incident, IncidentState.DeployingProduction, "Production deployment recorded; verifying recovery", ct);
-                // Schedule recovery check: 3 healthy minutes (FR-18)
-                await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id,
+                incData.TransitionTo(IncidentState.VerifyingRecovery);
+                await SaveAndPublishStateAsync(incData, IncidentState.DeployingProduction, "Production deployment recorded; verifying recovery", ct);
+                await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incData.Id,
                     JsonSerializer.SerializeToElement(new { step = "recovery-check" }),
-                    _clock.UtcNow.AddSeconds(180), ct);
+                    _tsClock.UtcNow.AddSeconds(180), ct);
                 break;
         }
     }
 
-    // ── Happy-path steps ──────────────────────────────────────────────────────
-
-    private async Task BeginInvestigatingAsync(Incident incident, CancellationToken ct)
+    private async Task BeginInvestigatingAsync(Incident incData, CancellationToken ct)
     {
-        incident.TransitionTo(IncidentState.Investigating);
-        var inv = new Investigation
+        incData.TransitionTo(IncidentState.Investigating);
+        var invRecord = new Investigation
         {
             Id = Guid.NewGuid(),
-            IncidentId = incident.Id,
+            IncidentId = incData.Id,
             Status = InvestigationStatus.Running,
-            StartedAt = _clock.UtcNow,
+            StartedAt = _tsClock.UtcNow,
         };
-        incident.Investigations.Add(inv);
+        incData.Investigations.Add(invRecord);
 
-        await _store.SaveAsync(incident, ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentStateChanged,
+        await _incStore.SaveAsync(incData, ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
             new { from = IncidentState.Detected.ToString(), to = IncidentState.Investigating.ToString() }), ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.InvestigationStarted,
-            new { investigationId = inv.Id }), ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.InvestigationStarted,
+            new { investigationId = invRecord.Id }), ct);
 
-        await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id, null, null, ct);
+        await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incData.Id, null, null, ct);
     }
 
-    private async Task RunInvestigationAgentAsync(Incident incident, CancellationToken ct)
+    private async Task RunInvestigationAgentAsync(Incident incData, CancellationToken ct)
     {
-        var service = await GetServiceNameAsync(incident, ct);
-        var repoId = await GetRepositoryIdAsync(incident, ct);
-        var ctx = BuildAgentContext(incident, service, repoId);
+        var incService = await GetServiceNameAsync(incData, ct);
+        var rpoId = await GetRepositoryIdAsync(incData, ct);
+        var agtCtx = BuildAgentContext(incData, incService, rpoId);
 
-        var result = await RunAgentAsync(incident, "InvestigationAgent", ctx, ct);
-        if (!result.Succeeded)
+        var agtResult = await RunAgentAsync(incData, "InvestigationAgent", agtCtx, ct);
+        if (!agtResult.Succeeded)
         {
-            await EscalateAsync(incident, "InvestigationAgent failed after retries", ct);
+            await EscalateAsync(incData, "InvestigationAgent failed after retries", ct);
             return;
         }
 
-        incident.TransitionTo(IncidentState.Diagnosing);
-        await PersistAgentResultAsync(incident, result, ct);
-        await SaveAndPublishStateAsync(incident, IncidentState.Investigating, "Investigation complete; diagnosing", ct);
-        await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id, null, null, ct);
+        incData.TransitionTo(IncidentState.Diagnosing);
+        await PersistAgentResultAsync(incData, agtResult, ct);
+        await SaveAndPublishStateAsync(incData, IncidentState.Investigating, "Investigation complete; diagnosing", ct);
+        await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incData.Id, null, null, ct);
     }
 
-    private async Task RunDiagnosisAgentAsync(Incident incident, CancellationToken ct)
+    private async Task RunDiagnosisAgentAsync(Incident incData, CancellationToken ct)
     {
-        var service = await GetServiceNameAsync(incident, ct);
-        var repoId = await GetRepositoryIdAsync(incident, ct);
-        var ctx = BuildAgentContext(incident, service, repoId);
+        var incService = await GetServiceNameAsync(incData, ct);
+        var rpoId = await GetRepositoryIdAsync(incData, ct);
+        var agtCtx = BuildAgentContext(incData, incService, rpoId);
 
-        var result = await RunAgentAsync(incident, "DiagnosisAgent", ctx, ct);
-        if (!result.Succeeded)
+        var agtResult = await RunAgentAsync(incData, "DiagnosisAgent", agtCtx, ct);
+        if (!agtResult.Succeeded)
         {
-            incident.TransitionTo(IncidentState.NeedsHumanInvestigation);
-            await PersistAgentResultAsync(incident, result, ct);
-            await SaveAndPublishStateAsync(incident, IncidentState.Diagnosing, "Diagnosis failed; needs human investigation", ct);
+            incData.TransitionTo(IncidentState.NeedsHumanInvestigation);
+            await PersistAgentResultAsync(incData, agtResult, ct);
+            await SaveAndPublishStateAsync(incData, IncidentState.Diagnosing, "Diagnosis failed; needs human investigation", ct);
             return;
         }
 
-        incident.TransitionTo(IncidentState.AnalyzingCode);
-        await PersistAgentResultAsync(incident, result, ct);
-        await SaveAndPublishStateAsync(incident, IncidentState.Diagnosing, "Diagnosis complete; analyzing code", ct);
-        await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id, null, null, ct);
+        incData.TransitionTo(IncidentState.AnalyzingCode);
+        await PersistAgentResultAsync(incData, agtResult, ct);
+        await SaveAndPublishStateAsync(incData, IncidentState.Diagnosing, "Diagnosis complete; analyzing code", ct);
+        await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incData.Id, null, null, ct);
     }
 
-    private async Task RunCodeAnalysisAgentAsync(Incident incident, CancellationToken ct)
+    private async Task RunCodeAnalysisAgentAsync(Incident incData, CancellationToken ct)
     {
-        var service = await GetServiceNameAsync(incident, ct);
-        var repoId = await GetRepositoryIdAsync(incident, ct);
-        var ctx = BuildAgentContext(incident, service, repoId);
+        var incService = await GetServiceNameAsync(incData, ct);
+        var rpoId = await GetRepositoryIdAsync(incData, ct);
+        var agtCtx = BuildAgentContext(incData, incService, rpoId);
 
-        var result = await RunAgentAsync(incident, "CodeAnalysisAgent", ctx, ct);
-        if (!result.Succeeded)
+        var agtResult = await RunAgentAsync(incData, "CodeAnalysisAgent", agtCtx, ct);
+        if (!agtResult.Succeeded)
         {
-            await EscalateAsync(incident, "CodeAnalysisAgent could not locate faulty code", ct);
+            await EscalateAsync(incData, "CodeAnalysisAgent could not locate faulty code", ct);
             return;
         }
 
-        incident.TransitionTo(IncidentState.Remediating);
-        await PersistAgentResultAsync(incident, result, ct);
-        await SaveAndPublishStateAsync(incident, IncidentState.AnalyzingCode, "Code analysis complete; generating fix", ct);
-        await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id, null, null, ct);
+        incData.TransitionTo(IncidentState.Remediating);
+        await PersistAgentResultAsync(incData, agtResult, ct);
+        await SaveAndPublishStateAsync(incData, IncidentState.AnalyzingCode, "Code analysis complete; generating fix", ct);
+        await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incData.Id, null, null, ct);
     }
 
-    private async Task RunRemediationAgentAsync(Incident incident, CancellationToken ct)
+    private async Task RunRemediationAgentAsync(Incident incData, CancellationToken ct)
     {
-        var service = await GetServiceNameAsync(incident, ct);
-        var repoId = await GetRepositoryIdAsync(incident, ct);
-        var ctx = BuildAgentContext(incident, service, repoId);
+        var incService = await GetServiceNameAsync(incData, ct);
+        var rpoId = await GetRepositoryIdAsync(incData, ct);
+        var agtCtx = BuildAgentContext(incData, incService, rpoId);
 
-        var result = await RunAgentAsync(incident, "RemediationAgent", ctx, ct);
-        if (!result.Succeeded)
+        var agtResult = await RunAgentAsync(incData, "RemediationAgent", agtCtx, ct);
+        if (!agtResult.Succeeded)
         {
-            await EscalateAsync(incident, "RemediationAgent failed to generate a fix", ct);
+            await EscalateAsync(incData, "RemediationAgent failed to generate a fix", ct);
             return;
         }
 
-        // Extract diff from the result findings
-        var diff = ExtractDiffFromResult(result);
-        var remediation = new Remediation
+        var remDiff = ExtractDiffFromResult(agtResult);
+        var remRecord = new Remediation
         {
             Id = Guid.NewGuid(),
-            IncidentId = incident.Id,
+            IncidentId = incData.Id,
             Kind = RemediationKind.CodePatch,
-            BranchName = $"sentinel/fix-{incident.Key}",
-            Diff = diff,
-            Explanation = result.Summary,
-            Risks = ExtractRisksFromResult(result),
-            Attempt = incident.Remediations.Count + 1,
+            BranchName = $"sentinel/fix-{incData.Key}",
+            Diff = remDiff,
+            Explanation = agtResult.Summary,
+            Risks = ExtractRisksFromResult(agtResult),
+            Attempt = incData.Remediations.Count + 1,
             Status = RemediationStatus.Proposed,
-            CreatedAt = _clock.UtcNow,
+            CreatedAt = _tsClock.UtcNow,
         };
-        incident.Remediations.Add(remediation);
+        incData.Remediations.Add(remRecord);
 
-        incident.TransitionTo(IncidentState.Validating);
-        await PersistAgentResultAsync(incident, result, ct);
-        await SaveAndPublishStateAsync(incident, IncidentState.Remediating, "Remediation generated; validating in sandbox", ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.RemediationGenerated,
-            new { remediationId = remediation.Id, filesChanged = 1, linesChanged = 4 }), ct);
+        incData.TransitionTo(IncidentState.Validating);
+        await PersistAgentResultAsync(incData, agtResult, ct);
+        await SaveAndPublishStateAsync(incData, IncidentState.Remediating, "Remediation generated; validating in sandbox", ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.RemediationGenerated,
+            new { remediationId = remRecord.Id, filesChanged = 1, linesChanged = 4 }), ct);
 
-        await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id, null, null, ct);
+        await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incData.Id, null, null, ct);
     }
 
-    private async Task RunValidationAsync(Incident incident, CancellationToken ct)
+    private async Task RunValidationAsync(Incident incData, CancellationToken ct)
     {
-        var latestRemediation = incident.Remediations.OrderByDescending(r => r.Attempt).FirstOrDefault();
-        if (latestRemediation is null)
+        var remLatest = incData.Remediations.OrderByDescending(r => r.Attempt).FirstOrDefault();
+        if (remLatest is null)
         {
-            await EscalateAsync(incident, "No remediation found to validate", ct);
+            await EscalateAsync(incData, "No remediation found to validate", ct);
             return;
         }
 
-        var repoId = await GetRepositoryIdAsync(incident, ct);
-        // Use the newest succeeded production deployment sha, or "HEAD" as fallback
-        var baseSha = GetLatestProductionSha(incident);
+        var rpoId = await GetRepositoryIdAsync(incData, ct);
+        var rpoBashSha = GetLatestProductionSha(incData);
 
-        latestRemediation.Status = RemediationStatus.Validating;
-        await _store.SaveAsync(incident, ct);
+        remLatest.Status = RemediationStatus.Validating;
+        await _incStore.SaveAsync(incData, ct);
 
-        var request = new SandboxRequest(
-            RepositoryId: repoId,
-            BaseSha: baseSha,
-            UnifiedDiff: latestRemediation.Diff,
+        var sbxReq = new SandboxRequest(
+            RepositoryId: rpoId,
+            BaseSha: rpoBashSha,
+            UnifiedDiff: remLatest.Diff,
             TestFilter: null,
             Timeout: TimeSpan.FromSeconds(180));
 
-        var sandboxResult = await _sandbox.RunAsync(request, ct);
+        var sbxResult = await _sbxRunner.RunAsync(sbxReq, ct);
 
-        var run = new ValidationRun
+        var vldRun = new ValidationRun
         {
             Id = Guid.NewGuid(),
-            RemediationId = latestRemediation.Id,
-            Outcome = sandboxResult.Outcome,
-            Passed = sandboxResult.Passed,
-            Failed = sandboxResult.Failed,
-            Logs = sandboxResult.Logs,
-            Report = JsonSerializer.Serialize(new { sandboxResult.FailedTests }),
-            DurationMs = sandboxResult.DurationMs,
-            ExecutedAt = _clock.UtcNow,
+            RemediationId = remLatest.Id,
+            Outcome = sbxResult.Outcome,
+            Passed = sbxResult.Passed,
+            Failed = sbxResult.Failed,
+            Logs = sbxResult.Logs,
+            Report = JsonSerializer.Serialize(new { sbxResult.FailedTests }),
+            DurationMs = sbxResult.DurationMs,
+            ExecutedAt = _tsClock.UtcNow,
         };
-        latestRemediation.ValidationRuns.Add(run);
+        remLatest.ValidationRuns.Add(vldRun);
 
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.ValidationCompleted,
-            new { validationRunId = run.Id, outcome = sandboxResult.Outcome.ToString(), passed = sandboxResult.Passed, failed = sandboxResult.Failed, durationMs = sandboxResult.DurationMs }), ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.ValidationCompleted,
+            new { validationRunId = vldRun.Id, outcome = sbxResult.Outcome.ToString(), passed = sbxResult.Passed, failed = sbxResult.Failed, durationMs = sbxResult.DurationMs }), ct);
 
-        if (sandboxResult.Outcome == ValidationOutcome.Passed)
+        if (sbxResult.Outcome == ValidationOutcome.Passed)
         {
-            latestRemediation.Status = RemediationStatus.Validated;
-            incident.TransitionTo(IncidentState.AwaitingApproval);
-            await _store.SaveAsync(incident, ct);
-            await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentStateChanged,
+            remLatest.Status = RemediationStatus.Validated;
+            incData.TransitionTo(IncidentState.AwaitingApproval);
+            await _incStore.SaveAsync(incData, ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
                 new { from = IncidentState.Validating.ToString(), to = IncidentState.AwaitingApproval.ToString() }), ct);
-            await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.ApprovalRequired,
-                new { remediationId = latestRemediation.Id }), ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.ApprovalRequired,
+                new { remediationId = remLatest.Id }), ct);
         }
-        else if (sandboxResult.Outcome == ValidationOutcome.Failed && latestRemediation.Attempt < MaxAttempts)
+        else if (sbxResult.Outcome == ValidationOutcome.Failed && remLatest.Attempt < MaxAttempts)
         {
-            latestRemediation.Status = RemediationStatus.ValidationFailed;
-            incident.TransitionTo(IncidentState.ValidationFailed);
-            await _store.SaveAsync(incident, ct);
-            await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentStateChanged,
+            remLatest.Status = RemediationStatus.ValidationFailed;
+            incData.TransitionTo(IncidentState.ValidationFailed);
+            await _incStore.SaveAsync(incData, ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
                 new { from = IncidentState.Validating.ToString(), to = IncidentState.ValidationFailed.ToString() }), ct);
 
-            var reloaded1 = await _store.GetAsync(incident.Id, ct)
-                ?? throw new NotFoundException(incident.Id.ToString(), "Incident");
-            reloaded1.TransitionTo(IncidentState.Remediating);
-            await _store.SaveAsync(reloaded1, ct);
-            await _events.PublishAsync(MakeEvent(reloaded1, IncidentEventTypes.IncidentStateChanged,
+            var incReloaded = await _incStore.GetAsync(incData.Id, ct)
+                ?? throw new NotFoundException(incData.Id.ToString(), "Incident");
+            incReloaded.TransitionTo(IncidentState.Remediating);
+            await _incStore.SaveAsync(incReloaded, ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incReloaded, IncidentEventTypes.IncidentStateChanged,
                 new { from = IncidentState.ValidationFailed.ToString(), to = IncidentState.Remediating.ToString(), reason = "Retrying with sandbox feedback" }), ct);
-            await _jobs.EnqueueAsync(JobKinds.IncidentRun, incident.Id, null, null, ct);
+            await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incReloaded.Id, null, null, ct);
         }
         else
         {
-            await EscalateAsync(incident, $"Sandbox {sandboxResult.Outcome} after {latestRemediation.Attempt} attempt(s)", ct);
+            await EscalateAsync(incData, $"Sandbox {sbxResult.Outcome} after {remLatest.Attempt} attempt(s)", ct);
         }
     }
 
-    private async Task OpenFixPrAsync(Incident incident, Guid remediationId, CancellationToken ct)
+    private async Task OpenFixPrAsync(Incident incData, Guid remId, CancellationToken ct)
     {
-        var remediation = incident.Remediations.FirstOrDefault(r => r.Id == remediationId);
-        if (remediation is null) return;
+        var remData = incData.Remediations.FirstOrDefault(r => r.Id == remId);
+        if (remData is null) return;
 
-        // Mark all older remediations superseded
-        foreach (var older in incident.Remediations.Where(r => r.Id != remediationId && r.Status != RemediationStatus.Superseded))
-            older.Status = RemediationStatus.Superseded;
+        foreach (var remOlder in incData.Remediations.Where(r => r.Id != remId && r.Status != RemediationStatus.Superseded))
+            remOlder.Status = RemediationStatus.Superseded;
 
-        remediation.Status = RemediationStatus.Approved;
-        incident.TransitionTo(IncidentState.PullRequestOpened);
+        remData.Status = RemediationStatus.Approved;
+        incData.TransitionTo(IncidentState.PullRequestOpened);
 
-        var repoId = await GetRepositoryIdAsync(incident, ct);
-        var baseSha = GetLatestProductionSha(incident);
+        var rpoId = await GetRepositoryIdAsync(incData, ct);
+        var rpoBashSha = GetLatestProductionSha(incData);
 
-        var prRequest = new OpenPrRequest(
-            RepositoryId: repoId,
-            IncidentKey: incident.Key,
-            BranchName: $"sentinel/fix-{incident.Key}",
-            Title: $"{incident.Key}: fix connection pool exhaustion",
-            Body: BuildPrBody(incident, remediation),
-            Labels: [$"sentinel", $"incident:{incident.Key}"],
-            UnifiedDiff: remediation.Diff,
-            BaseSha: baseSha);
+        var prReq = new OpenPrRequest(
+            RepositoryId: rpoId,
+            IncidentKey: incData.Key,
+            BranchName: $"sentinel/fix-{incData.Key}",
+            Title: $"{incData.Key}: fix connection pool exhaustion",
+            Body: BuildPrBody(incData, remData),
+            Labels: [$"sentinel", $"incident:{incData.Key}"],
+            UnifiedDiff: remData.Diff,
+            BaseSha: rpoBashSha);
 
-        var pr = await _pipeline.OpenPullRequestAsync(prRequest, ct);
-        remediation.BranchName = pr.Branch;
-        remediation.Status = RemediationStatus.PullRequestOpened;
+        var prResult = await _prGateway.OpenPullRequestAsync(prReq, ct);
+        remData.BranchName = prResult.Branch;
+        remData.Status = RemediationStatus.PullRequestOpened;
 
-        await _store.SaveAsync(incident, ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentStateChanged,
+        await _incStore.SaveAsync(incData, ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
             new { from = IncidentState.Approved.ToString(), to = IncidentState.PullRequestOpened.ToString() }), ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.PullRequestOpened,
-            new { number = pr.Number, url = pr.Url, branch = pr.Branch }), ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.PullRequestOpened,
+            new { number = prResult.Number, url = prResult.Url, branch = prResult.Branch }), ct);
     }
 
-    private async Task HandleRejectionAsync(Incident incident, Guid remediationId, CancellationToken ct)
+    private async Task HandleRejectionAsync(Incident incData, Guid remId, CancellationToken ct)
     {
-        var remediation = incident.Remediations.FirstOrDefault(r => r.Id == remediationId);
-        if (remediation is null) return;
+        var remData = incData.Remediations.FirstOrDefault(r => r.Id == remId);
+        if (remData is null) return;
 
-        remediation.Status = RemediationStatus.Rejected;
-        incident.TransitionTo(IncidentState.Rejected);
+        remData.Status = RemediationStatus.Rejected;
+        incData.TransitionTo(IncidentState.Rejected);
 
-        if (remediation.Attempt < MaxAttempts)
+        if (remData.Attempt < MaxAttempts)
         {
-            var reloaded3 = await _store.GetAsync(incident.Id, ct)
-                ?? throw new NotFoundException(incident.Id.ToString(), "Incident");
-            reloaded3.TransitionTo(IncidentState.Remediating);
-            await _store.SaveAsync(reloaded3, ct);
-            await _events.PublishAsync(MakeEvent(reloaded3, IncidentEventTypes.IncidentStateChanged,
+            var incReloaded = await _incStore.GetAsync(incData.Id, ct)
+                ?? throw new NotFoundException(incData.Id.ToString(), "Incident");
+            incReloaded.TransitionTo(IncidentState.Remediating);
+            await _incStore.SaveAsync(incReloaded, ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incReloaded, IncidentEventTypes.IncidentStateChanged,
                 new { from = IncidentState.Rejected.ToString(), to = IncidentState.Remediating.ToString(), reason = "Retrying after rejection" }), ct);
-            await _jobs.EnqueueAsync(JobKinds.IncidentRun, reloaded3.Id, null, null, ct);
+            await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incReloaded.Id, null, null, ct);
         }
         else
         {
-            await EscalateAsync(incident, "Rejected after maximum attempts", ct);
+            await EscalateAsync(incData, "Rejected after maximum attempts", ct);
         }
     }
 
-    private async Task HandleCiFailureAsync(Incident incident, Remediation remediation, CancellationToken ct)
+    private async Task HandleCiFailureAsync(Incident incData, Remediation remData, CancellationToken ct)
     {
-        incident.TransitionTo(IncidentState.CIFailed);
-        await _store.SaveAsync(incident, ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentStateChanged,
+        incData.TransitionTo(IncidentState.CIFailed);
+        await _incStore.SaveAsync(incData, ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
             new { from = IncidentState.CIRunning.ToString(), to = IncidentState.CIFailed.ToString() }), ct);
 
-        if (remediation.Attempt < MaxAttempts)
+        if (remData.Attempt < MaxAttempts)
         {
-            var reloaded2 = await _store.GetAsync(incident.Id, ct)
-                ?? throw new NotFoundException(incident.Id.ToString(), "Incident");
-            reloaded2.TransitionTo(IncidentState.Remediating);
-            await _store.SaveAsync(reloaded2, ct);
-            await _events.PublishAsync(MakeEvent(reloaded2, IncidentEventTypes.IncidentStateChanged,
+            var incReloaded = await _incStore.GetAsync(incData.Id, ct)
+                ?? throw new NotFoundException(incData.Id.ToString(), "Incident");
+            incReloaded.TransitionTo(IncidentState.Remediating);
+            await _incStore.SaveAsync(incReloaded, ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incReloaded, IncidentEventTypes.IncidentStateChanged,
                 new { from = IncidentState.CIFailed.ToString(), to = IncidentState.Remediating.ToString(), reason = "Retrying after CI failure" }), ct);
-            await _jobs.EnqueueAsync(JobKinds.IncidentRun, reloaded2.Id, null, null, ct);
+            await _jobScheduler.EnqueueAsync(JobKinds.IncidentRun, incReloaded.Id, null, null, ct);
         }
         else
         {
-            await EscalateAsync(incident, "CI failed after maximum attempts", ct);
+            await EscalateAsync(incData, "CI failed after maximum attempts", ct);
         }
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
-    private async Task<AgentResult> RunAgentAsync(Incident incident, string agentName, AgentContext ctx, CancellationToken ct)
+    private async Task<AgentResult> RunAgentAsync(Incident incData, string agtName, AgentContext agtCtx, CancellationToken ct)
     {
-        var agent = _agents.FirstOrDefault(a => a.Name == agentName)
-            ?? throw new InvalidOperationException($"Agent '{agentName}' not registered");
+        var agtInstance = _agtList.FirstOrDefault(a => a.Name == agtName)
+            ?? throw new InvalidOperationException($"Agent '{agtName}' not registered");
 
-        var inv = incident.Investigations.OrderByDescending(i => i.StartedAt).FirstOrDefault();
-        var run = new AgentRun
+        var invLatest = incData.Investigations.OrderByDescending(i => i.StartedAt).FirstOrDefault();
+        var agtRun = new AgentRun
         {
             Id = Guid.NewGuid(),
-            InvestigationId = inv?.Id ?? Guid.NewGuid(),
-            Agent = agentName,
+            InvestigationId = invLatest?.Id ?? Guid.NewGuid(),
+            Agent = agtName,
             Status = AgentRunStatus.Running,
-            StartedAt = _clock.UtcNow,
-            Input = JsonSerializer.Serialize(ctx),
+            StartedAt = _tsClock.UtcNow,
+            Input = JsonSerializer.Serialize(agtCtx),
         };
-        inv?.AgentRuns.Add(run);
-        await _store.SaveAsync(incident, ct);
+        invLatest?.AgentRuns.Add(agtRun);
+        await _incStore.SaveAsync(incData, ct);
 
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.AgentStarted,
-            new { agentRunId = run.Id, agent = agentName }), ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.AgentStarted,
+            new { agentRunId = agtRun.Id, agent = agtName }), ct);
 
-        incident = await _store.GetAsync(incident.Id, ct)
-            ?? throw new NotFoundException(incident.Id.ToString(), "Incident");
+        incData = await _incStore.GetAsync(incData.Id, ct)
+            ?? throw new NotFoundException(incData.Id.ToString(), "Incident");
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        AgentResult result;
+        var durSw = System.Diagnostics.Stopwatch.StartNew();
+        AgentResult agtResult;
         try
         {
-            result = await agent.ExecuteAsync(ctx, ct);
-            run.Status = result.Succeeded ? AgentRunStatus.Succeeded : AgentRunStatus.Failed;
+            agtResult = await agtInstance.ExecuteAsync(agtCtx, ct);
+            agtRun.Status = agtResult.Succeeded ? AgentRunStatus.Succeeded : AgentRunStatus.Failed;
         }
         catch (Exception ex)
         {
-            LogAgentError(_logger, agentName, ex.Message);
-            run.Status = AgentRunStatus.Failed;
-            result = new AgentResult(agentName, false, ex.Message, [], [], []);
+            LogAgentError(_orchLogger, agtName, ex.Message);
+            agtRun.Status = AgentRunStatus.Failed;
+            agtResult = new AgentResult(agtName, false, ex.Message, [], [], []);
         }
 
-        sw.Stop();
-        run.DurationMs = sw.ElapsedMilliseconds;
-        run.Output = JsonSerializer.Serialize(result);
+        durSw.Stop();
+        agtRun.DurationMs = durSw.ElapsedMilliseconds;
+        agtRun.Output = JsonSerializer.Serialize(agtResult);
 
-        await _store.SaveAsync(incident, ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.AgentCompleted,
-            new { agentRunId = run.Id, agent = agentName, succeeded = result.Succeeded, summary = result.Summary, durationMs = run.DurationMs, tokens = run.InputTokens + run.OutputTokens }), ct);
+        await _incStore.SaveAsync(incData, ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.AgentCompleted,
+            new { agentRunId = agtRun.Id, agent = agtName, succeeded = agtResult.Succeeded, summary = agtResult.Summary, durationMs = agtRun.DurationMs, tokens = agtRun.InputTokens + agtRun.OutputTokens }), ct);
 
-        return result;
+        return agtResult;
     }
 
-    private async Task PersistAgentResultAsync(Incident incident, AgentResult result, CancellationToken ct)
+    private async Task PersistAgentResultAsync(Incident incData, AgentResult agtResult, CancellationToken ct)
     {
-        // Save evidence items
-        foreach (var e in result.NewEvidence)
+        foreach (var evtItem in agtResult.NewEvidence)
         {
-            if (!incident.Evidence.Any(x => x.Id == e.Id))
-                incident.Evidence.Add(e);
+            if (!incData.Evidence.Any(x => x.Id == evtItem.Id))
+                incData.Evidence.Add(evtItem);
         }
 
-        // Save findings
-        foreach (var f in result.Findings)
+        foreach (var fndItem in agtResult.Findings)
         {
-            var finding = new Finding
+            var fndRecord = new Finding
             {
                 Id = Guid.NewGuid(),
-                IncidentId = incident.Id,
-                Kind = f.Kind,
-                Description = f.Description,
-                Confidence = f.Confidence,
-                Disproof = f.Disproof,
-                EvidenceIds = [.. f.EvidenceIds],
+                IncidentId = incData.Id,
+                Kind = fndItem.Kind,
+                Description = fndItem.Description,
+                Confidence = fndItem.Confidence,
+                Disproof = fndItem.Disproof,
+                EvidenceIds = [.. fndItem.EvidenceIds],
             };
-            incident.Findings.Add(finding);
+            incData.Findings.Add(fndRecord);
         }
 
-        await _store.SaveAsync(incident, ct);
+        await _incStore.SaveAsync(incData, ct);
 
-        foreach (var e in result.NewEvidence)
+        foreach (var evtItem in agtResult.NewEvidence)
         {
-            await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.EvidenceCollected,
-                new { evidenceId = e.Id, type = e.Type.ToString(), source = e.Source, summary = e.Content.Length > 100 ? e.Content[..100] : e.Content }), ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.EvidenceCollected,
+                new { evidenceId = evtItem.Id, type = evtItem.Type.ToString(), source = evtItem.Source, summary = evtItem.Content.Length > 100 ? evtItem.Content[..100] : evtItem.Content }), ct);
         }
 
-        foreach (var f in incident.Findings.TakeLast(result.Findings.Count))
+        foreach (var fndRecord in incData.Findings.TakeLast(agtResult.Findings.Count))
         {
-            await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.FindingCreated,
-                new { findingId = f.Id, kind = f.Kind.ToString(), confidence = f.Confidence, evidenceIds = f.EvidenceIds }), ct);
+            await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.FindingCreated,
+                new { findingId = fndRecord.Id, kind = fndRecord.Kind.ToString(), confidence = fndRecord.Confidence, evidenceIds = fndRecord.EvidenceIds }), ct);
         }
     }
 
-    private async Task SaveAndPublishStateAsync(Incident incident, IncidentState from, string reason, CancellationToken ct)
+    private async Task SaveAndPublishStateAsync(Incident incData, IncidentState incFrom, string evtReason, CancellationToken ct)
     {
-        await _store.SaveAsync(incident, ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentStateChanged,
-            new { from = from.ToString(), to = incident.State.ToString(), reason }), ct);
+        await _incStore.SaveAsync(incData, ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
+            new { from = incFrom.ToString(), to = incData.State.ToString(), reason = evtReason }), ct);
     }
 
-    private async Task EscalateAsync(Incident incident, string reason, CancellationToken ct)
+    private async Task EscalateAsync(Incident incData, string evtReason, CancellationToken ct)
     {
-        incident.TransitionTo(IncidentState.Escalated);
-        await _store.SaveAsync(incident, ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentEscalated,
-            new { reason, lastState = incident.State.ToString() }), ct);
-        await _events.PublishAsync(MakeEvent(incident, IncidentEventTypes.IncidentStateChanged,
-            new { from = incident.State.ToString(), to = IncidentState.Escalated.ToString(), reason }), ct);
-        LogEscalation(_logger, incident.Key, reason);
+        incData.TransitionTo(IncidentState.Escalated);
+        await _incStore.SaveAsync(incData, ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentEscalated,
+            new { reason = evtReason, lastState = incData.State.ToString() }), ct);
+        await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
+            new { from = incData.State.ToString(), to = IncidentState.Escalated.ToString(), reason = evtReason }), ct);
+        LogEscalation(_orchLogger, incData.Key, evtReason);
     }
 
-    private static IncidentEvent MakeEvent(Incident incident, string type, object payload) => new()
+    private static IncidentEvent MakeEvent(Incident incData, string evtType, object evtPayload) => new()
     {
-        IncidentId = incident.Id,
-        Type = type,
-        Payload = JsonSerializer.Serialize(payload),
+        IncidentId = incData.Id,
+        Type = evtType,
+        Payload = JsonSerializer.Serialize(evtPayload),
         CreatedAt = DateTimeOffset.UtcNow,
     };
 
-    private static AgentContext BuildAgentContext(Incident incident, string service, string repoId) => new(
-        IncidentId: incident.Id,
-        ServiceName: service,
-        RepositoryId: repoId,
-        Evidence: incident.Evidence,
-        PreviousFindings: incident.Findings.Select(f => new AgentFinding(f.Kind, f.Description, f.Confidence, f.EvidenceIds, f.Disproof)).ToList(),
-        Attempt: incident.Remediations.Count + 1);
+    private static AgentContext BuildAgentContext(Incident incData, string incService, string rpoId) => new(
+        IncidentId: incData.Id,
+        ServiceName: incService,
+        RepositoryId: rpoId,
+        Evidence: incData.Evidence,
+        PreviousFindings: incData.Findings.Select(f => new AgentFinding(f.Kind, f.Description, f.Confidence, f.EvidenceIds, f.Disproof)).ToList(),
+        Attempt: incData.Remediations.Count + 1);
 
-    private static string GetLatestProductionSha(Incident incident)
-    {
-        // The sandbox needs the sha currently running in production; fall back to "HEAD" for fakes
-        return "HEAD";
-    }
+    private static string GetLatestProductionSha(Incident incData) => "HEAD";
 
-    private static string ExtractDiffFromResult(AgentResult result)
+    private static string ExtractDiffFromResult(AgentResult agtResult)
     {
-        // The remediation agent puts the diff in its summary or as a JSON field in NewEvidence
         try
         {
-            var json = JsonDocument.Parse(result.Summary);
-            if (json.RootElement.TryGetProperty("diff", out var diffEl))
-                return diffEl.GetString() ?? string.Empty;
+            var llmJson = JsonDocument.Parse(agtResult.Summary);
+            if (llmJson.RootElement.TryGetProperty("diff", out var remDiff))
+                return remDiff.GetString() ?? string.Empty;
         }
-        catch { /* summary is plain text */ }
-        return result.Summary;
+        catch { }
+        return agtResult.Summary;
     }
 
-    private static string ExtractRisksFromResult(AgentResult result)
+    private static string ExtractRisksFromResult(AgentResult agtResult)
     {
         try
         {
-            var json = JsonDocument.Parse(result.Summary);
-            if (json.RootElement.TryGetProperty("risks", out var el))
-                return el.GetString() ?? string.Empty;
+            var llmJson = JsonDocument.Parse(agtResult.Summary);
+            if (llmJson.RootElement.TryGetProperty("risks", out var remRisks))
+                return remRisks.GetString() ?? string.Empty;
         }
         catch { }
         return string.Empty;
     }
 
-    private static string BuildPrBody(Incident incident, Remediation remediation) =>
+    private static string BuildPrBody(Incident incData, Remediation remData) =>
         $"""
         ## Root Cause
 
-        {incident.Findings.FirstOrDefault(f => f.Kind == FindingKind.RootCause)?.Description ?? "See investigation findings."}
+        {incData.Findings.FirstOrDefault(f => f.Kind == FindingKind.RootCause)?.Description ?? "See investigation findings."}
 
         ## Change
 
-        {remediation.Explanation}
+        {remData.Explanation}
 
         ## Risk
 
-        {remediation.Risks}
+        {remData.Risks}
 
         ## Sandbox
 
         Passed all tests.
 
-        <!-- sentinel:remediation={remediation.Id} -->
+        <!-- sentinel:remediation={remData.Id} -->
         """;
 
-    private async Task<string> GetServiceNameAsync(Incident incident, CancellationToken ct)
-    {
-        // Service name is stored on the incident via the catalog; for now derive it from the title
-        return "payments-api";
-    }
+    private async Task<string> GetServiceNameAsync(Incident incData, CancellationToken ct) =>
+        "payments-api";
 
-    private async Task<string> GetRepositoryIdAsync(Incident incident, CancellationToken ct)
-    {
-        // The seeded repository id from the handover doc
-        return "5e6d0a2b-0000-4000-8000-000000000301";
-    }
+    private async Task<string> GetRepositoryIdAsync(Incident incData, CancellationToken ct) =>
+        "5e6d0a2b-0000-4000-8000-000000000301";
 
-    private async Task<(Incident incident, Remediation remediation)?> FindRemediationAsync(Guid remediationId, CancellationToken ct)
-    {
-        // We don't have a direct lookup; scan via the incident store would need a query method.
-        // The callers (OnApprovalAsync, OnPipelineEventAsync) pass the remediationId which is on the incident.
-        // For now return null to avoid crashing; the handlers will reload via the incident id passed by the platform.
-        return null;
-    }
+    private async Task<(Incident incData, Remediation remData)?> FindRemediationAsync(Guid remId, CancellationToken ct) =>
+        null;
 
-    private async Task<Incident?> FindIncidentForDeploymentAsync(Guid deploymentId, CancellationToken ct)
-    {
-        // Platform passes deploymentId; we need the incident id. This is resolved by the caller (DeploymentRecordedHandler)
-        // which will pass the incident id via the job payload in a future iteration.
-        return null;
-    }
+    private async Task<Incident?> FindIncidentForDeploymentAsync(Guid depId, CancellationToken ct) =>
+        null;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Orchestrator: incident {Key} advancing from {State}")]
     private static partial void LogStep(ILogger logger, string key, string state);

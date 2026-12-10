@@ -4,39 +4,31 @@ using Sentinel.Contracts;
 
 namespace Sentinel.Agents.Llm;
 
-/// <summary>
-/// Deterministic replay LLM provider for fixture mode and offline demos (AI-01, deep-end A1/A5).
-/// Responses are recorded per (agent, prompt-hash) and replayed in order on each key.
-/// </summary>
 public sealed class ReplayLlmProvider : ILlmProvider
 {
-    private readonly ConcurrentDictionary<string, Queue<LlmResponse>> _responses = new();
-    private readonly string _defaultModel;
+    private readonly ConcurrentDictionary<string, Queue<LlmResponse>> _agtResponses = new();
+    private readonly string _llmDefaultModel;
 
-    public ReplayLlmProvider(string defaultModel = "gemini-2.0-flash-replay")
+    public ReplayLlmProvider(string llmDefaultModel = "gemini-2.0-flash-replay")
     {
-        _defaultModel = defaultModel;
+        _llmDefaultModel = llmDefaultModel;
         LoadBuiltInResponses();
     }
 
-    public Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken ct)
+    public Task<LlmResponse> CompleteAsync(LlmRequest llmReq, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var key = request.Agent;
-        if (_responses.TryGetValue(key, out var queue) && queue.Count > 0)
-        {
-            return Task.FromResult(queue.Dequeue());
-        }
+        var agtKey = llmReq.Agent;
+        if (_agtResponses.TryGetValue(agtKey, out var agtQueue) && agtQueue.Count > 0)
+            return Task.FromResult(agtQueue.Dequeue());
 
-        // Fallback: return a minimal valid response so the demo does not crash.
-        return Task.FromResult(BuildFallback(request));
+        return Task.FromResult(BuildFallback(llmReq));
     }
 
-    /// <summary>Loads the canned responses for the INC-1042 demo scenario.</summary>
     private void LoadBuiltInResponses()
     {
-        Enqueue("InvestigationAgent", new LlmResponse(
-            Model: _defaultModel,
+        EnqueueResponse("InvestigationAgent", new LlmResponse(
+            Model: _llmDefaultModel,
             Content: JsonSerializer.Serialize(new
             {
                 succeeded = true,
@@ -53,8 +45,8 @@ public sealed class ReplayLlmProvider : ILlmProvider
             InputTokens: 420,
             OutputTokens: 180));
 
-        Enqueue("DiagnosisAgent", new LlmResponse(
-            Model: _defaultModel,
+        EnqueueResponse("DiagnosisAgent", new LlmResponse(
+            Model: _llmDefaultModel,
             Content: JsonSerializer.Serialize(new
             {
                 succeeded = true,
@@ -69,8 +61,8 @@ public sealed class ReplayLlmProvider : ILlmProvider
             InputTokens: 560,
             OutputTokens: 220));
 
-        Enqueue("CodeAnalysisAgent", new LlmResponse(
-            Model: _defaultModel,
+        EnqueueResponse("CodeAnalysisAgent", new LlmResponse(
+            Model: _llmDefaultModel,
             Content: JsonSerializer.Serialize(new
             {
                 succeeded = true,
@@ -85,8 +77,8 @@ public sealed class ReplayLlmProvider : ILlmProvider
             InputTokens: 780,
             OutputTokens: 260));
 
-        Enqueue("RemediationAgent", new LlmResponse(
-            Model: _defaultModel,
+        EnqueueResponse("RemediationAgent", new LlmResponse(
+            Model: _llmDefaultModel,
             Content: JsonSerializer.Serialize(new
             {
                 succeeded = true,
@@ -108,8 +100,8 @@ public sealed class ReplayLlmProvider : ILlmProvider
             InputTokens: 640,
             OutputTokens: 340));
 
-        Enqueue("VerificationAgent", new LlmResponse(
-            Model: _defaultModel,
+        EnqueueResponse("VerificationAgent", new LlmResponse(
+            Model: _llmDefaultModel,
             Content: JsonSerializer.Serialize(new
             {
                 succeeded = true,
@@ -121,17 +113,17 @@ public sealed class ReplayLlmProvider : ILlmProvider
             OutputTokens: 140));
     }
 
-    private void Enqueue(string agent, LlmResponse response)
+    private void EnqueueResponse(string agtName, LlmResponse llmResp)
     {
-        _responses.GetOrAdd(agent, _ => new Queue<LlmResponse>()).Enqueue(response);
+        _agtResponses.GetOrAdd(agtName, _ => new Queue<LlmResponse>()).Enqueue(llmResp);
     }
 
-    private LlmResponse BuildFallback(LlmRequest request) => new(
-        Model: _defaultModel,
+    private LlmResponse BuildFallback(LlmRequest llmReq) => new(
+        Model: _llmDefaultModel,
         Content: JsonSerializer.Serialize(new
         {
             succeeded = true,
-            summary = $"[replay fallback] No recorded response for agent '{request.Agent}'.",
+            summary = $"[replay fallback] No recorded response for agent '{llmReq.Agent}'.",
             next_actions = Array.Empty<string>(),
         }),
         InputTokens: 0,

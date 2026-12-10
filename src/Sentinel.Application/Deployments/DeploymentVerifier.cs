@@ -4,122 +4,110 @@ using Sentinel.Domain;
 
 namespace Sentinel.Application.Deployments;
 
-/// <summary>
-/// Real IDeploymentVerifier (AI-12). Compares a 60-second post-deploy window to the
-/// 60-second pre-deploy baseline. Returns Pending until the window has elapsed.
-/// Called every 5 s by sentinel-gate.sh; must be cheap and side-effect-free.
-/// </summary>
 public sealed partial class DeploymentVerifier : IDeploymentVerifier
 {
-    private const int PostDeployWindowSeconds = 60;
-    private const int WarmUpSeconds = 10;
-    private const int MinRequestsForVerdict = 50;
-    private const double ErrorRateThreshold = 0.01;
-    private const double PoolUsagePctThreshold = 70.0;
-    private const double P95LatencyMsThreshold = 2000.0;
+    private const int depWindowSecs = 60;
+    private const int depWarmUpSecs = 10;
+    private const int metMinRequests = 50;
+    private const double metErrRateThreshold = 0.01;
+    private const double metPoolPctThreshold = 70.0;
+    private const double metP95Threshold = 2000.0;
 
-    private readonly ITelemetryQuery _telemetry;
-    private readonly IClock _clock;
-    private readonly ILogger<DeploymentVerifier> _logger;
+    private readonly ITelemetryQuery _metTelemetry;
+    private readonly IClock _tsClock;
+    private readonly ILogger<DeploymentVerifier> _depLogger;
 
-    public DeploymentVerifier(ITelemetryQuery telemetry, IClock clock, ILogger<DeploymentVerifier> logger)
+    public DeploymentVerifier(ITelemetryQuery metTelemetry, IClock tsClock, ILogger<DeploymentVerifier> depLogger)
     {
-        _telemetry = telemetry;
-        _clock = clock;
-        _logger = logger;
+        _metTelemetry = metTelemetry;
+        _tsClock = tsClock;
+        _depLogger = depLogger;
     }
 
-    public async Task<VerificationResult> VerifyAsync(Guid deploymentId, CancellationToken ct)
+    public async Task<VerificationResult> VerifyAsync(Guid depId, CancellationToken ct)
     {
-        // The gate calls us repeatedly; for this implementation we use current time as a proxy
-        // for the post-deploy window. In a full implementation we'd look up the deployment's
-        // StartedAt from the store; here we start the window from (now - window - warmup).
-        var now = _clock.UtcNow;
-        var postStart = now.AddSeconds(-(PostDeployWindowSeconds + WarmUpSeconds));
-        var postEnd = now.AddSeconds(-WarmUpSeconds);
+        var tsNow = _tsClock.UtcNow;
+        var tsPostStart = tsNow.AddSeconds(-(depWindowSecs + depWarmUpSecs));
+        var tsPostEnd = tsNow.AddSeconds(-depWarmUpSecs);
 
-        // Baseline: the window immediately before the deploy
-        var baselineStart = postStart.AddSeconds(-PostDeployWindowSeconds);
-        var baselineEnd = postStart;
+        var tsBaselineStart = tsPostStart.AddSeconds(-depWindowSecs);
+        var tsBaselineEnd = tsPostStart;
 
-        LogVerifying(_logger, deploymentId);
+        LogVerifying(_depLogger, depId);
 
-        // Check if the warm-up window has elapsed; if not, return Pending
-        // (We approximate: if postEnd < now - warmup, we haven't waited long enough)
-        if (postEnd > now.AddSeconds(-WarmUpSeconds))
+        if (tsPostEnd > tsNow.AddSeconds(-depWarmUpSecs))
         {
             return new VerificationResult(VerificationResultKind.Pending,
                 new Dictionary<string, double>(), new Dictionary<string, double>(),
-                $"Waiting for {PostDeployWindowSeconds}s post-deploy window + {WarmUpSeconds}s warm-up");
+                $"Waiting for {depWindowSecs}s post-deploy window + {depWarmUpSecs}s warm-up");
         }
 
-        var baseline = new Dictionary<string, double>();
-        var post = new Dictionary<string, double>();
+        var metBaseline = new Dictionary<string, double>();
+        var metPost = new Dictionary<string, double>();
 
         try
         {
-            await CollectMetricsAsync("payments-api", baselineStart, baselineEnd, baseline, ct);
-            await CollectMetricsAsync("payments-api", postStart, postEnd, post, ct);
+            await CollectMetricsAsync("payments-api", tsBaselineStart, tsBaselineEnd, metBaseline, ct);
+            await CollectMetricsAsync("payments-api", tsPostStart, tsPostEnd, metPost, ct);
         }
         catch (TelemetryUnavailableException ex)
         {
-            LogTelemetryUnavailable(_logger, ex.Message);
+            LogTelemetryUnavailable(_depLogger, ex.Message);
             return new VerificationResult(VerificationResultKind.Inconclusive,
-                baseline, post, $"Telemetry unavailable: {ex.Message}");
+                metBaseline, metPost, $"Telemetry unavailable: {ex.Message}");
         }
 
-        // Check traffic (CT-13: Inconclusive below 50 requests)
-        var requests = post.GetValueOrDefault("requests");
-        if (requests < MinRequestsForVerdict)
+        var metRequests = metPost.GetValueOrDefault("requests");
+        if (metRequests < metMinRequests)
         {
             return new VerificationResult(VerificationResultKind.Inconclusive,
-                baseline, post, $"Insufficient traffic: {requests:F0} requests (min {MinRequestsForVerdict})");
+                metBaseline, metPost, $"Insufficient traffic: {metRequests:F0} requests (min {metMinRequests})");
         }
 
-        var errorRate = post.GetValueOrDefault("errorRate");
-        var poolPct = post.GetValueOrDefault("poolPct");
-        var p95Ms = post.GetValueOrDefault("p95Ms");
+        var metErrRate = metPost.GetValueOrDefault("errorRate");
+        var metPoolPct = metPost.GetValueOrDefault("poolPct");
+        var metP95Ms = metPost.GetValueOrDefault("p95Ms");
 
-        if (errorRate > ErrorRateThreshold)
+        if (metErrRate > metErrRateThreshold)
         {
             return new VerificationResult(VerificationResultKind.Failed,
-                baseline, post,
-                $"Error rate still elevated: {errorRate:P2} (threshold {ErrorRateThreshold:P0})");
+                metBaseline, metPost,
+                $"Error rate still elevated: {metErrRate:P2} (threshold {metErrRateThreshold:P0})");
         }
 
-        if (poolPct > PoolUsagePctThreshold)
+        if (metPoolPct > metPoolPctThreshold)
         {
             return new VerificationResult(VerificationResultKind.Failed,
-                baseline, post,
-                $"Pool usage still high: {poolPct:F1}% (threshold {PoolUsagePctThreshold:F0}%)");
+                metBaseline, metPost,
+                $"Pool usage still high: {metPoolPct:F1}% (threshold {metPoolPctThreshold:F0}%)");
         }
 
-        if (p95Ms > P95LatencyMsThreshold)
+        if (metP95Ms > metP95Threshold)
         {
             return new VerificationResult(VerificationResultKind.Failed,
-                baseline, post,
-                $"p95 latency still elevated: {p95Ms:F0}ms (threshold {P95LatencyMsThreshold:F0}ms)");
+                metBaseline, metPost,
+                $"p95 latency still elevated: {metP95Ms:F0}ms (threshold {metP95Threshold:F0}ms)");
         }
 
         return new VerificationResult(VerificationResultKind.Passed,
-            baseline, post,
-            $"Recovery confirmed: error_rate={errorRate:P2}, pool={poolPct:F1}%, p95={p95Ms:F0}ms");
+            metBaseline, metPost,
+            $"Recovery confirmed: error_rate={metErrRate:P2}, pool={metPoolPct:F1}%, p95={metP95Ms:F0}ms");
     }
 
-    private async Task CollectMetricsAsync(string service, DateTimeOffset from, DateTimeOffset to,
-        Dictionary<string, double> bucket, CancellationToken ct)
+    private async Task CollectMetricsAsync(string incService, DateTimeOffset tsFrom, DateTimeOffset tsTo,
+        Dictionary<string, double> metBucket, CancellationToken ct)
     {
-        var errorSeries = await _telemetry.GetMetricSeriesAsync(service, MetricNames.ErrorRate, from, to, ct);
-        if (errorSeries.Count > 0) bucket["errorRate"] = errorSeries.Average(p => p.Value);
+        var metErrSeries = await _metTelemetry.GetMetricSeriesAsync(incService, MetricNames.ErrorRate, tsFrom, tsTo, ct);
+        if (metErrSeries.Count > 0) metBucket["errorRate"] = metErrSeries.Average(p => p.Value);
 
-        var p95Series = await _telemetry.GetMetricSeriesAsync(service, MetricNames.P95LatencyMs, from, to, ct);
-        if (p95Series.Count > 0) bucket["p95Ms"] = p95Series.Average(p => p.Value);
+        var metP95Series = await _metTelemetry.GetMetricSeriesAsync(incService, MetricNames.P95LatencyMs, tsFrom, tsTo, ct);
+        if (metP95Series.Count > 0) metBucket["p95Ms"] = metP95Series.Average(p => p.Value);
 
-        var poolSeries = await _telemetry.GetMetricSeriesAsync(service, MetricNames.PoolUsagePct, from, to, ct);
-        if (poolSeries.Count > 0) bucket["poolPct"] = poolSeries.Average(p => p.Value);
+        var metPoolSeries = await _metTelemetry.GetMetricSeriesAsync(incService, MetricNames.PoolUsagePct, tsFrom, tsTo, ct);
+        if (metPoolSeries.Count > 0) metBucket["poolPct"] = metPoolSeries.Average(p => p.Value);
 
-        var reqSeries = await _telemetry.GetMetricSeriesAsync(service, MetricNames.RequestCount, from, to, ct);
-        if (reqSeries.Count > 0) bucket["requests"] = reqSeries.Sum(p => p.Value);
+        var metReqSeries = await _metTelemetry.GetMetricSeriesAsync(incService, MetricNames.RequestCount, tsFrom, tsTo, ct);
+        if (metReqSeries.Count > 0) metBucket["requests"] = metReqSeries.Sum(p => p.Value);
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "DeploymentVerifier: checking deployment {DeploymentId}")]
