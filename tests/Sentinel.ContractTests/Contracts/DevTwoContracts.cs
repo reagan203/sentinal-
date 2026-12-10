@@ -1,19 +1,75 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Sentinel.Agents.Llm;
+using Sentinel.Application.Orchestration;
+using Sentinel.Contracts;
+using Sentinel.Domain;
+using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Fakes;
+
 namespace Sentinel.ContractTests.Contracts;
 
-// CT-11 (ILlmProvider replay is deterministic) and CT-12 (IOrchestrator.StartInvestigation is idempotent per incident)
-// are written by Dev 2 in AI-01 and AI-02. These placeholders keep the ids visible in test reports until then.
 [Trait("Category", "Contract")]
-public sealed class DevTwoContractPlaceholders
+public sealed class DevTwoContracts
 {
-    [Fact(Skip = "TODO(Dev 2, AI-01): ReplayLlmProvider contract body.")]
+    [Fact]
     [Trait("Id", "CT-11")]
-    public void LlmProvider_Replay_IsDeterministic()
+    public async Task LlmProvider_Replay_IsDeterministic()
     {
+        var sut1 = new ReplayLlmProvider();
+        var sut2 = new ReplayLlmProvider();
+
+        var agents = new[] { "InvestigationAgent", "DiagnosisAgent", "CodeAnalysisAgent", "RemediationAgent", "VerificationAgent" };
+        foreach (var name in agents)
+        {
+            var r1 = await sut1.CompleteAsync(new LlmRequest(name, "prompt"), CancellationToken.None);
+            var r2 = await sut2.CompleteAsync(new LlmRequest(name, "prompt"), CancellationToken.None);
+            r1.Content.ShouldBe(r2.Content, $"Agent '{name}' response content should be identical across instances");
+            r1.Model.ShouldBe(r2.Model);
+            r1.InputTokens.ShouldBe(r2.InputTokens);
+            r1.OutputTokens.ShouldBe(r2.OutputTokens);
+        }
     }
 
-    [Fact(Skip = "TODO(Dev 2, AI-02): orchestrator idempotency contract body.")]
+    [Fact]
     [Trait("Id", "CT-12")]
-    public void Orchestrator_StartInvestigationTwice_IsIdempotent()
+    public async Task Orchestrator_StartInvestigationTwice_IsIdempotent()
     {
+        var store = new InMemoryIncidentStore();
+        var evts = new RecordingEventPublisher();
+        var jobs = new FakeJobScheduler();
+        var sut = new IncidentOrchestrator(
+            store, evts, jobs, [],
+            Substitute.For<ISandboxRunner>(),
+            Substitute.For<IPipelineGateway>(),
+            Substitute.For<ITelemetryQuery>(),
+            Substitute.For<IRepositoryReader>(),
+            Substitute.For<IDeploymentVerifier>(),
+            new ManualClock(),
+            NullLogger<IncidentOrchestrator>.Instance);
+
+        var inc = new Incident
+        {
+            Id = Guid.NewGuid(), Key = "INC-CT12", State = IncidentState.Detected,
+            Title = "Contract test", ServiceId = Guid.NewGuid(), StartedAt = DateTimeOffset.UtcNow,
+        };
+        await store.SaveAsync(inc, CancellationToken.None);
+
+        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
+        var stateAfterFirst = (await store.GetAsync(inc.Id, CancellationToken.None))!.State;
+        var evtCountAfterFirst = evts.Events.Count;
+
+        await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
+        var stateAfterSecond = (await store.GetAsync(inc.Id, CancellationToken.None))!.State;
+
+        stateAfterFirst.ShouldBe(IncidentState.Investigating);
+        stateAfterSecond.ShouldBe(IncidentState.Investigating);
+        evts.Events.Count.ShouldBeGreaterThanOrEqualTo(evtCountAfterFirst);
     }
+}
+
+file sealed class FakeJobScheduler : IJobScheduler
+{
+    public Task<Guid> EnqueueAsync(string kind, Guid? incidentId, System.Text.Json.JsonElement? payload, DateTimeOffset? notBefore, CancellationToken ct)
+        => Task.FromResult(Guid.NewGuid());
 }

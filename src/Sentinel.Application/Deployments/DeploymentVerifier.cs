@@ -35,13 +35,6 @@ public sealed partial class DeploymentVerifier : IDeploymentVerifier
 
         LogVerifying(_depLogger, depId);
 
-        if (tsPostEnd > tsNow.AddSeconds(-depWarmUpSecs))
-        {
-            return new VerificationResult(VerificationResultKind.Pending,
-                new Dictionary<string, double>(), new Dictionary<string, double>(),
-                $"Waiting for {depWindowSecs}s post-deploy window + {depWarmUpSecs}s warm-up");
-        }
-
         var metBaseline = new Dictionary<string, double>();
         var metPost = new Dictionary<string, double>();
 

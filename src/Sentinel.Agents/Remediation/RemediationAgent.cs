@@ -108,11 +108,7 @@ public sealed class RemediationAgent : AgentBase
         return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evtItems, llmResult.Findings, llmResult.NextActions);
     }
 
-    protected override string BuildPrompt(AgentContext ctx)
-    {
-        var llmBase = base.BuildPrompt(ctx);
-        return llmBase.Replace("{{FILE_CONTENT}}", "(injected)");
-    }
+    protected override string BuildPrompt(AgentContext ctx) => base.BuildPrompt(ctx);
 
     protected override AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
     {

@@ -92,8 +92,8 @@ public abstract class AgentBase : IIncidentAgent
         return new AgentResult(Name, agtSucceeded, agtSummary, [], [], agtNextActions);
     }
 
-    protected static AgentResult Fail(string agtReason) =>
-        new(string.Empty, false, agtReason, [], [], []);
+    protected AgentResult Fail(string agtReason) =>
+        new(Name, false, agtReason, [], [], []);
 
     protected EvidenceItem MakeEvidence(AgentContext ctx, EvidenceType evtType, string evtSource, string evtToolCallId, object evtContent) =>
         new(Guid.NewGuid(), ctx.IncidentId, evtType, evtSource, evtToolCallId, JsonSerializer.Serialize(evtContent), _tsClock.UtcNow);

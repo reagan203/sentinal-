@@ -529,12 +529,13 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
 
     private async Task EscalateAsync(Incident incData, string evtReason, CancellationToken ct)
     {
+        var incPriorState = incData.State;
         incData.TransitionTo(IncidentState.Escalated);
         await _incStore.SaveAsync(incData, ct);
         await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentEscalated,
-            new { reason = evtReason, lastState = incData.State.ToString() }), ct);
+            new { reason = evtReason, lastState = incPriorState.ToString() }), ct);
         await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.IncidentStateChanged,
-            new { from = incData.State.ToString(), to = IncidentState.Escalated.ToString(), reason = evtReason }), ct);
+            new { from = incPriorState.ToString(), to = IncidentState.Escalated.ToString(), reason = evtReason }), ct);
         LogEscalation(_orchLogger, incData.Key, evtReason);
     }
 

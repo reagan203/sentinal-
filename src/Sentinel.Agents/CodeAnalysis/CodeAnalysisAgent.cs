@@ -100,11 +100,7 @@ public sealed class CodeAnalysisAgent : AgentBase
         return new AgentResult(Name, llmResult.Succeeded, llmResult.Summary, evtItems, llmResult.Findings, llmResult.NextActions);
     }
 
-    protected override string BuildPrompt(AgentContext ctx)
-    {
-        var llmBase = base.BuildPrompt(ctx);
-        return llmBase.Replace("{{COMMITS}}", "(injected)").Replace("{{DIFF}}", "(injected)");
-    }
+    protected override string BuildPrompt(AgentContext ctx) => base.BuildPrompt(ctx);
 
     protected override AgentResult BuildResult(JsonElement llmJson, LlmResponse llmResp, AgentContext ctx)
     {
