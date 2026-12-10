@@ -187,14 +187,16 @@ public sealed class IncidentOrchestratorTests
     [Trait("Id", "CT-12")]
     public async Task StartInvestigationAsync_CalledTwice_IsIdempotent()
     {
-        var (sut, store, evts, _) = Build();
+        var agent = Substitute.For<IIncidentAgent>();
+        agent.Name.Returns("InvestigationAgent");
+        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AgentResult("InvestigationAgent", true, "ok", [], [], [])));
+        var (sut, store, evts, _) = Build(new[] { agent });
         var inc = await SaveDetected(store);
         await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        var evtCountAfterFirst = evts.Events.Count;
         await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        var loaded = await store.GetAsync(inc.Id, CancellationToken.None);
-        loaded!.State.ShouldBe(IncidentState.Investigating);
-        evts.Events.Count.ShouldBeGreaterThanOrEqualTo(evtCountAfterFirst);
+        evts.OfType(IncidentEventTypes.InvestigationStarted).ShouldHaveSingleItem();
+        await agent.Received(1).ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

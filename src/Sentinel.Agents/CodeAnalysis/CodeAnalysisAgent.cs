@@ -65,7 +65,7 @@ public sealed class CodeAnalysisAgent : AgentBase
 
         var rpoCommits = await _rpoReader.GetRecentCommitsAsync(ctx.RepositoryId, 10, ct);
         var rpoCommitsText = string.Join("\n", rpoCommits.Select(c =>
-            $"  {c.Sha[..8]} {c.Message} ({c.Author}, {c.CommittedAt:yyyy-MM-dd})\n" +
+            $"  {c.Sha[..Math.Min(8, c.Sha.Length)]} {c.Message} ({c.Author}, {c.CommittedAt:yyyy-MM-dd})\n" +
             $"    Files: {string.Join(", ", c.ChangedFiles.Take(5))}"));
 
         evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", "commits:recent",

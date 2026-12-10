@@ -454,9 +454,6 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
         await _evtPublisher.PublishAsync(MakeEvent(incData, IncidentEventTypes.AgentStarted,
             new { agentRunId = agtRun.Id, agent = agtName }), ct);
 
-        incData = await _incStore.GetAsync(incData.Id, ct)
-            ?? throw new NotFoundException(incData.Id.ToString(), "Incident");
-
         var durSw = System.Diagnostics.Stopwatch.StartNew();
         AgentResult agtResult;
         try

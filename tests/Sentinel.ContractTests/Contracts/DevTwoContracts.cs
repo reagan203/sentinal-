@@ -38,8 +38,12 @@ public sealed class DevTwoContracts
         var store = new InMemoryIncidentStore();
         var evts = new RecordingEventPublisher();
         var jobs = new FakeJobScheduler();
+        var agent = Substitute.For<IIncidentAgent>();
+        agent.Name.Returns("InvestigationAgent");
+        agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AgentResult("InvestigationAgent", true, "ok", [], [], [])));
         var sut = new IncidentOrchestrator(
-            store, evts, jobs, [],
+            store, evts, jobs, [agent],
             Substitute.For<ISandboxRunner>(),
             Substitute.For<IPipelineGateway>(),
             Substitute.For<ITelemetryQuery>(),
@@ -56,15 +60,12 @@ public sealed class DevTwoContracts
         await store.SaveAsync(inc, CancellationToken.None);
 
         await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        var stateAfterFirst = (await store.GetAsync(inc.Id, CancellationToken.None))!.State;
-        var evtCountAfterFirst = evts.Events.Count;
+        (await store.GetAsync(inc.Id, CancellationToken.None))!.State.ShouldBe(IncidentState.Investigating);
 
         await sut.StartInvestigationAsync(inc.Id, CancellationToken.None);
-        var stateAfterSecond = (await store.GetAsync(inc.Id, CancellationToken.None))!.State;
 
-        stateAfterFirst.ShouldBe(IncidentState.Investigating);
-        stateAfterSecond.ShouldBe(IncidentState.Investigating);
-        evts.Events.Count.ShouldBeGreaterThanOrEqualTo(evtCountAfterFirst);
+        evts.Events.Count(e => e.Type == IncidentEventTypes.InvestigationStarted).ShouldBe(1);
+        await agent.Received(1).ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>());
     }
 }
 
