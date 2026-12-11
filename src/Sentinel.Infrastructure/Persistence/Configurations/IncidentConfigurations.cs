@@ -23,8 +23,10 @@ internal sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         b.HasIndex(x => x.Fingerprint);
         b.HasIndex(x => new { x.State, x.StartedAt });
 
-        // xmin system column as the optimistic concurrency token (PL-04, deep-end O2 fencing).
-        b.Property(x => x.RowVersion).IsRowVersion();
+        // Optimistic concurrency token (PL-04, deep-end O2 fencing). An explicit column, not xmin: the event publisher's
+        // LastSequence bump (O3) is not a state change and must not make the orchestrator's own copy look stale.
+        // Every writer of incident state bumps it: EfIncidentStore.SaveAsync and IncidentCommands.CloseAsync.
+        b.Property(x => x.RowVersion).HasColumnName("Version").HasColumnType("bigint").HasDefaultValue(0u).IsConcurrencyToken();
         // Deep-end O3: gap-free per-incident event sequence, bumped with UPDATE ... RETURNING.
         b.Property(x => x.LastSequence).HasDefaultValue(0).IsRequired();
         // Deep-end O5: workflow definition version.

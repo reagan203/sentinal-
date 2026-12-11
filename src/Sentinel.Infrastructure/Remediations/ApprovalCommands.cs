@@ -258,8 +258,6 @@ public sealed class ApprovalCommands(
             }
 
             db.Approvals.Add(approval);
-            var newStatus = decision == ApprovalDecision.Approved ? RemediationStatus.Approved : RemediationStatus.Rejected;
-            var expected = remediation.Status;
             try
             {
                 await db.SaveChangesAsync(token);
@@ -269,11 +267,18 @@ public sealed class ApprovalCommands(
                 throw new InvalidStateException("This remediation already has a decision.", remediation.Status.ToString());
             }
 
-            var updated = await db.Remediations.Where(r => r.Id == remediationId && r.Status == expected)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, newStatus), token);
-            if (updated == 0)
+            // A code patch's status belongs to the orchestrator: it checks Validated + a passed run, then moves the
+            // status and the incident together (OnApprovalAsync). Setting it here made it refuse every approval.
+            // A rollback has no orchestrator step: its status is the dispatch gate (DispatchRollbackAsync).
+            if (kind == RemediationKind.Rollback)
             {
-                throw new InvalidStateException("The remediation changed while deciding.", null);
+                var newStatus = decision == ApprovalDecision.Approved ? RemediationStatus.Approved : RemediationStatus.Rejected;
+                var updated = await db.Remediations.Where(r => r.Id == remediationId && r.Status == remediation.Status)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, newStatus), token);
+                if (updated == 0)
+                {
+                    throw new InvalidStateException("The remediation changed while deciding.", null);
+                }
             }
 
             await JobQueue.InsertAsync(connection, transaction, new PendingJob(Guid.NewGuid(), RemediationJobKinds.ApprovalRecorded, null,
