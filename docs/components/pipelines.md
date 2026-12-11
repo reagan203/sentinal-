@@ -173,6 +173,30 @@ $envId = gh api "repos/$repo/environments/production" --jq .id
 gh api -X POST "repos/$repo/actions/runs/$run/pending_deployments" -F "environment_ids[]=$envId" -f state=approved -f comment="Approved for INC-1042"
 ```
 
+## Simulated delivery (Pipeline = Fake)
+
+With `Sentinel:Adapters:Pipeline = Fake` the worker plays the part of GitHub, so a fake-mode incident runs the whole
+loop to Resolved with no repo, runner or token. `SimulatedPipelineGateway` hands each new PR and each new workflow
+dispatch to `JobPipelineSimulation`. A retried open or dispatch is idempotent and starts nothing new. The simulation
+queues a `pipeline.simulate` job (`SimulatedDeliveryHandler`), and each step is a job with `NotBefore`, never a
+`Task.Delay`.
+
+| Step | What is reported, through the same code the real path uses |
+|---|---|
+| ci-queued, ci-running, ci-completed | `payments-ci` Queued, InProgress, Completed Success (`PipelineEventProcessor`, linked by fix branch), then the auto-merge with a fake merge SHA |
+| cd-staging | `payments-cd` InProgress, staging deployment via `DeploymentService` (next patch version, image `ghcr.io/<owner>/payments-api:<version>-<sha7>`), staging job Success |
+| cd-gate | asks `IDeploymentVerifier` every `GatePollEvery` until it answers or `GateTimeout` passes; Passed opens the production job as ActionRequired, anything else fails the run |
+| cd-production | after `ProductionApprovalAfter`: production job InProgress, production deployment, job and run Completed Success |
+| rollback | for a `payments-rollback` dispatch: a Rollback deployment of the requested image, linked to the rollback remediation |
+
+Options live under `Sentinel:Fakes:Pipeline`: `QueuedFor` (5 s), `RunningFor` (20 s), `AutoMerge` (true),
+`ProductionApprovalAfter` (15 s), `GatePollEvery` (5 s), `GateTimeout` (5 min). With the fake verifier's 20 s
+window a demo incident goes from approval to Resolved in about 90 s on a laptop. The production approval is
+simulated too; the real path waits for a human reviewer on the Environment.
+
+Tests: `SimulatedDeliveryTests` (integration, Postgres): the chain from PR to production with every run and
+deployment linked to the fix, a retried PR open queuing nothing new, the rollback deployment, and the version bump.
+
 ## Environments, secrets, variables
 
 | Name | Kind | Where | Value |
