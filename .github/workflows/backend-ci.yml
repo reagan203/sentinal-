@@ -1,22 +1,11 @@
 name: backend-ci
 
 on:
+  # Every PR, no path filter: build-test and openapi-lint are required checks on main, and a required check that
+  # never runs (a docs- or demo-only PR) stays "Expected" forever, so only an admin could merge. Pushes to main keep
+  # the filter; nothing waits on them.
   pull_request:
     branches: [main]
-    paths:
-      - "src/**"
-      - "tests/**"
-      - "contracts/**"
-      - "fixtures/**"
-      - "Directory.*.props"
-      - "global.json"
-      - "Sentinel.sln"
-      - ".config/dotnet-tools.json"
-      - ".github/workflows/**"
-      - "scripts/ci/**"
-      - "scripts/check-workflows.sh"
-      - "frontend/**"
-      - "Directory.Packages.props"
   push:
     branches: [main]
     paths:
