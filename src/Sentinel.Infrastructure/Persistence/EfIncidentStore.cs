@@ -9,8 +9,9 @@ namespace Sentinel.Infrastructure.Persistence;
 
 /// <summary>
 /// IIncidentStore on EF Core and Postgres (PL-04). Same observable behaviour as InMemoryIncidentStore:
-/// optimistic concurrency on Incidents.xmin (deep-end O2 fencing: a stale writer always loses), append-only
-/// evidence, and findings that may only cite evidence of the same incident.
+/// optimistic concurrency on Incidents.Version (deep-end O2 fencing: a stale writer always loses), append-only
+/// evidence, and findings that may only cite evidence of the same incident. LastSequence belongs to the event
+/// publisher (deep-end O3): a save never writes it, and a published event never makes a loaded copy stale.
 /// </summary>
 public sealed class EfIncidentStore(IDbContextFactory<SentinelDbContext> contexts) : IIncidentStore
 {
@@ -78,6 +79,7 @@ public sealed class EfIncidentStore(IDbContextFactory<SentinelDbContext> context
             var evidenceIds = incoming.Evidence.Select(e => e.Id).ToHashSet();
             EnsureFindingsCiteKnownEvidence(incoming, evidenceIds);
             var copy = Detach(incoming);
+            copy.RowVersion = 1;
             db.Incidents.Add(copy);
             await SaveChangesMappedAsync(db, incoming, ct);
             return (copy.RowVersion, copy.Evidence.ToList());
@@ -102,8 +104,11 @@ public sealed class EfIncidentStore(IDbContextFactory<SentinelDbContext> context
                 continue;
             }
 
+            // db.Add, not just the navigation: a new entity with its key already set would otherwise be taken for an
+            // existing row and sent as an UPDATE that matches nothing (evidence added on a later save).
             var added = CopyEvidence(item, incoming.Id);
             tracked.Evidence.Add(added);
+            db.Add(added);
             existing[added.Id] = added;
         }
 
@@ -125,10 +130,13 @@ public sealed class EfIncidentStore(IDbContextFactory<SentinelDbContext> context
             SyncChildren(db, t.Approvals, s.Approvals, a => a.Id, null);
         });
 
-        // Always issue UPDATE ... WHERE xmin = @loaded, even when only children changed: that is the fencing check.
+        // Always issue UPDATE ... SET "Version" = @loaded + 1 WHERE "Version" = @loaded, even when only children
+        // changed: that is the fencing check. LastSequence keeps the stored value (the caller's copy may be behind).
         var entry = db.Entry(tracked);
         entry.Property(i => i.RowVersion).OriginalValue = incoming.RowVersion;
-        entry.Property(i => i.WorkflowVersion).IsModified = true;
+        entry.Property(i => i.RowVersion).CurrentValue = incoming.RowVersion + 1;
+        entry.Property(i => i.LastSequence).CurrentValue = entry.Property(i => i.LastSequence).OriginalValue;
+        entry.Property(i => i.LastSequence).IsModified = false;
         await SaveChangesMappedAsync(db, incoming, ct);
         return (tracked.RowVersion, Order(tracked.Evidence).Select(e => CopyEvidence(e, incoming.Id)).ToList());
     }

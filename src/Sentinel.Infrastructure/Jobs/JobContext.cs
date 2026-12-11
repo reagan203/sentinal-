@@ -49,6 +49,7 @@ public sealed class JobContext
 
     public string? TraceParent { get; }
 
+    /// <summary>The payload parsed once per job attempt; null when the job has none.</summary>
     public JsonElement? Payload => _payload ??= Parse(PayloadJson);
 
     /// <summary>Jobs inserted in the same transaction that marks this one Done; dropped if this attempt fails.</summary>
@@ -58,6 +59,13 @@ public sealed class JobContext
     /// Schedules a follow-up job that is inserted only if this job completes (durable timer, deep-end O4: pass a
     /// future <paramref name="notBefore"/> instead of Task.Delay). Returns the new job's id.
     /// </summary>
+    public Guid Then(string kind, Guid? incidentId = null, string? payload = null, DateTimeOffset? notBefore = null)
+    {
+        var job = new PendingJob(Guid.NewGuid(), kind, incidentId, payload, notBefore, System.Diagnostics.Activity.Current?.Id ?? TraceParent);
+        _continuations.Add(job);
+        return job.Id;
+    }
+
     private static JsonElement? Parse(string? json)
     {
         if (json is null)
@@ -67,13 +75,6 @@ public sealed class JobContext
 
         using var doc = JsonDocument.Parse(json);
         return doc.RootElement.Clone();
-    }
-
-    public Guid Then(string kind, Guid? incidentId = null, string? payload = null, DateTimeOffset? notBefore = null)
-    {
-        var job = new PendingJob(Guid.NewGuid(), kind, incidentId, payload, notBefore, System.Diagnostics.Activity.Current?.Id ?? TraceParent);
-        _continuations.Add(job);
-        return job.Id;
     }
 }
 
