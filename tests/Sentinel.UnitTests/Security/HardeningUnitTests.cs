@@ -7,6 +7,7 @@ using Sentinel.Infrastructure.Telemetry.Redaction;
 namespace Sentinel.UnitTests.Security;
 
 /// <summary>PL-19: the startup secret check and the canary token through the shared redactor (NFR-S3, deep-end A4).</summary>
+[Trait("Category", "Unit")]
 public sealed class HardeningUnitTests
 {
     public const string Canary = "ghp_canary0000000000000000000000000000";

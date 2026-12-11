@@ -19,10 +19,16 @@ public sealed class ApprovalRecordedHandler(ApprovalCommands approvals, IPipelin
         var payload = context.Payload ?? throw new InvalidOperationException("approval.recorded job without a payload.");
         var remediationId = payload.GetProperty("remediationId").GetGuid();
         var decision = Enum.Parse<ApprovalDecision>(payload.GetProperty("decision").GetString()!);
+        var kind = payload.TryGetProperty("kind", out var k) && k.GetString() is { } text ? Enum.Parse<RemediationKind>(text) : RemediationKind.CodePatch;
 
-        if (decision == ApprovalDecision.Approved)
+        if (kind == RemediationKind.Rollback)
         {
-            await approvals.DispatchRollbackAsync(remediationId, gateway, ct); // no-op for a code patch
+            if (decision == ApprovalDecision.Approved)
+            {
+                await approvals.DispatchRollbackAsync(remediationId, gateway, ct);
+            }
+
+            return;
         }
 
         await orchestrator.OnApprovalAsync(remediationId, decision, ct);

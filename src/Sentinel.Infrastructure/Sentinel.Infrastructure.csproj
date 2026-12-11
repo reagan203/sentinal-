@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Sentinel.Domain\Sentinel.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Sentinel.Worker" />
     <InternalsVisibleTo Include="Sentinel.UnitTests" />
     <InternalsVisibleTo Include="Sentinel.IntegrationTests" />
     <InternalsVisibleTo Include="Sentinel.ContractTests" />

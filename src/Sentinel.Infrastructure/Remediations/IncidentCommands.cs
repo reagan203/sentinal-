@@ -112,7 +112,8 @@ public sealed class IncidentCommands(
         IncidentTransitions.EnsureAllowed(from, IncidentState.Closed);
         // Conditional update: if the orchestrator moved the incident meanwhile, nothing changes and the caller gets 409.
         var changed = await db.Incidents.Where(i => i.Id == id && i.State == from)
-            .ExecuteUpdateAsync(u => u.SetProperty(i => i.State, IncidentState.Closed), ct);
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.State, IncidentState.Closed)
+                .SetProperty(i => i.ResolvedAt, i => i.ResolvedAt ?? clock.UtcNow), ct);
         if (changed == 0)
         {
             var now = await db.Incidents.Where(i => i.Id == id).Select(i => i.State).SingleAsync(ct);

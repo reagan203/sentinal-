@@ -42,7 +42,7 @@ public sealed partial class TelemetryPruneHandler(
     }
 
     /// <summary>Makes sure one prune chain exists (call at worker start). Serialised with an advisory lock across workers.</summary>
-    public static async Task EnsureScheduledAsync(IDbContextFactory<SentinelDbContext> contexts, CancellationToken ct)
+    public static async Task EnsureScheduledAsync(IDbContextFactory<SentinelDbContext> contexts, CancellationToken ct, string jobKind = JobKinds.TelemetryPrune)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -50,12 +50,12 @@ public sealed partial class TelemetryPruneHandler(
         await using var tx = await connection.BeginTransactionAsync(ct);
         await using var cmd = new NpgsqlCommand(
             """
-            SELECT pg_advisory_xact_lock(hashtext('sentinel.telemetry.prune'));
+            SELECT pg_advisory_xact_lock(hashtext(@kind));
             INSERT INTO "Jobs" ("Id", "Kind", "Status", "NotBefore", "FencingToken", "Attempts", "CreatedAt")
             SELECT gen_random_uuid(), @kind, 'Queued', now(), 0, 0, now()
             WHERE NOT EXISTS (SELECT 1 FROM "Jobs" WHERE "Kind" = @kind AND "Status" IN ('Queued', 'Running'));
             """, connection, tx);
-        cmd.Parameters.AddWithValue("kind", JobKinds.TelemetryPrune);
+        cmd.Parameters.AddWithValue("kind", jobKind);
         await cmd.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
     }
