@@ -15,7 +15,7 @@ implementation replaces it by configuration only after it passes the same contra
 | Repository | IRepositoryReader | SnapshotRepositoryReader (`fixtures/inc-1042/repo`) | PL-11 |
 | Workspace | IPatchWorkspace | TempDirWorkspace (temp dir + `git apply`) | PL-17 |
 | Sandbox | ISandboxRunner | ScriptedSandboxRunner (diff with `await using var conn` passes) | PL-17 |
-| Pipeline | IPipelineGateway | SimulatedPipelineGateway (PR #57, timed stages on IClock) | PL-14 |
+| Pipeline | IPipelineGateway | SimulatedPipelineGateway (PR #57, timed stages on IClock); the worker simulates CI, merge and deployments (`SimulatedDeliveryHandler`) | PL-14 |
 | Store | IIncidentStore | InMemoryIncidentStore | PL-04 |
 | Events | IEventPublisher | RecordingEventPublisher | PL-09 |
 

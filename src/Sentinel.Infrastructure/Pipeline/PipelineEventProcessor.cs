@@ -306,6 +306,13 @@ public sealed partial class PipelineEventProcessor(
     private static PipelineObservation Observation(PipelineRunInfo run, string? job, PipelineRunStatus status, PipelineConclusion? conclusion, string url, DateTimeOffset at) =>
         new($"poll:{run.RunId}:{job ?? "-"}:{status}:{conclusion?.ToString() ?? "-"}", run.RunId, run.Workflow, job, status, conclusion, url, null, null, at);
 
+    /// <summary>
+    /// Records a merged fix PR (MergeCommitSha, so CD runs on main link to the remediation) and tells the orchestrator.
+    /// The webhook path reaches it through <see cref="ProcessDeliveryAsync"/>; the simulated pipeline calls it directly.
+    /// Returns false when no remediation owns the branch.
+    /// </summary>
+    public Task<bool> ApplyMergeAsync(PullRequestMerged merged, CancellationToken ct) => RecordMergeAsync(merged, ct);
+
     private async Task<bool> RecordMergeAsync(PullRequestMerged merged, CancellationToken ct)
     {
         Guid? remediationId;

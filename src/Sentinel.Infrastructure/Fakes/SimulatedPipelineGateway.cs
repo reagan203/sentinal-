@@ -14,13 +14,27 @@ public sealed class SimulatedPipelineOptions
     public string Repo { get; set; } = "sentinel-demo";
     public TimeSpan QueuedFor { get; set; } = TimeSpan.FromSeconds(5);
     public TimeSpan RunningFor { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>Fake mode merges a fix PR as soon as its CI passes (on the real repo a person merges it).</summary>
+    public bool AutoMerge { get; set; } = true;
+
+    /// <summary>How long the production job waits for its reviewer before the simulation approves it.</summary>
+    public TimeSpan ProductionApprovalAfter { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How often the simulated verify-staging gate asks the verifier again while it is Pending.</summary>
+    public TimeSpan GatePollEvery { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The gate gives up (CD fails) when staging is still not verified after this long.</summary>
+    public TimeSpan GateTimeout { get; set; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>
 /// Simulated GitHub: PRs start at #57 and are idempotent per branch; every run walks
-/// Queued -> InProgress -> Completed(Success) on timed stages measured with IClock.
+/// Queued -> InProgress -> Completed(Success) on timed stages measured with IClock. With an
+/// <see cref="IPipelineSimulation"/> (the worker), a new PR or dispatch also starts the simulated delivery.
 /// </summary>
-public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPipelineOptions> options) : IPipelineGateway
+public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPipelineOptions> options, IPipelineSimulation? simulation = null)
+    : IPipelineGateway
 {
     private readonly ConcurrentDictionary<string, PullRequestInfo> _prs = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<long, (string Workflow, DateTimeOffset StartedAt)> _runs = new();
@@ -32,42 +46,66 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
     public IReadOnlyList<(string Workflow, IReadOnlyDictionary<string, string> Inputs)> Dispatched => _dispatched.ToList();
     private readonly ConcurrentQueue<(string, IReadOnlyDictionary<string, string>)> _dispatched = new();
 
-    public Task<PullRequestInfo> OpenPullRequestAsync(OpenPrRequest request, CancellationToken ct)
+    public async Task<PullRequestInfo> OpenPullRequestAsync(OpenPrRequest request, CancellationToken ct)
     {
+        PullRequestInfo pr;
+        long ciRun;
         lock (_gate)
         {
             if (_prs.TryGetValue(request.BranchName, out var existing))
             {
-                return Task.FromResult(existing);
+                return existing;
             }
 
             var o = options.Value;
             var number = _nextPr++;
-            var pr = new PullRequestInfo(number, $"https://github.com/{o.Owner}/{o.Repo}/pull/{number}", request.BranchName,
+            pr = new PullRequestInfo(number, $"https://github.com/{o.Owner}/{o.Repo}/pull/{number}", request.BranchName,
                 SnapshotRepositoryReader.GitBlobSha(request.BranchName + request.UnifiedDiff));
             _prs[request.BranchName] = pr;
-            _runs[_nextRun++] = ("ci.yml", clock.UtcNow);
-            return Task.FromResult(pr);
+            ciRun = _nextRun++;
+            _runs[ciRun] = ("ci.yml", clock.UtcNow);
         }
+
+        if (simulation is not null)
+        {
+            await simulation.PullRequestOpenedAsync(pr, request.IncidentKey, ciRun, ct);
+        }
+
+        return pr;
     }
 
-    public Task DispatchWorkflowAsync(string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
+    public async Task DispatchWorkflowAsync(string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
     {
         var key = inputs.TryGetValue("idempotency_key", out var k) ? $"{workflow}:{k}" : $"{workflow}:{Guid.NewGuid():N}";
+        long id;
         lock (_gate)
         {
             if (_dispatches.ContainsKey(key))
             {
-                return Task.CompletedTask;
+                return;
             }
 
-            var id = _nextRun++;
+            id = _nextRun++;
             _dispatches[key] = id;
             _runs[id] = (workflow, clock.UtcNow);
             _dispatched.Enqueue((workflow, inputs));
         }
 
-        return Task.CompletedTask;
+        if (simulation is not null)
+        {
+            await simulation.WorkflowDispatchedAsync(workflow, inputs, id, ct);
+        }
+    }
+
+    /// <summary>A new run id for a workflow the simulation starts itself (the CD run after a merge).</summary>
+    public long StartRun(string workflow)
+    {
+        lock (_gate)
+        {
+            var id = _nextRun++;
+            _runs[id] = (workflow, clock.UtcNow);
+            return id;
+        }
     }
 
     /// <summary>Run ids created so far (PR CI runs and dispatched workflows).</summary>

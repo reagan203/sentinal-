@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Sentinel.Agents;
 using Sentinel.Application.Orchestration;
 using Sentinel.Contracts;
+using Sentinel.Infrastructure.Deployments;
+using Sentinel.Infrastructure.Fakes;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Pipeline;
 using Sentinel.Infrastructure.Remediations;
@@ -44,6 +46,15 @@ public static class WorkerRegistration
         services.AddSentinelWriteSide(configuration);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, ApprovalRecordedHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkerStartupTask, SchedulePipelinePollOnStart>());
+        if (adapters.Pipeline == AdapterMode.Fake)
+        {
+            // PL-14 fake: the simulated GitHub also runs CI, merges, and reports the deployments cd.yml would.
+            services.AddOptions<SimulatedPipelineOptions>().Bind(configuration.GetSection(SimulatedPipelineOptions.SectionName));
+            services.AddSentinelDeployments(configuration);
+            services.TryAddSingleton<IPipelineSimulation, JobPipelineSimulation>();
+            services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, SimulatedDeliveryHandler>());
+        }
+
         services.TryAddSingleton<IIncidentLocator, EfIncidentLocator>();
         services.TryAddSingleton<IDeploymentCatalog, EfDeploymentCatalog>();
         services.TryAddSingleton<IRollbackProposer, EfRollbackProposer>();

@@ -34,15 +34,18 @@ GitHub). Only its live checks are left; they need the GitHub App (manual-steps Â
 | Workspace / Sandbox | `GitPatchWorkspace`, `DockerSandboxRunner` (PL-17) | CT-06 on real (needs Docker) | Fake | Fake; `SANDBOX_ADAPTER=Real` after building the image |
 | Pipeline | `GitHubPipelineGateway` (PL-14) | CT-07 against a WireMock GitHub; live test opt-in | Fake | Fake; `deploy/compose.github.yml` overlay = Real |
 | Verifier | `SimulatedDeploymentVerifier` (fake, database-backed); real is Dev 2's AI-12 | CT-13 | Fake | Fake |
-| Llm / Orchestrator | Dev 2's `IncidentOrchestrator` and agents (AI-01..03, merged in PR #1) | Agent suite; worker smoke on Postgres reaches AwaitingApproval -> PullRequestOpened | Fake | Fake; `deploy/compose.ai.yml` overlay = Real orchestrator with the replay LLM (`SENTINEL_LLM_ADAPTER=Real` + a vendor key for a live model) |
+| Llm / Orchestrator | Dev 2's `IncidentOrchestrator` and agents (AI-01..03, merged in PR #1) | Agent suite; worker smoke on Postgres runs Detected -> Resolved with the simulated pipeline | Fake | Fake; `deploy/compose.ai.yml` overlay = Real orchestrator with the replay LLM (`SENTINEL_LLM_ADAPTER=Real` + a vendor key for a live model) |
 
 **Real orchestrator on Postgres (PL-10 follow-up).** The first run of Dev 2's orchestrator on the EF store found three
 platform bugs, now fixed: the concurrency token was `xmin`, which the event publisher's `LastSequence` bump also
 changes, so every investigation died on "modified by another writer" (now an explicit `Incidents.Version` column);
 evidence added on a later save was sent as an UPDATE; and the approve endpoint set the code patch's status itself, so
 the orchestrator refused every approval (the orchestrator owns that status; rollbacks keep it in the endpoint).
-Still open: with the simulated pipeline nothing reports CI runs, so a fake-mode incident stops at PullRequestOpened.
-The real GitHub path (webhooks or polling) does not have this gap.
+Fake pipeline (PL-14 follow-up): the worker now simulates CI, the merge, staging, the gate, production and rollbacks
+as jobs (`SimulatedDeliveryHandler`, see [pipelines.md](../components/pipelines.md#simulated-delivery-pipeline--fake)), so a
+fake-mode incident runs to Resolved in about 90 s. That run also fixed `EfDeploymentCatalog`, whose query could not be
+translated, so every `deployment.recorded` job had failed.
+With Pipeline = Real the same steps come from GitHub webhooks or polling instead.
 
 ## What each task gives the team
 
