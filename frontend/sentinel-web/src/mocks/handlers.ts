@@ -13,6 +13,7 @@ import {
   buildMetricSeries,
   deploymentById,
   deployments,
+  detectionRules,
   environments,
   evidence,
   findings,
@@ -185,6 +186,10 @@ export const handlers = [
       buildMetricSeries(name as MetricName, url.searchParams.get('from') ?? undefined, url.searchParams.get('to') ?? undefined),
     )
   }),
+
+  http.get(api('/services/:id/detection-rules'), ({ params }) =>
+    matchesService(String(params.id)) ? HttpResponse.json(detectionRules) : notFound(`Service '${params.id}'`),
+  ),
 
   http.get(api('/services/:id/deployments'), ({ params, request }) => {
     if (!matchesService(String(params.id))) return notFound(`Service '${params.id}'`)

@@ -13,6 +13,7 @@
 import type {
   AgentRun,
   Deployment,
+  DetectionRule,
   EnvironmentStatus,
   Evidence,
   Finding,
@@ -305,6 +306,22 @@ export const service: Service = {
     { id: IDS.envProduction, serviceId: IDS.service, name: 'production', baseUrl: 'http://localhost:5201', requiresApproval: true },
   ],
 }
+
+/**
+ * The DetectionRule example from contracts/openapi.yaml. It agrees with the fixture's
+ * IncidentDetected event: "ErrorRate > 10% (2 windows)".
+ */
+export const detectionRules: DetectionRule[] = [
+  {
+    id: 'de7ec700-0000-4000-8000-000000000001',
+    serviceId: IDS.service,
+    kind: 'ErrorRate',
+    threshold: 0.1,
+    minRequests: 100,
+    windows: 2,
+    enabled: true,
+  },
+]
 
 type MetricName =
   | 'error_rate'
