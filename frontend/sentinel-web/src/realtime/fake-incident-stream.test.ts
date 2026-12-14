@@ -1,0 +1,271 @@
+import { http, HttpResponse } from 'msw'
+import { buildTimeline, IDS } from '@/mocks/fixtures'
+import { server } from '@/mocks/server'
+import { createIncidentStream } from './create-incident-stream'
+import type { IncidentEventEnvelope } from './events.schema'
+import type { FakeIncidentStream, FakeIncidentStreamOptions } from './fake-incident-stream'
+import { overviewEventTypes } from './incident-stream'
+import { loadReplay, rawReplayEvents } from './replay'
+
+const INCIDENT = IDS.incident
+const rawHappyPathEvents = rawReplayEvents('happy')
+const LAST_OFFSET = 46_250
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+const offsetOf = (sequence: number) => rawHappyPathEvents[sequence - 1].offsetMs
+
+let stream: FakeIncidentStream
+let received: IncidentEventEnvelope[]
+let errors: unknown[]
+const sequences = () => received.map((event) => event.sequence)
+
+function create(options: FakeIncidentStreamOptions = {}) {
+  received = []
+  errors = []
+  stream = createIncidentStream('fake', { onError: (error) => errors.push(error), ...options })
+  stream.onAny((event) => received.push(event))
+  return stream
+}
+
+/** In-memory stand-in for the timeline API that records how it was called. */
+function timelineStub() {
+  return vi.fn(async (_incidentId: string, afterSequence: number) =>
+    buildTimeline().filter((event) => event.sequence > afterSequence),
+  )
+}
+
+beforeEach(() => {
+  // Only the replay timers are faked, so MSW can still answer real requests.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+
+afterEach(async () => {
+  await stream.stop()
+  vi.useRealTimers()
+})
+
+describe('replay', () => {
+  it('dispatches the 64 events in order with generated envelope fields', async () => {
+    create()
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+
+    expect(sequences()).toEqual(range(1, 64))
+    expect(received.map((e) => e.type)).toEqual(rawHappyPathEvents.map((e) => e.type))
+    expect(received.every((e) => e.incidentId === INCIDENT && e.incidentKey === 'INC-1042')).toBe(true)
+    expect(received[0].occurredAt).toBe('2026-11-28T14:31:05.000Z')
+    expect(received[1].occurredAt).toBe('2026-11-28T14:31:05.400Z')
+    expect(received[63].occurredAt).toBe('2026-11-28T14:31:51.250Z')
+    expect(errors).toEqual([])
+  })
+
+  it.each([1, 10] as const)('honours every offset at %ix', async (speed) => {
+    create({ speed })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    let now = 0
+    for (const [index, { offsetMs }] of rawHappyPathEvents.entries()) {
+      const due = offsetMs / speed
+      if (due > now) {
+        await vi.advanceTimersByTimeAsync(due - now - 1)
+        expect(received).toHaveLength(index)
+      }
+      await vi.advanceTimersByTimeAsync(due > now ? 1 : 0)
+      now = due
+      expect(received.length).toBeGreaterThan(index)
+    }
+    expect(now).toBe(LAST_OFFSET / speed)
+  })
+
+  it('never dispatches an event that fails validation, live or recovered', async () => {
+    const replay = loadReplay('happy').slice(0, 4)
+    replay[1] = { ...replay[1], envelope: { ...replay[1].envelope, payload: { from: 'Nowhere' } } }
+    create({ replay, fetchTimeline: async (_id, after) => replay.map((i) => i.envelope).filter((e) => e.sequence > after) })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(sequences()).toEqual([1, 3, 4])
+    expect(errors.length).toBeGreaterThan(0)
+  })
+
+  it('keeps the failure path separate from the 64 events', async () => {
+    create({ scenario: 'failure' })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(499)
+    expect(received.map((e) => e.type)).toEqual(['RollbackTriggered'])
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(received.map((e) => [e.sequence, e.type])).toEqual([
+      [1, 'RollbackTriggered'],
+      [2, 'IncidentEscalated'],
+    ])
+  })
+})
+
+describe('recovery', () => {
+  it('drops duplicates', async () => {
+    const fetchTimeline = timelineStub()
+    create({ faults: { duplicate: [1, 5, 64] }, fetchTimeline })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(sequences()).toEqual(range(1, 64))
+    expect(fetchTimeline).not.toHaveBeenCalled()
+  })
+
+  it('fills a sequence gap from the timeline API, then resumes live', async () => {
+    const requested: (string | null)[] = []
+    const record = ({ request }: { request: Request }) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/timeline')) requested.push(url.searchParams.get('afterSequence'))
+    }
+    server.events.on('request:start', record)
+    create({ faults: { lose: [5, 6] } })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+
+    await vi.advanceTimersByTimeAsync(offsetOf(6))
+    expect(sequences()).toEqual(range(1, 4))
+    await vi.advanceTimersByTimeAsync(offsetOf(7) - offsetOf(6))
+    await vi.waitFor(() => expect(sequences()).toEqual(range(1, 7)))
+    expect(requested).toEqual(['4'])
+
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(sequences()).toEqual(range(1, 64))
+    expect(requested).toEqual(['4'])
+    server.events.removeListener('request:start', record)
+  })
+
+  it('holds live events that arrive while the timeline is loading', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    create({
+      faults: { lose: [2] },
+      fetchTimeline: async (_id, after) => {
+        const snapshot = buildTimeline().filter((e) => e.sequence > after && e.sequence <= 3)
+        await gate
+        return snapshot
+      },
+    })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(offsetOf(5))
+    expect(sequences()).toEqual([1])
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sequences()).toEqual(range(1, 5))
+  })
+
+  it('retries on the next event when the timeline request fails', async () => {
+    server.use(http.get('*/api/v1/incidents/:id/timeline', () => HttpResponse.json({ title: 'Down', status: 503 }, { status: 503 }), { once: true }))
+    create({ faults: { lose: [2] } })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(offsetOf(3))
+    await vi.waitFor(() => expect(errors).toHaveLength(1))
+    expect(sequences()).toEqual([1])
+    await vi.advanceTimersByTimeAsync(offsetOf(4) - offsetOf(3))
+    await vi.waitFor(() => expect(sequences()).toEqual(range(1, 4)))
+  })
+
+  it('reconnects, rejoins, recovers in order and resumes live replay', async () => {
+    const groupsAtFetch: (readonly string[])[] = []
+    const stub = timelineStub()
+    create({
+      fetchTimeline: (id, after) => {
+        groupsAtFetch.push(stream.hubGroups)
+        return stub(id, after)
+      },
+    })
+    const seenAtReconnect: number[] = []
+    stream.onReconnected(() => seenAtReconnect.push(stream.lastSeen(INCIDENT)))
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(offsetOf(10))
+
+    stream.simulateInterruption()
+    expect(stream.hubGroups).toEqual([])
+    await vi.advanceTimersByTimeAsync(offsetOf(20) - offsetOf(10))
+    expect(sequences()).toEqual(range(1, 10))
+
+    await stream.simulateReconnect()
+    expect(stub.mock.calls).toEqual([[INCIDENT, 10]])
+    expect(groupsAtFetch).toEqual([[`incident:${INCIDENT}`]])
+    expect(sequences()).toEqual(range(1, 20))
+    expect(seenAtReconnect).toEqual([20])
+
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(sequences()).toEqual(range(1, 64))
+    expect(stub).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('groups and listeners', () => {
+  it('sends only overview event types to the overview group', async () => {
+    create()
+    await stream.joinOverview()
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(sequences()).toEqual(
+      buildTimeline().filter((e) => (overviewEventTypes as ReadonlySet<string>).has(e.type)).map((e) => e.sequence),
+    )
+    expect(received).toHaveLength(17)
+  })
+
+  it('dispatches once when both groups are joined, and stops after leaving', async () => {
+    create()
+    await stream.joinOverview()
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(offsetOf(15))
+    expect(sequences()).toEqual(range(1, 15))
+    await stream.leaveIncident(INCIDENT)
+    await stream.leaveOverview()
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(received).toHaveLength(15)
+  })
+
+  it('removes listeners on unsubscribe', async () => {
+    create()
+    const typed = vi.fn()
+    const any = vi.fn()
+    const reconnected = vi.fn()
+    const unsubscribe = [stream.on('EvidenceCollected', typed), stream.onAny(any), stream.onReconnected(reconnected)]
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(offsetOf(6))
+    expect(typed).toHaveBeenCalledTimes(2)
+    unsubscribe.forEach((off) => off())
+    stream.simulateInterruption()
+    await stream.simulateReconnect()
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(typed).toHaveBeenCalledTimes(2)
+    expect(any).toHaveBeenCalledTimes(6)
+    expect(reconnected).not.toHaveBeenCalled()
+  })
+
+  it('stops cleanly, even during a recovery, and can start again', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    create({ faults: { lose: [2] }, fetchTimeline: async () => (await gate, buildTimeline()) })
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(offsetOf(3))
+    await stream.stop()
+    expect(vi.getTimerCount()).toBe(0)
+    release()
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(sequences()).toEqual([1])
+
+    await stream.joinIncident(INCIDENT)
+    await stream.start()
+    await vi.advanceTimersByTimeAsync(LAST_OFFSET)
+    expect(sequences()).toEqual([1, ...range(1, 64)])
+  })
+
+  it('reports that the real stream is not implemented', () => {
+    create()
+    expect(() => createIncidentStream('real')).toThrow('not implemented')
+  })
+})
