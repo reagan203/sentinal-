@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, type CardTone } from '@/compo
 import { formatDateTime } from '@/lib/format'
 import { isActive, stateLabel, stateTone } from '@/lib/incident-state'
 import { cn } from '@/lib/utils'
+import { historyHref } from '../history/history-query'
 import { summariseIncidents } from './incident-summary'
 
 const RECENT_LIMIT = 5
@@ -40,10 +41,10 @@ interface Tile {
 }
 
 /**
- * Headline counts; each tile opens the place to act on it.
- * History does not filter yet, so list links go to the unfiltered page. Intended filters for UI-10
- * (History): Active -> status=active, Critical -> severity=Critical, Awaiting approval ->
- * state=AwaitingApproval, Resolved -> status=resolved, status rows -> state=<IncidentState>.
+ * Headline counts; each tile opens the place to act on it. GET /incidents filters by one state and
+ * one severity only, so a tile that counts several states (active, awaiting approval, resolved or
+ * closed, critical and active) cannot open a matching filtered list. It opens its newest case, or
+ * the full history (OPEN-QUESTIONS 13).
  */
 export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[] }) {
   const counts = summariseIncidents(incidents)
@@ -136,7 +137,7 @@ export function CaseLists({ incidents }: { incidents: readonly IncidentSummary[]
                 </div>
                 <span className="text-sm tabular-nums">{count}</span>
                 <Link
-                  to="/history"
+                  to={historyHref({ status: state })}
                   aria-label={`Open ${stateLabel(state).toLowerCase()} cases`}
                   className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />

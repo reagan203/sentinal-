@@ -1,0 +1,83 @@
+import { IncidentState, Severity } from '@/api/generated/model'
+import type { ListIncidentsParams } from '@/api/generated/model'
+
+/**
+ * History's URL query (UI-10, UI-T31). Only what GET /incidents supports is read: `status` (one
+ * IncidentState), `severity` (one Severity), `page` and `pageSize` (1-100). There is no text search
+ * and no "active" or "resolved" group in the API (OPEN-QUESTIONS 12-13), so none is faked here.
+ * `report` names the incident whose report is open.
+ */
+export const PAGE_SIZES = [20, 50, 100] as const
+export const DEFAULT_PAGE_SIZE = 20
+
+export interface HistoryQuery {
+  status: IncidentState | undefined
+  severity: Severity | undefined
+  page: number
+  pageSize: number
+  report: string | undefined
+  /** Query values that were present but not valid, so the screen can say they were ignored. */
+  ignored: string[]
+}
+
+function positiveInt(value: string | null): number | undefined {
+  if (value === null || !/^\d+$/.test(value)) return undefined
+  const n = Number(value)
+  return n >= 1 ? n : undefined
+}
+
+export function readHistoryQuery(params: URLSearchParams): HistoryQuery {
+  const ignored: string[] = []
+  const pick = <T,>(name: string, parse: (raw: string) => T | undefined): T | undefined => {
+    const raw = params.get(name)
+    if (raw === null || raw === '') return undefined
+    const value = parse(raw)
+    if (value === undefined) ignored.push(`${name}=${raw}`)
+    return value
+  }
+
+  const status = pick('status', (raw) => {
+    const parsed = IncidentState.safeParse(raw)
+    return parsed.success ? parsed.data : undefined
+  })
+  const severity = pick('severity', (raw) => {
+    const parsed = Severity.safeParse(raw)
+    return parsed.success ? parsed.data : undefined
+  })
+  const page = pick('page', (raw) => positiveInt(raw)) ?? 1
+  const pageSize = pick('pageSize', (raw) => {
+    const n = positiveInt(raw)
+    return n !== undefined && n <= 100 ? n : undefined
+  }) ?? DEFAULT_PAGE_SIZE
+  const report = params.get('report') || undefined
+
+  return { status, severity, page, pageSize, report, ignored }
+}
+
+/** The URL query for a view; defaults are left out so links stay short. */
+export function writeHistoryQuery(query: Partial<Omit<HistoryQuery, 'ignored'>>): URLSearchParams {
+  const params = new URLSearchParams()
+  if (query.status) params.set('status', query.status)
+  if (query.severity) params.set('severity', query.severity)
+  if (query.page && query.page > 1) params.set('page', String(query.page))
+  if (query.pageSize && query.pageSize !== DEFAULT_PAGE_SIZE) params.set('pageSize', String(query.pageSize))
+  if (query.report) params.set('report', query.report)
+  return params
+}
+
+/** A link to History with these filters, e.g. from Overview. */
+export function historyHref(query: Partial<Omit<HistoryQuery, 'ignored'>> = {}): string {
+  const search = writeHistoryQuery(query).toString()
+  return search ? `/history?${search}` : '/history'
+}
+
+export function toListParams(query: HistoryQuery): ListIncidentsParams {
+  return {
+    ...(query.status ? { status: query.status } : {}),
+    ...(query.severity ? { severity: query.severity } : {}),
+    page: query.page,
+    pageSize: query.pageSize,
+  }
+}
+
+export const isFiltered = (query: HistoryQuery) => query.status !== undefined || query.severity !== undefined

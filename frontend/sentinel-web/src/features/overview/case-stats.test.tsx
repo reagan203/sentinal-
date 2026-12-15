@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { IncidentSummary } from '@/api/generated/model'
-import { CaseStats } from './IncidentOverview'
+import { CaseLists, CaseStats } from './IncidentOverview'
 
 let n = 0
 function incident(overrides: Partial<IncidentSummary>): IncidentSummary {
@@ -32,6 +32,19 @@ describe('CaseStats', () => {
     expect(screen.getByRole('link', { name: 'Open awaiting approval' })).toHaveAttribute(
       'href',
       '/history',
+    )
+  })
+
+  it('UI-T31: each status row opens History filtered to that status', () => {
+    render(
+      <MemoryRouter>
+        <CaseLists incidents={[incident({ state: 'Resolved' }), incident({ state: 'AwaitingApproval' })]} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'Open resolved cases' })).toHaveAttribute('href', '/history?status=Resolved')
+    expect(screen.getByRole('link', { name: /^Open awaiting approval cases$/i })).toHaveAttribute(
+      'href',
+      '/history?status=AwaitingApproval',
     )
   })
 
