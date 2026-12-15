@@ -97,18 +97,18 @@ function PatrolBar({
           {meters(health, threshold).map(({ label, value, fraction }) => {
             const meter = fraction === null ? null : level(fraction)
             return (
-              <div key={label} className="min-w-0">
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="text-sm font-semibold tabular-nums">{value}</dd>
-                </div>
-                <div className="mt-1.5 h-1.5 rounded-full bg-muted" aria-hidden="true">
+              // A <dl> group may hold only <dt> and <dd>, so the meter is a hidden <dd> that wraps
+              // onto its own row.
+              <div key={label} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="text-sm font-semibold tabular-nums">{value}</dd>
+                <dd className="mt-1.5 h-1.5 basis-full rounded-full bg-muted" aria-hidden="true">
                   {meter ? (
                     <div className={cn('h-full rounded-full', meter.colour)} style={{ width: `${meter.width * 100}%` }} />
                   ) : (
                     <div className="h-full w-full rounded-full bg-chart/40" />
                   )}
-                </div>
+                </dd>
               </div>
             )
           })}

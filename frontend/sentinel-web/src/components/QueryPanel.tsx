@@ -1,16 +1,25 @@
 import type { ReactNode } from 'react'
+import { ApiError } from '@/api/http'
 import { Button } from '@/components/ui/button'
 
 interface QueryPanelProps<T> {
   /** What is being loaded, e.g. "incidents". */
   name: string
-  query: { data: T | undefined; isError: boolean; isFetching: boolean; refetch: () => unknown }
+  query: { data: T | undefined; error?: unknown; isError: boolean; isFetching: boolean; refetch: () => unknown }
   children: (data: T) => ReactNode
+}
+
+/** The API's own explanation (ProblemDetails detail, else title), when it sent one. */
+function problemText(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined
+  const text = error.problem?.detail ?? error.problem?.title
+  return text?.trim() || undefined
 }
 
 /** Loading and error states for one query. Data already loaded stays visible if a refresh fails. */
 export default function QueryPanel<T>({ name, query, children }: QueryPanelProps<T>) {
-  const { data, isError, isFetching, refetch } = query
+  const { data, error, isError, isFetching, refetch } = query
+  const reason = problemText(error)
 
   if (data === undefined && !isError) {
     return (
@@ -28,6 +37,7 @@ export default function QueryPanel<T>({ name, query, children }: QueryPanelProps
             {data === undefined
               ? `Could not load ${name}.`
               : `Could not refresh ${name}. Showing the last known data.`}
+            {reason ? <span className="block text-muted-foreground">{reason}</span> : null}
           </p>
           <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}>
             Retry

@@ -3,6 +3,7 @@ import { safeParseIncidentEvent, type IncidentEventEnvelope } from './events.sch
 import { IncidentSequencer } from './incident-sequencer'
 import {
   overviewEventTypes,
+  type ConnectionState,
   type IncidentEventOf,
   type IncidentEventType,
   type IncidentStream,
@@ -39,7 +40,12 @@ export class FakeIncidentStream implements IncidentStream {
   readonly #onError: (error: unknown) => void
 
   readonly #handlers = new Map<IncidentEventType | 'any', Set<AnyHandler>>()
-  readonly #reconnectedCallbacks = new Set<() => void>()
+  readonly #reconnectedCallbacks = new Set<(result: { recovered: boolean }) => void>()
+  readonly #connectionCallbacks = new Set<(state: ConnectionState) => void>()
+  // Errors reported by the sequencers (failed timeline reads, unreadable events).
+  #recoveryErrors = 0
+  // Bumped by every interruption and reconnect, so a reconnect that was overtaken stays quiet.
+  #epoch = 0
 
   // What the client wants to receive; survives an interruption.
   readonly #sequencers = new Map<string, IncidentSequencer>()
@@ -90,6 +96,8 @@ export class FakeIncidentStream implements IncidentStream {
   }
 
   async stop(): Promise<void> {
+    const wasRunning = this.#running
+    this.#epoch += 1
     clearTimeout(this.#timer)
     this.#running = false
     this.#connected = false
@@ -99,6 +107,8 @@ export class FakeIncidentStream implements IncidentStream {
     this.#wantsOverview = false
     this.#hubGroups.clear()
     this.#dispatched.clear()
+    // A stopped stream never reads as connected.
+    if (wasRunning) this.#emitConnection('disconnected')
   }
 
   async joinIncident(incidentId: string): Promise<void> {
@@ -112,7 +122,10 @@ export class FakeIncidentStream implements IncidentStream {
         return events.filter((event) => event.sequence <= published)
       },
       apply: (event) => this.#dispatch(event),
-      onError: this.#onError,
+      onError: (error) => {
+        this.#recoveryErrors += 1
+        this.#onError(error)
+      },
     })
     this.#sequencers.set(incidentId, sequencer)
     // During an interruption the group is joined, and the timeline read, on reconnecting.
@@ -148,25 +161,47 @@ export class FakeIncidentStream implements IncidentStream {
     return this.#addHandler('any', handler)
   }
 
-  onReconnected(callback: () => void): Unsubscribe {
+  onReconnected(callback: (result: { recovered: boolean }) => void): Unsubscribe {
     this.#reconnectedCallbacks.add(callback)
     return () => void this.#reconnectedCallbacks.delete(callback)
   }
 
-  /** Drops the connection. The incident goes on: events published meanwhile are missed. */
-  simulateInterruption(): void {
-    this.#connected = false
-    this.#hubGroups.clear()
+  onConnectionChange(callback: (state: ConnectionState) => void): Unsubscribe {
+    this.#connectionCallbacks.add(callback)
+    return () => void this.#connectionCallbacks.delete(callback)
   }
 
-  /** Reconnects, rejoins groups, then recovers missed events from the timeline. */
+  /** Drops the connection. The incident goes on: events published meanwhile are missed. */
+  simulateInterruption(): void {
+    if (!this.#running || !this.#connected) return
+    this.#epoch += 1
+    this.#connected = false
+    this.#hubGroups.clear()
+    this.#emitConnection('disconnected')
+  }
+
+  /**
+   * Reconnects in the documented order (docs/components/realtime.md, deep-end R1): rejoin the groups,
+   * read the timeline after the last sequence seen, apply the missed events in order (the sequencer
+   * drops the overlap with live events), and only then report connected and run onReconnected.
+   */
   async simulateReconnect(): Promise<void> {
     if (!this.#running || this.#connected) return
+    const epoch = (this.#epoch += 1)
+    this.#emitConnection('reconnecting')
     this.#connected = true
     this.#rejoinGroups()
+    const errorsBefore = this.#recoveryErrors
     await Promise.all([...this.#sequencers.values()].map((sequencer) => sequencer.recover()))
-    if (!this.#connected) return
-    for (const callback of [...this.#reconnectedCallbacks]) this.#guard(callback)
+    // Interrupted, reconnected again or stopped while the gap was being filled: that one reports.
+    if (epoch !== this.#epoch || !this.#connected) return
+    const recovered = this.#recoveryErrors === errorsBefore
+    this.#emitConnection('connected')
+    for (const callback of [...this.#reconnectedCallbacks]) this.#guard(() => callback({ recovered }))
+  }
+
+  #emitConnection(state: ConnectionState): void {
+    for (const callback of [...this.#connectionCallbacks]) this.#guard(() => callback(state))
   }
 
   #assertStarted(method: string): void {

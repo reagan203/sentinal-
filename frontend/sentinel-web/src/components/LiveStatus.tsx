@@ -4,20 +4,29 @@ import { FALLBACK_REFRESH_MS, type LiveStatus } from '@/realtime/app-incident-st
 const liveLabels: Record<LiveStatus, string> = {
   connecting: 'Connecting to live updates…',
   live: 'Live updates on',
+  disconnected: 'Live updates disconnected. Changes may be missing until the connection returns.',
+  reconnecting: 'Reconnecting to live updates…',
+  synced: 'Reconnected. Missed updates have been loaded.',
   unavailable: `Live updates unavailable, refreshing every ${FALLBACK_REFRESH_MS / 1000} s`,
+}
+
+const visible: Partial<Record<LiveStatus, string>> = {
+  disconnected: 'text-status-degraded',
+  reconnecting: 'text-status-degraded',
+  synced: 'text-muted-foreground',
+  unavailable: 'text-status-degraded',
 }
 
 /**
  * The live-update state. Nothing is drawn while updates flow normally; screen readers still hear
- * the state. Only a lost stream shows on screen, because then the page is polling and may be up
- * to 30 s behind.
+ * the state. A lost or returning connection shows on screen, because the page may then be behind.
+ * 'Live' is never claimed again after a drop: a reconnect shows 'synced' only once the missed
+ * events are back.
  */
 export function LiveIndicator({ status }: { status: LiveStatus }) {
+  const tone = visible[status]
   return (
-    <span
-      role="status"
-      className={status === 'unavailable' ? 'text-xs font-medium text-status-degraded' : 'sr-only'}
-    >
+    <span role="status" className={tone ? `text-xs font-medium ${tone}` : 'sr-only'}>
       {liveLabels[status]}
     </span>
   )

@@ -37,9 +37,22 @@ export interface IncidentStream {
   leaveOverview(): Promise<void>
   on<T extends IncidentEventType>(type: T, handler: (event: IncidentEventOf<T>) => void): Unsubscribe
   onAny(handler: (event: IncidentEventEnvelope) => void): Unsubscribe
-  /** Runs after groups are rejoined and recovery was attempted. Overview users refetch here. */
-  onReconnected(callback: () => void): Unsubscribe
+  /**
+   * Runs after a reconnect, once groups are rejoined and missed events were read from the timeline
+   * (GET /incidents/{id}/timeline?afterSequence=<lastSeen>) and dispatched in order. `recovered` is
+   * false when that read failed or returned unreadable events, so the client is not known to be in
+   * sync. Overview users refetch here.
+   */
+  onReconnected(callback: (result: { recovered: boolean }) => void): Unsubscribe
+  /**
+   * The transport's state. `disconnected` when the connection drops or the stream stops;
+   * `reconnecting` while it is coming back (groups not yet rejoined, gap not yet filled);
+   * `connected` only after a reconnect has finished, just before onReconnected runs.
+   */
+  onConnectionChange(callback: (state: ConnectionState) => void): Unsubscribe
 }
+
+export type ConnectionState = 'connected' | 'reconnecting' | 'disconnected'
 
 /** The only events the hub sends to the `overview` group. */
 export const overviewEventTypes: ReadonlySet<IncidentEventType> = new Set<IncidentEventType>([

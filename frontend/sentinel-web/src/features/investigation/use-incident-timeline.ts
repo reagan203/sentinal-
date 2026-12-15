@@ -21,7 +21,7 @@ import { timelineReducer } from './timeline'
  * event says they changed.
  *
  * The stream fills gaps and reads earlier events from the timeline API itself. Without a stream,
- * the same API is polled. `idOrKey` is the id used for REST calls; `incidentId` is the UUID the
+ * the same API is polled, as it is after a reconnect that could not read back the missed events. `idOrKey` is the id used for REST calls; `incidentId` is the UUID the
  * hub needs, known once the incident has loaded. Pass a stable `createStream`.
  */
 export function useIncidentTimeline(
@@ -69,21 +69,41 @@ export function useIncidentTimeline(
       if (event.type === 'IncidentResolved') refetch(incidentKey)
     }
 
+    const startPolling = () => {
+      setStatus('unavailable')
+      pollTimer ??= setInterval(() => refetch(incidentKey, evidenceKey, findingsKey), FALLBACK_REFRESH_MS)
+    }
+    const stopPolling = () => {
+      clearInterval(pollTimer)
+      pollTimer = undefined
+    }
+
     async function connect(id: string) {
       try {
         stream = createStream()
         unsubscribers.push(
           stream.onAny(handle),
-          stream.onReconnected(() => refetch(incidentKey, evidenceKey, findingsKey)),
+          stream.onConnectionChange((state) => {
+            if (cancelled) return
+            if (state === 'disconnected') setStatus('disconnected')
+            if (state === 'reconnecting') setStatus('reconnecting')
+          }),
+          // The stream has rejoined the group and applied the missed events before this runs.
+          stream.onReconnected(({ recovered }) => {
+            if (cancelled) return
+            refetch(incidentKey, evidenceKey, findingsKey)
+            if (recovered) {
+              stopPolling()
+              setStatus('synced')
+            } else startPolling()
+          }),
         )
         await stream.start()
         if (cancelled) return
         await stream.joinIncident(id)
         if (!cancelled) setStatus('live')
       } catch {
-        if (cancelled) return
-        setStatus('unavailable')
-        pollTimer = setInterval(() => refetch(incidentKey, evidenceKey, findingsKey), FALLBACK_REFRESH_MS)
+        if (!cancelled) startPolling()
       }
     }
     void connect(incidentId)

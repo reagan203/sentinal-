@@ -135,7 +135,7 @@ describe('live timeline', () => {
 
   it('unsubscribes and stops the stream on unmount', async () => {
     const { stream, subscriptions, unmount } = await renderLive()
-    expect(subscriptions().sort()).toEqual(['any', 'reconnected'])
+    expect(subscriptions().sort()).toEqual(['any', 'connection', 'reconnected'])
     unmount()
     expect(subscriptions()).toEqual([])
     expect(stream.stop).toHaveBeenCalledTimes(1)
@@ -172,6 +172,60 @@ describe('live timeline', () => {
     void stream.simulateReconnect()
     for (let i = 0; i < 5; i += 1) await settle()
     expect(timelineItems()).toHaveLength(10)
+  })
+
+  it('UI-T33: shows the reconnect states and re-reads the incident after a synced reconnect', async () => {
+    const { connection, reconnected, send } = await renderLive()
+    await send(bySequence(1))
+    await connection('disconnected')
+    expect(screen.getByText(/Live updates disconnected/)).toBeInTheDocument()
+    await connection('reconnecting')
+    expect(screen.getByText('Reconnecting to live updates…')).toBeInTheDocument()
+    // Recovered events arrive before onReconnected; one overlaps an event already shown.
+    await send(bySequence(1), bySequence(2), bySequence(3))
+    await reconnected()
+    expect(screen.getByText('Reconnected. Missed updates have been loaded.')).toBeInTheDocument()
+    expect(screen.queryByText('Live updates on')).not.toBeInTheDocument()
+    expect(timelineItems()).toHaveLength(3)
+  })
+
+  it('UI-T33: polls the timeline after a reconnect that could not recover the gap', async () => {
+    const { connection, reconnected } = await renderLive()
+    await connection('disconnected')
+    await reconnected(false)
+    expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
+  })
+
+  it('UI-T33: recovers the gap through the fake stream with afterSequence and no duplicates', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const settle = async (ms = 0) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+        for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+    }
+    const afters: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/timeline')) afters.push(url.searchParams.get('afterSequence') ?? 'none')
+    })
+    const stream = createIncidentStream('fake')
+    render(page(() => stream))
+    for (let i = 0; i < 5; i += 1) await settle()
+    await settle(1000)
+    expect(timelineItems()).toHaveLength(4)
+
+    stream.simulateInterruption()
+    await settle()
+    expect(screen.getByText(/Live updates disconnected/)).toBeInTheDocument()
+    await settle(2100)
+    void stream.simulateReconnect()
+    for (let i = 0; i < 5; i += 1) await settle()
+    expect(afters.at(-1)).toBe('4')
+    expect(timelineItems()).toHaveLength(10)
+    expect(screen.getByText('Reconnected. Missed updates have been loaded.')).toBeInTheDocument()
+    server.events.removeAllListeners('request:start')
   })
 
   it('polls the timeline API when there is no stream', async () => {

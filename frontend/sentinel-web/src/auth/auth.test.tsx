@@ -99,7 +99,8 @@ describe('route protection', () => {
     renderApp('/remediations/rem-7')
     await signIn(approver)
     expect(path()).toBe('/remediations/rem-7')
-    expect(screen.getByText('rem-7')).toBeInTheDocument()
+    // Screens load lazily, so the page may still be downloading when the path changes.
+    expect(await screen.findByText('rem-7')).toBeInTheDocument()
   })
 
   it('goes to the overview when the login page was opened directly', async () => {
@@ -195,6 +196,8 @@ describe('login', () => {
     server.use(http.post(api('/auth/login'), () => problem(500, 'Server Error', 'Boom.')))
     submitLogin('approver@acme.test', 'x')
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('server error'))
+    // The API's own explanation is kept (UI-T34).
+    expect(screen.getByRole('alert')).toHaveTextContent('Boom.')
 
     server.use(http.post(api('/auth/login'), () => HttpResponse.error()))
     submitLogin('approver@acme.test', 'x')

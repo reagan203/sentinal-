@@ -8,6 +8,7 @@ import {
   type LiveStatus,
 } from '@/realtime/app-incident-stream'
 import type { IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
+import { getListEnvironmentsQueryKey } from '@/api/generated/system/system'
 import { allIncidentsQueryKey, applyIncidentEvent } from './incident-summary'
 
 /**
@@ -30,6 +31,17 @@ export function useOverviewLiveUpdates(
     const unsubscribers: Unsubscribe[] = []
 
     const refetch = () => void queryClient.invalidateQueries({ queryKey: allIncidentsQueryKey })
+    // The overview group carries incident events only, so after a drop the service and environment
+    // panels are re-read too: their health may have changed while no events could arrive.
+    const refetchAll = () => {
+      refetch()
+      void queryClient.invalidateQueries({ queryKey: getListEnvironmentsQueryKey() })
+      void queryClient.invalidateQueries({ predicate: (query) => isServiceKey(query.queryKey) })
+    }
+    const startPolling = () => {
+      setStatus('unavailable')
+      pollTimer ??= setInterval(refetch, FALLBACK_REFRESH_MS)
+    }
     const apply = (event: Parameters<typeof applyIncidentEvent>[1]) => {
       const current = queryClient.getQueryData<IncidentSummary[]>(allIncidentsQueryKey)
       const next = current ? applyIncidentEvent(current, event) : null
@@ -47,7 +59,20 @@ export function useOverviewLiveUpdates(
           stream.on('IncidentResolved', apply),
           // The payload does not say what the new state is, so read it from the API.
           stream.on('IncidentEscalated', refetch),
-          stream.onReconnected(refetch),
+          stream.onConnectionChange((state) => {
+            if (cancelled) return
+            if (state === 'disconnected') setStatus('disconnected')
+            if (state === 'reconnecting') setStatus('reconnecting')
+          }),
+          stream.onReconnected(({ recovered }) => {
+            if (cancelled) return
+            refetchAll()
+            if (recovered) {
+              clearInterval(pollTimer)
+              pollTimer = undefined
+              setStatus('synced')
+            } else startPolling()
+          }),
         )
         await stream.start()
         if (cancelled) return
@@ -57,9 +82,7 @@ export function useOverviewLiveUpdates(
         // Covers anything that happened between loading the list and joining the group.
         refetch()
       } catch {
-        if (cancelled) return
-        setStatus('unavailable')
-        pollTimer = setInterval(refetch, FALLBACK_REFRESH_MS)
+        if (!cancelled) startPolling()
       }
     }
     void connect()
@@ -74,4 +97,9 @@ export function useOverviewLiveUpdates(
   }, [enabled, createStream, queryClient])
 
   return status
+}
+
+/** Orval keys service reads by path: /services/{id}, /services/{id}/health, …/metrics, …/detection-rules. */
+function isServiceKey(queryKey: readonly unknown[]): boolean {
+  return typeof queryKey[0] === 'string' && queryKey[0].startsWith('/services/')
 }

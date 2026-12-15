@@ -53,7 +53,8 @@ function formMessage(error: unknown): string {
     if (error.isUnauthorized) return 'Invalid email or password.'
     if (error.isRateLimited) return 'Too many sign-in attempts. Wait a minute and try again.'
     if (error.status === 400) return error.problem?.detail ?? 'Check the highlighted fields.'
-    return 'Sign-in failed because of a server error. Try again shortly.'
+    const detail = error.problem?.detail?.trim()
+    return `Sign-in failed because of a server error.${detail ? ` ${detail}` : ''} Try again shortly.`
   }
   if (error instanceof ResponseValidationError) {
     return 'The server sent an unexpected response. Try again shortly.'

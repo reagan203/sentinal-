@@ -353,3 +353,121 @@ describe('groups and listeners', () => {
     expect(() => createIncidentStream('real')).toThrow('not implemented')
   })
 })
+
+describe('UI-T33: connection state and gap recovery', () => {
+  /** A timeline whose reads after the first (the join) the test answers by hand, to hold a gap fill in flight. */
+  function heldTimeline() {
+    const calls: { after: number; resolve: () => void }[] = []
+    const answer = (after: number) => buildTimeline().filter((event) => event.sequence > after)
+    let joined = false
+    const fetchTimeline = vi.fn(async (_id: string, after: number) => {
+      if (!joined) {
+        joined = true
+        return answer(after)
+      }
+      return new Promise<ReturnType<typeof buildTimeline>>((resolve) => calls.push({ after, resolve: () => resolve(answer(after)) }))
+    })
+    return { calls, fetchTimeline }
+  }
+
+  async function liveUntil(sequence: number, options: FakeIncidentStreamOptions = {}) {
+    create(options)
+    const states: string[] = []
+    const results: { recovered: boolean; lastSeen: number }[] = []
+    stream.onConnectionChange((state) => states.push(state))
+    stream.onReconnected(({ recovered }) => results.push({ recovered, lastSeen: stream.lastSeen(INCIDENT) }))
+    await stream.start()
+    await stream.joinIncident(INCIDENT)
+    await vi.advanceTimersByTimeAsync(offsetOf(sequence))
+    return { states, results }
+  }
+
+  it('reports disconnected, reconnecting, then connected only after the gap is applied', async () => {
+    const stub = timelineStub()
+    const { states, results } = await liveUntil(10, { fetchTimeline: stub })
+    stream.simulateInterruption()
+    expect(states).toEqual(['disconnected'])
+    await vi.advanceTimersByTimeAsync(offsetOf(20) - offsetOf(10))
+
+    await stream.simulateReconnect()
+    expect(states).toEqual(['disconnected', 'reconnecting', 'connected'])
+    expect(stub).toHaveBeenLastCalledWith(INCIDENT, 10)
+    expect(results).toEqual([{ recovered: true, lastSeen: 20 }])
+    expect(sequences()).toEqual(range(1, 20))
+  })
+
+  it('reports an unrecovered gap when the afterSequence read fails', async () => {
+    let fail = false
+    const stub = timelineStub()
+    const { states, results } = await liveUntil(10, {
+      fetchTimeline: (id, after) => (fail ? Promise.reject(new Error('503')) : stub(id, after)),
+    })
+    stream.simulateInterruption()
+    fail = true
+    await stream.simulateReconnect()
+    expect(states.at(-1)).toBe('connected')
+    expect(results).toEqual([{ recovered: false, lastSeen: 10 }])
+    expect(errors).toHaveLength(1)
+  })
+
+  it('fills each gap from the last sequence seen across repeated reconnects, without duplicates', async () => {
+    const stub = timelineStub()
+    const { results } = await liveUntil(5, { fetchTimeline: stub })
+    for (const until of [12, 30, 41]) {
+      stream.simulateInterruption()
+      await vi.advanceTimersByTimeAsync(offsetOf(until) - offsetOf(stream.lastSeen(INCIDENT)))
+      await stream.simulateReconnect()
+    }
+    expect(stub.mock.calls.map(([, after]) => after)).toEqual([0, 5, 12, 30])
+    expect(results.map((result) => result.lastSeen)).toEqual([12, 30, 41])
+    expect(sequences()).toEqual(range(1, 41))
+  })
+
+  it('applies live events that overlap the recovered gap once, in order', async () => {
+    const held = heldTimeline()
+    await liveUntil(1, { fetchTimeline: held.fetchTimeline })
+    await vi.advanceTimersByTimeAsync(offsetOf(10) - offsetOf(1))
+    stream.simulateInterruption()
+    await vi.advanceTimersByTimeAsync(offsetOf(20) - offsetOf(10))
+
+    const reconnect = stream.simulateReconnect()
+    // Live events keep arriving while the gap read is in flight.
+    await vi.advanceTimersByTimeAsync(offsetOf(25) - offsetOf(20))
+    held.calls.shift()?.resolve()
+    await reconnect
+    expect(sequences()).toEqual(range(1, 25))
+  })
+
+  it('stays quiet about a reconnect that was interrupted while its gap fill was in flight', async () => {
+    const held = heldTimeline()
+    const { states, results } = await liveUntil(1, { fetchTimeline: held.fetchTimeline })
+    await vi.advanceTimersByTimeAsync(offsetOf(10) - offsetOf(1))
+    stream.simulateInterruption()
+
+    const first = stream.simulateReconnect()
+    stream.simulateInterruption()
+    held.calls.shift()?.resolve()
+    await first
+    expect(states).toEqual(['disconnected', 'reconnecting', 'disconnected'])
+    expect(results).toEqual([])
+
+    const second = stream.simulateReconnect()
+    held.calls.shift()?.resolve()
+    await second
+    expect(states.at(-1)).toBe('connected')
+    expect(results).toHaveLength(1)
+    expect(new Set(sequences()).size).toBe(sequences().length)
+  })
+
+  it('never reports connected after stop, even with a reconnect in flight', async () => {
+    const held = heldTimeline()
+    const { states, results } = await liveUntil(1, { fetchTimeline: held.fetchTimeline })
+    stream.simulateInterruption()
+    const reconnect = stream.simulateReconnect()
+    await stream.stop()
+    held.calls.shift()?.resolve()
+    await reconnect
+    expect(states).toEqual(['disconnected', 'reconnecting', 'disconnected'])
+    expect(results).toEqual([])
+  })
+})

@@ -284,6 +284,17 @@ describe('loading, empty and error states', () => {
     expect(alert).not.toBeInTheDocument()
   })
 
+  it('groups every service figure directly under its description list (axe definition-list)', async () => {
+    renderPage()
+    await screen.findByTestId('error-rate-series')
+    const terms = document.querySelectorAll('dt, dd')
+    expect(terms.length).toBeGreaterThan(0)
+    for (const term of terms) {
+      const parent = term.parentElement
+      expect(parent?.tagName === 'DL' || (parent?.tagName === 'DIV' && parent.parentElement?.tagName === 'DL')).toBe(true)
+    }
+  })
+
   it('keeps the chart when only the threshold fails to load', async () => {
     server.use(http.get(api('/services/:id/detection-rules'), () => new HttpResponse(null, { status: 503 })))
     renderPage()
@@ -308,7 +319,7 @@ describe('live updates', () => {
     const { stream, subscriptions } = await renderLive([incident(1, 'Detected')])
     expect(stream.joinOverview).toHaveBeenCalledTimes(1)
     expect(stream.joinIncident).not.toHaveBeenCalled()
-    expect(subscriptions().sort()).toEqual([...overviewEventTypes, 'reconnected'].sort())
+    expect(subscriptions().sort()).toEqual([...overviewEventTypes, 'connection', 'reconnected'].sort())
   })
 
   it('applies a state change without refetching', async () => {
@@ -353,9 +364,9 @@ describe('live updates', () => {
   })
 
   it.each(['IncidentEscalated', 'reconnected'])('refetches on %s', async (key) => {
-    const { emit, source } = await renderLive([incident(1, 'Investigating')])
+    const { emit, reconnected, source } = await renderLive([incident(1, 'Investigating')])
     source.items = [incident(1, 'Escalated')]
-    await emit(key)
+    await (key === 'reconnected' ? reconnected() : emit(key))
     await waitFor(async () => expect(await breakdown()).toEqual(['Escalated1']))
   })
 
@@ -414,5 +425,80 @@ describe('live updates', () => {
     await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
     await act(() => delay(200))
     expect(tile('Resolved or closed')).toHaveTextContent(/^1$/)
+  })
+})
+
+describe('UI-T33: disconnect and reconnect', () => {
+  /** Counts reads of the environment and service endpoints, which the overview group does not cover. */
+  function countPanelReads() {
+    const counts = { environments: 0, services: 0 }
+    const listener = ({ request }: { request: Request }) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith('/environments')) counts.environments += 1
+      if (path.includes('/services/')) counts.services += 1
+    }
+    server.events.on('request:start', listener)
+    return { counts, stop: () => server.events.removeListener('request:start', listener) }
+  }
+
+  async function renderLive() {
+    const source = serveIncidents([incident(1, 'Investigating')])
+    const control = controllableStream()
+    renderPage(() => control.stream)
+    await screen.findByText('Live updates on')
+    await screen.findByTestId('error-rate-series')
+    await waitFor(() => expect(source.requests).toBe(2))
+    return { ...control, source }
+  }
+
+  it('shows disconnected, then reconnecting, then synced, and never claims live in between', async () => {
+    const { connection, reconnected } = await renderLive()
+    await connection('disconnected')
+    expect(screen.getByText(/Live updates disconnected/)).not.toHaveClass('sr-only')
+    expect(screen.queryByText('Live updates on')).not.toBeInTheDocument()
+
+    await connection('reconnecting')
+    expect(screen.getByText('Reconnecting to live updates…')).not.toHaveClass('sr-only')
+    // The hub is back but the gap is not filled yet: still not synced, not live.
+    await connection('connected')
+    expect(screen.getByText('Reconnecting to live updates…')).toBeInTheDocument()
+
+    await reconnected()
+    expect(screen.getByText('Reconnected. Missed updates have been loaded.')).not.toHaveClass('sr-only')
+    expect(screen.queryByText('Live updates on')).not.toBeInTheDocument()
+  })
+
+  it('re-reads incidents, environments and services after a reconnect', async () => {
+    const { connection, reconnected, source } = await renderLive()
+    const reads = countPanelReads()
+    try {
+      source.items = [incident(1, 'Escalated')]
+      await connection('disconnected')
+      await connection('reconnecting')
+      await reconnected()
+      await waitFor(async () => expect(await breakdown()).toEqual(['Escalated1']))
+      await waitFor(() => expect(reads.counts.environments).toBeGreaterThan(0))
+      await waitFor(() => expect(reads.counts.services).toBeGreaterThan(0))
+    } finally {
+      reads.stop()
+    }
+  })
+
+  it('falls back to polling when the missed events could not be read back', async () => {
+    const { connection, reconnected } = await renderLive()
+    await connection('disconnected')
+    await reconnected(false)
+    expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
+  })
+
+  it('ignores connection changes after leaving the page', async () => {
+    const source = serveIncidents([incident(1, 'Investigating')])
+    const control = controllableStream()
+    const view = renderPage(() => control.stream)
+    await screen.findByText('Live updates on')
+    view.unmount()
+    expect(control.subscriptions()).toEqual([])
+    await control.reconnected()
+    expect(source.requests).toBeLessThanOrEqual(2)
   })
 })
