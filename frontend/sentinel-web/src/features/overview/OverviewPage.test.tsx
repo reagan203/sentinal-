@@ -155,17 +155,6 @@ describe('rendering', () => {
     expect(await screen.findByText('Observed 2026-12-01 09:15:30 UTC')).toBeInTheDocument()
     expect(screen.queryByText(/^Snapshot/)).not.toBeInTheDocument()
   })
-
-  it('labels the page as simulated when MSW is enabled', () => {
-    vi.stubEnv('VITE_ENABLE_MSW', 'true')
-    renderPage()
-    expect(screen.getByText('Simulated')).toHaveAttribute('title', 'Incident replayed from the INC-1042 fixture')
-  })
-
-  it('shows no simulated tag against a real backend', () => {
-    renderPage()
-    expect(screen.queryByText('Simulated')).not.toBeInTheDocument()
-  })
 })
 
 describe('incident counts', () => {

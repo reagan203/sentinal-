@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 import { isSectionActive, visibleNavItems } from '../../app/navigation'
 import { usingMockData } from '@/realtime/app-incident-stream'
@@ -19,6 +20,17 @@ export default function Sidebar() {
   const { expanded, setExpanded, mobileOpen, setMobileOpen } = useSidebar()
   // Labels hide only on the desktop rail; the mobile drawer always shows them.
   const hideOnRail = expanded ? '' : 'md:sr-only'
+  // After a tab is chosen the pointer is still over the rail, and the click focused the link.
+  // Ignore hover and focus until the pointer leaves, so the sidebar stays closed on the new page.
+  const dismissed = useRef(false)
+  const open = () => {
+    if (!dismissed.current) setExpanded(true)
+  }
+  const closeAfterNavigating = () => {
+    dismissed.current = true
+    setExpanded(false)
+    setMobileOpen(false)
+  }
 
   return (
     <>
@@ -36,8 +48,15 @@ export default function Sidebar() {
         id={SIDEBAR_ID}
         aria-label="Primary"
         data-expanded={expanded}
-        onMouseEnter={() => setExpanded(true)}
-        onFocus={() => setExpanded(true)}
+        onMouseEnter={open}
+        onMouseLeave={() => {
+          dismissed.current = false
+        }}
+        onFocus={open}
+        onKeyDown={() => {
+          // Keyboard users never trigger onMouseLeave; any key re-arms focus-to-expand.
+          dismissed.current = false
+        }}
         className={cn(
           'fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-border bg-card',
           'motion-safe:transition-[width,translate,box-shadow] motion-safe:duration-200 motion-safe:ease-out',
@@ -61,6 +80,7 @@ export default function Sidebar() {
                 <li key={item.section}>
                   <Link
                     to={item.to}
+                    onClick={closeAfterNavigating}
                     aria-current={active ? 'page' : undefined}
                     title={expanded ? undefined : item.label}
                     className={cn(

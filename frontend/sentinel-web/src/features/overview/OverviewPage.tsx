@@ -5,8 +5,8 @@ import { useListEnvironments } from '@/api/generated/system/system'
 import { Card } from '@/components/ui/card'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
-import { usingMockData, type CreateStream } from '@/realtime/app-incident-stream'
-import { LiveIndicator, SimulatedTag } from '@/components/LiveStatus'
+import type { CreateStream } from '@/realtime/app-incident-stream'
+import { LiveIndicator } from '@/components/LiveStatus'
 import { allIncidentsQueryKey, fetchAllIncidents } from './incident-summary'
 import { CaseLists, CaseStats } from './IncidentOverview'
 import ServiceOverview from './ServiceOverview'
@@ -30,7 +30,6 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
       <PageHeader title={screens.overview.title}>
         <div className="flex items-center gap-2">
           {incidents.data ? <LiveIndicator status={liveStatus} /> : null}
-          {usingMockData() ? <SimulatedTag /> : null}
         </div>
       </PageHeader>
       <div className="space-y-6">

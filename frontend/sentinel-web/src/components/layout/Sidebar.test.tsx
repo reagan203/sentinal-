@@ -43,6 +43,34 @@ afterEach(() => {
 })
 
 describe('Sidebar', () => {
+  it('closes after a tab is chosen and stays closed until the pointer leaves', () => {
+    renderSidebar()
+    fireEvent.mouseEnter(sidebar())
+    expect(expanded()).toBe('true')
+
+    const history = screen.getByRole('link', { name: 'History' })
+    fireEvent.focus(history)
+    fireEvent.click(history)
+    expect(expanded()).toBe('false')
+    expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('History')
+
+    // Still over the rail and the link still has focus: no re-expansion.
+    fireEvent.focus(history)
+    fireEvent.mouseEnter(sidebar())
+    expect(expanded()).toBe('false')
+
+    fireEvent.mouseLeave(sidebar())
+    fireEvent.mouseEnter(sidebar())
+    expect(expanded()).toBe('true')
+  })
+
+  it('also closes when the current tab is clicked again', () => {
+    renderSidebar()
+    fireEvent.mouseEnter(sidebar())
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
+    expect(expanded()).toBe('false')
+  })
+
   it('starts as a rail with every link and the profile still named', () => {
     renderSidebar()
     expect(expanded()).toBe('false')
