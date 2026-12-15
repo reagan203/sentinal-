@@ -2,6 +2,7 @@ import { useParams } from 'react-router'
 import PageHeader from '../../components/PageHeader'
 import PlaceholderPanel from '../../components/PlaceholderPanel'
 import { Badge } from '@/components/ui/badge'
+import { ApprovalActions } from '@/auth/ApprovalActions'
 
 export default function RemediationPage() {
   const { remediationId } = useParams()
@@ -20,6 +21,9 @@ export default function RemediationPage() {
       <PlaceholderPanel>
         Diff viewer, test results and approve/reject controls will render here (UI-08).
       </PlaceholderPanel>
+      <div className="mt-4">
+        <ApprovalActions actions={['approve', 'reject']} pendingNote="Decisions are wired in UI-08." />
+      </div>
     </section>
   )
 }

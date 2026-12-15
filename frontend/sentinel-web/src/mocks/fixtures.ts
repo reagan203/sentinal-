@@ -78,7 +78,9 @@ export function userFromToken(token: string | null): User | undefined {
 }
 
 export function loginResponseFor(user: User): LoginResponse {
-  const expiresAt = new Date(Date.parse(STARTED_AT) + 8 * 60 * 60 * 1000).toISOString()
+  // Issued now with the documented 8 h lifetime (docs/components/auth.md). Basing it on the
+  // replay start would put it in the past, so every mock sign-in would be expired at once.
+  const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString()
   return { accessToken: mockTokenFor(user), expiresAt, user }
 }
 
