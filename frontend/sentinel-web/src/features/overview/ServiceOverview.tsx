@@ -57,13 +57,15 @@ function meters(health: ServiceHealth, threshold: number | null): Meter[] {
 
 /**
  * One service as a single statistic bar: health, four meters, and the time of the reading.
- * Deployments does not filter by service yet; UI-09 should accept service=<serviceId> and this link should pass it.
+ * The name opens Deployments for this service (?service=<serviceId>, UI-09).
  */
 function PatrolBar({
+  serviceId,
   serviceName,
   health,
   threshold,
 }: {
+  serviceId: string
   serviceName: string
   health: ServiceHealth
   threshold: number | null
@@ -79,7 +81,7 @@ function PatrolBar({
           />
           <div className="min-w-0 flex-1">
             <Link
-              to="/deployments"
+              to={`/deployments?service=${encodeURIComponent(serviceId)}`}
               className="block truncate font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
             >
               {serviceName}
@@ -138,7 +140,7 @@ export default function ServiceOverview({ serviceId, serviceName }: { serviceId:
   return (
     <div className="space-y-4">
       <QueryPanel name="service health" query={health}>
-        {(data) => <PatrolBar serviceName={serviceName} health={data} threshold={threshold} />}
+        {(data) => <PatrolBar serviceId={serviceId} serviceName={serviceName} health={data} threshold={threshold} />}
       </QueryPanel>
       <Card className="min-w-0">
         <CardHeader className="flex-row items-start justify-between gap-4 pb-2">
@@ -147,7 +149,7 @@ export default function ServiceOverview({ serviceId, serviceName }: { serviceId:
             <p className="text-xs text-muted-foreground">{serviceName} · production</p>
           </div>
           <Link
-            to="/deployments"
+            to={`/deployments?service=${encodeURIComponent(serviceId)}`}
             className="flex items-center gap-1 text-xs font-medium text-shift-accent hover:underline"
           >
             Deployments

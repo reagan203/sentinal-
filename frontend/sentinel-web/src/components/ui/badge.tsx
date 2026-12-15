@@ -14,7 +14,8 @@ const badgeVariants = cva(
         destructive:
           'border-transparent bg-destructive text-destructive-foreground',
         healthy: 'border-status-healthy/30 bg-status-healthy/10 text-status-healthy',
-        degraded: 'border-status-degraded/30 bg-status-degraded/10 text-status-degraded',
+        // A 5% tint: at 10% the day-shift amber text (#b45309) falls to 4.39:1, under WCAG AA (UI-09 axe).
+        degraded: 'border-status-degraded/30 bg-status-degraded/5 text-status-degraded',
         critical: 'border-status-critical/30 bg-status-critical/10 text-status-critical',
       },
     },

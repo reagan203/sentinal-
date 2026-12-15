@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/api/generated/auth/auth'
 import { ApiError } from '@/api/http'
 import AppRoutes from '@/app/router'
 import { QueryProvider } from '@/app/QueryProvider'
-import { approver, loginResponseFor, REMEDIATION_ID, viewer } from '@/mocks/fixtures'
+import { approver, loginResponseFor, remediation, REMEDIATION_ID, viewer } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { User } from '@/api/generated/model/user.zod'
 import { AuthProvider } from './AuthProvider'
@@ -242,7 +242,9 @@ describe('logout and session expiry', () => {
     renderApp('/deployments')
     await signIn(approver)
 
-    expect(await screen.findByRole('status', {}, { timeout: 3000 })).toHaveTextContent('Your session has expired')
+    // The page has status regions of its own (loading, live updates), so find the notice by its text.
+    const notice = await screen.findByText(/Your session has expired/, {}, { timeout: 3000 })
+    expect(notice.closest('[role="status"]')).not.toBeNull()
     expect(path()).toBe('/login')
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
@@ -252,7 +254,9 @@ describe('logout and session expiry', () => {
     server.use(http.get(api('/incidents'), () => problem(401, 'Unauthorized', 'Token expired.')))
     renderApp('/overview')
 
-    expect(await screen.findByRole('status', {}, { timeout: 3000 })).toHaveTextContent('Your session has expired')
+    // The page has status regions of its own (loading, live updates), so find the notice by its text.
+    const notice = await screen.findByText(/Your session has expired/, {}, { timeout: 3000 })
+    expect(notice.closest('[role="status"]')).not.toBeNull()
     expect(path()).toBe('/login')
   })
 
@@ -269,6 +273,18 @@ describe('logout and session expiry', () => {
 })
 
 describe('role-aware UI', () => {
+  /** The fixture is the happy path with no rollback; these tests need one proposed (UI-T30). */
+  function rollbackProposed() {
+    server.use(
+      http.get(api('/incidents/:id/remediations'), () =>
+        HttpResponse.json([
+          remediation,
+          { ...remediation, id: '0000b000-0000-4000-8000-000000000001', kind: 'Rollback', status: 'Proposed', branchName: null },
+        ]),
+      ),
+    )
+  }
+
   it('UI-T21: a Viewer never sees approve, reject or rollback controls', async () => {
     seedSession(viewer)
     const view = renderApp(`/remediations/${REMEDIATION_ID}`)
@@ -276,6 +292,7 @@ describe('role-aware UI', () => {
     expect(decisionButtons()).toHaveLength(0)
     view.unmount()
 
+    rollbackProposed()
     renderApp('/deployments')
     await screen.findByText(/Read-only access/)
     expect(decisionButtons()).toHaveLength(0)
@@ -289,6 +306,7 @@ describe('role-aware UI', () => {
     expect(screen.queryByText(/Read-only access/)).not.toBeInTheDocument()
     view.unmount()
 
+    rollbackProposed()
     renderApp('/deployments')
     expect(await screen.findByRole('button', { name: 'Roll back' })).toBeInTheDocument()
   })

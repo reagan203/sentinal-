@@ -279,4 +279,12 @@ export const handlers = [
     const deployment = deploymentById(String(params.id))
     return deployment ? HttpResponse.json(deployment) : notFound(`Deployment '${params.id}'`)
   }),
+
+  // The INC-1042 fixture is the happy path: no rollback is ever proposed, so there is none to
+  // approve. Same auth guards as every POST; tests override this to exercise the dialog (UI-T30).
+  http.post(api('/rollbacks/:id/approve'), ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    return notFound(`Rollback '${params.id}'`)
+  }),
 ]
