@@ -1,4 +1,4 @@
-import { activeSection, isSectionActive, navItems, visibleNavItems } from './navigation'
+import { activeSection, isSectionActive, navItems } from './navigation'
 
 describe('navigation', () => {
   it('matches a section for the exact path and nested paths only', () => {
@@ -25,16 +25,13 @@ describe('navigation', () => {
   })
 })
 
-describe('visibleNavItems', () => {
-  it('lists every section with mock data', () => {
-    expect(visibleNavItems(true)).toEqual(navItems)
+describe('remediation link', () => {
+  it('opens the latest fix instead of a fixed id, so it works against a real backend too', () => {
+    expect(navItems.find((item) => item.label === 'Remediation')?.to).toBe('/remediations')
   })
 
-  it('drops the fixture-only remediation link against a real backend', () => {
-    expect(visibleNavItems(false).map((item) => item.label)).toEqual(['Overview', 'Investigation', 'Deployments', 'History'])
-  })
-
-  it('still knows the remediation section for the top bar in real mode', () => {
+  it('marks the section active on the latest-fix page and on a fix', () => {
+    expect(activeSection('/remediations')?.label).toBe('Remediation')
     expect(activeSection('/remediations/abc')?.label).toBe('Remediation')
   })
 })

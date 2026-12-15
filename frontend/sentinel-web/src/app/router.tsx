@@ -8,6 +8,7 @@ const LoginPage = lazy(() => import('../features/auth/LoginPage'))
 const OverviewPage = lazy(() => import('../features/overview/OverviewPage'))
 const InvestigationPage = lazy(() => import('../features/investigation/InvestigationPage'))
 const RemediationPage = lazy(() => import('../features/remediation/RemediationPage'))
+const LatestRemediationPage = lazy(() => import('../features/remediation/LatestRemediationPage'))
 const DeploymentsPage = lazy(() => import('../features/deployments/DeploymentsPage'))
 const HistoryPage = lazy(() => import('../features/history/HistoryPage'))
 const NotFoundPage = lazy(() => import('../features/NotFoundPage'))
@@ -35,6 +36,7 @@ export default function AppRoutes() {
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="overview" element={screen(<OverviewPage />)} />
           <Route path="incidents/:incidentId" element={screen(<InvestigationPage />)} />
+          <Route path="remediations" element={screen(<LatestRemediationPage />)} />
           <Route path="remediations/:remediationId" element={screen(<RemediationPage />)} />
           <Route path="deployments" element={screen(<DeploymentsPage />)} />
           <Route path="history" element={screen(<HistoryPage />)} />

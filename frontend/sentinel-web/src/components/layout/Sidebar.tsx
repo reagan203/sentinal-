@@ -1,7 +1,6 @@
 import { useRef } from 'react'
 import { Link, useLocation } from 'react-router'
-import { isSectionActive, visibleNavItems } from '../../app/navigation'
-import { usingMockData } from '@/realtime/app-incident-stream'
+import { isSectionActive, navItems } from '../../app/navigation'
 import { useAuth } from '@/auth/auth-context'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
@@ -74,7 +73,7 @@ export default function Sidebar() {
         <Separator />
         <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
           <ul className="flex flex-col gap-1">
-            {visibleNavItems(usingMockData()).map((item) => {
+            {navItems.map((item) => {
               const active = isSectionActive(pathname, item.section)
               return (
                 <li key={item.section}>

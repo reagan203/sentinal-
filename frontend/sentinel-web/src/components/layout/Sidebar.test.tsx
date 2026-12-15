@@ -74,27 +74,19 @@ describe('Sidebar', () => {
   it('starts as a rail with every link and the profile still named', () => {
     renderSidebar()
     expect(expanded()).toBe('false')
-    // Overview, Investigation, Deployments, History; Remediation is mock-only (see below).
-    expect(screen.getAllByRole('link')).toHaveLength(4)
+    expect(screen.getAllByRole('link')).toHaveLength(5)
     expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Overview')
     // Named by its content, so the visible name and role are in the accessible name (WCAG 2.5.3).
     expect(screen.getByRole('button', { name: `Account menu, ${approver.name} ${approver.role}` })).toBeInTheDocument()
   })
 
-  it('links to the fixture remediation only when mock data is on', () => {
-    vi.stubEnv('VITE_ENABLE_MSW', 'true')
+  it.each([
+    ['real backend', ''],
+    ['mock data', 'true'],
+  ])('links Remediation to the latest fix with a %s', (_mode, msw) => {
+    vi.stubEnv('VITE_ENABLE_MSW', msw)
     renderSidebar()
-    expect(screen.getAllByRole('link')).toHaveLength(5)
-    expect(screen.getByRole('link', { name: 'Remediation' })).toHaveAttribute(
-      'href',
-      '/remediations/00000300-0000-4000-8000-000000000300',
-    )
-  })
-
-  it('hides the remediation link against a real backend, which has no fixed remediation to open', () => {
-    renderSidebar()
-    expect(screen.queryByRole('link', { name: 'Remediation' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Investigation' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Remediation' })).toHaveAttribute('href', '/remediations')
   })
 
   it('expands on hover and closes on a click elsewhere', () => {

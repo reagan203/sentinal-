@@ -1,4 +1,4 @@
-import { Fingerprint, Lock, ScrollText } from 'lucide-react'
+import { Fingerprint, Gavel, Lock, ScrollText } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { screens } from '@/lib/precinct'
 import { useState } from 'react'
@@ -8,9 +8,12 @@ import {
   useGetIncident,
   useGetIncidentEvidence,
   useGetIncidentFindings,
+  useGetIncidentRemediations,
 } from '@/api/generated/incidents/incidents'
 import type { IncidentDetail, IncidentState } from '@/api/generated/model'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { latestRemediation } from '../remediation/latest'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatDateTime } from '@/lib/format'
 import { isActive, stateLabel, stateTone } from '@/lib/incident-state'
@@ -41,6 +44,8 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
   const incident = useGetIncident(idOrKey)
   const evidence = useGetIncidentEvidence(idOrKey)
   const findings = useGetIncidentFindings(idOrKey)
+  // Refetched by useIncidentTimeline when the stream announces a new fix.
+  const remediations = useGetIncidentRemediations(idOrKey)
   const { events, unreadable, status, polled } = useIncidentTimeline(idOrKey, incident.data?.id, createStream)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
@@ -61,6 +66,9 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
     : null
   const visible = <T extends { id: string }>(items: T[]) =>
     announced ? items.filter((item) => announced.has(item.id)) : items
+  // Likewise the replay only links to the fix once it has announced one.
+  const fixAnnounced = !usingMockData() || events.some((event) => event.type === 'RemediationGenerated')
+  const fix = fixAnnounced ? latestRemediation(remediations.data ?? []) : undefined
 
   const toggleEvidence = (id: string) => setSelectedId((current) => (current === id ? null : id))
   function showEvidence(id: string) {
@@ -90,6 +98,14 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
           {incident.data ? <LiveIndicator status={status} /> : null}
           {usingMockData() ? <SimulatedTag /> : null}
         </div>
+        {fix ? (
+          <Button asChild size="sm" className="ml-auto">
+            <Link to={`/remediations/${fix.id}`}>
+              <Gavel className="size-4" aria-hidden="true" />
+              View proposed fix
+            </Link>
+          </Button>
+        ) : null}
       </PageHeader>
       <div className="space-y-4">
         {escalation ? <EscalationBanner escalation={escalation} /> : null}

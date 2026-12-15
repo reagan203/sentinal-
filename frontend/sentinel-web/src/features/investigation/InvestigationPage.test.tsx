@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { Evidence } from '@/api/generated/model'
-import { buildTimeline, evidence, findings, IDS, incidentDetail } from '@/mocks/fixtures'
+import { buildTimeline, evidence, findings, IDS, incidentDetail, remediation } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
 import { createIncidentStream } from '@/realtime/create-incident-stream'
@@ -102,6 +102,46 @@ describe('summary', () => {
     await send(bySequence(1), bySequence(2))
     expect(screen.getByText('Investigating', { selector: 'span' })).toBeInTheDocument()
     expect(screen.getByText('Not resolved')).toBeInTheDocument()
+  })
+})
+
+describe('proposed fix', () => {
+  const fixLink = () => screen.queryByRole('link', { name: 'View proposed fix' })
+  const remediationGenerated = () => recorded.find((event) => event.type === 'RemediationGenerated')!
+
+  it('links to the incident\'s latest fix', async () => {
+    await renderLive()
+    expect(await screen.findByRole('link', { name: 'View proposed fix' })).toHaveAttribute(
+      'href',
+      `/remediations/${remediation.id}`,
+    )
+  })
+
+  it('appears when the stream announces a fix', async () => {
+    let fixes: (typeof remediation)[] = []
+    server.use(http.get(api('/incidents/:id/remediations'), () => HttpResponse.json(fixes)))
+    const { send } = await renderLive()
+    expect(fixLink()).not.toBeInTheDocument()
+
+    fixes = [remediation]
+    await send(remediationGenerated())
+    expect(await screen.findByRole('link', { name: 'View proposed fix' })).toHaveAttribute(
+      'href',
+      `/remediations/${remediation.id}`,
+    )
+  })
+
+  it('waits for the replay to reach the fix when running on mock data', async () => {
+    vi.stubEnv('VITE_ENABLE_MSW', 'true')
+    // Not renderLive: on mock data the evidence it waits for stays hidden until the replay collects it.
+    const control = controllableStream()
+    render(page(() => control.stream))
+    await screen.findByText('Live updates on')
+    await screen.findByRole('heading', { level: 2, name: /INC-1042/ })
+    expect(fixLink()).not.toBeInTheDocument()
+
+    await control.emit('any', remediationGenerated())
+    expect(await screen.findByRole('link', { name: 'View proposed fix' })).toBeInTheDocument()
   })
 })
 

@@ -4,6 +4,7 @@ import {
   getGetIncidentEvidenceQueryKey,
   getGetIncidentFindingsQueryKey,
   getGetIncidentQueryKey,
+  getGetIncidentRemediationsQueryKey,
   useGetIncidentTimeline,
 } from '@/api/generated/incidents/incidents'
 import {
@@ -17,7 +18,7 @@ import type { ConnectionState, IncidentStream, Unsubscribe } from '@/realtime/in
 import { timelineReducer } from './timeline'
 
 /**
- * The incident's events, oldest first, and refetches the incident, evidence and findings when an
+ * The incident's events, oldest first, and refetches the incident, evidence, findings and fixes when an
  * event says they changed.
  *
  * The stream fills gaps and reads earlier events from the timeline API itself. Without a stream,
@@ -43,6 +44,7 @@ export function useIncidentTimeline(
     const incidentKey = getGetIncidentQueryKey(idOrKey)
     const evidenceKey = getGetIncidentEvidenceQueryKey(idOrKey)
     const findingsKey = getGetIncidentFindingsQueryKey(idOrKey)
+    const remediationsKey = getGetIncidentRemediationsQueryKey(idOrKey)
 
     // Events arrive in bursts when history is read, so refetches are combined.
     const stale = new Set<readonly unknown[]>()
@@ -67,13 +69,16 @@ export function useIncidentTimeline(
       if (event.type === 'EvidenceCollected' && !isCached(evidenceKey, event.payload.evidenceId)) refetch(evidenceKey)
       if (event.type === 'FindingCreated' && !isCached(findingsKey, event.payload.findingId)) refetch(findingsKey)
       if (event.type === 'IncidentResolved') refetch(incidentKey)
+      if (event.type === 'RemediationGenerated' && !isCached(remediationsKey, event.payload.remediationId)) {
+        refetch(remediationsKey)
+      }
     }
 
     const poll = () => {
       pollTimer ??= setInterval(() => {
         // Still disconnected a whole interval later: poll the timeline too (SignalR may have given up).
         setStatus((current) => (current === 'disconnected' ? 'unavailable' : current))
-        refetch(incidentKey, evidenceKey, findingsKey)
+        refetch(incidentKey, evidenceKey, findingsKey, remediationsKey)
       }, FALLBACK_REFRESH_MS)
     }
     const startPolling = () => {
@@ -107,7 +112,7 @@ export function useIncidentTimeline(
           // The stream has rejoined the group and applied the missed events before this runs.
           stream.onReconnected(({ recovered }) => {
             if (cancelled) return
-            refetch(incidentKey, evidenceKey, findingsKey)
+            refetch(incidentKey, evidenceKey, findingsKey, remediationsKey)
             if (recovered) {
               // The first connection only came up after retries: that is plain live, not a resync.
               const first = !everLive

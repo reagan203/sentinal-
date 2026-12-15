@@ -21,11 +21,6 @@ export interface NavItem {
   description: string
   /** Icon rendered beside the label in the sidebar. */
   icon: LucideIcon
-  /**
-   * Listed in the sidebar only with mock data: its `to` is a fixture id that a real backend may not
-   * have. The section still exists (routes, top bar) in both modes.
-   */
-  mockOnly?: boolean
 }
 
 export const navItems: NavItem[] = [
@@ -48,13 +43,11 @@ export const navItems: NavItem[] = [
   {
     label: screens.remediation.title,
     title: screens.remediation.title,
-    // Remediation ids are UUIDs only (no key like INC-1042): this is INC-1042's fix in fixtures/inc-1042.
-    // There is no "latest remediation" endpoint, so a real backend has no id to link to here.
-    to: '/remediations/00000300-0000-4000-8000-000000000300',
+    // Remediation ids are only known at run time, so this opens the latest fix (LatestRemediationPage).
+    to: '/remediations',
     section: '/remediations',
     description: 'Proposed fix, diff, sandbox results and the approval decision.',
     icon: Gavel,
-    mockOnly: true,
   },
   {
     label: screens.deployments.title,
@@ -82,9 +75,4 @@ export function isSectionActive(pathname: string, section: string): boolean {
 /** The nav item whose section matches the current path, if any. */
 export function activeSection(pathname: string): NavItem | undefined {
   return navItems.find((item) => isSectionActive(pathname, item.section))
-}
-
-/** The sidebar's links: everything, minus fixture-only links when the app talks to a real backend. */
-export function visibleNavItems(mockData: boolean): NavItem[] {
-  return navItems.filter((item) => mockData || !item.mockOnly)
 }
