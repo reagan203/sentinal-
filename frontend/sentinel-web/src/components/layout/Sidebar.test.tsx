@@ -34,16 +34,39 @@ const openAccountMenu = () =>
 beforeEach(() => {
   localStorage.clear()
   document.documentElement.classList.remove('dark')
+  // A developer's .env.local must not decide whether mock-only links show.
+  vi.stubEnv('VITE_ENABLE_MSW', '')
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe('Sidebar', () => {
   it('starts as a rail with every link and the profile still named', () => {
     renderSidebar()
     expect(expanded()).toBe('false')
-    expect(screen.getAllByRole('link')).toHaveLength(5)
+    // Overview, Investigation, Deployments, History; Remediation is mock-only (see below).
+    expect(screen.getAllByRole('link')).toHaveLength(4)
     expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Overview')
     expect(screen.getByRole('button', { name: `Account menu, ${approver.name}` })).toBeInTheDocument()
     expect(screen.getByLabelText('Role: Approver')).toBeInTheDocument()
+  })
+
+  it('links to the fixture remediation only when mock data is on', () => {
+    vi.stubEnv('VITE_ENABLE_MSW', 'true')
+    renderSidebar()
+    expect(screen.getAllByRole('link')).toHaveLength(5)
+    expect(screen.getByRole('link', { name: 'Remediation' })).toHaveAttribute(
+      'href',
+      '/remediations/00000300-0000-4000-8000-000000000300',
+    )
+  })
+
+  it('hides the remediation link against a real backend, which has no fixed remediation to open', () => {
+    renderSidebar()
+    expect(screen.queryByRole('link', { name: 'Remediation' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Investigation' })).toBeInTheDocument()
   })
 
   it('expands on hover and closes on a click elsewhere', () => {

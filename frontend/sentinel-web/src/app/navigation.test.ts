@@ -1,4 +1,4 @@
-import { activeSection, isSectionActive, navItems } from './navigation'
+import { activeSection, isSectionActive, navItems, visibleNavItems } from './navigation'
 
 describe('navigation', () => {
   it('matches a section for the exact path and nested paths only', () => {
@@ -22,5 +22,19 @@ describe('navigation', () => {
       'Deployments',
       'History',
     ])
+  })
+})
+
+describe('visibleNavItems', () => {
+  it('lists every section with mock data', () => {
+    expect(visibleNavItems(true)).toEqual(navItems)
+  })
+
+  it('drops the fixture-only remediation link against a real backend', () => {
+    expect(visibleNavItems(false).map((item) => item.label)).toEqual(['Overview', 'Investigation', 'Deployments', 'History'])
+  })
+
+  it('still knows the remediation section for the top bar in real mode', () => {
+    expect(activeSection('/remediations/abc')?.label).toBe('Remediation')
   })
 })

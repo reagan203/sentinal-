@@ -6,7 +6,7 @@
  * the OpenAPI DTO shapes built in fixtures.ts; errors are RFC 9457 application/problem+json.
  */
 import { http, HttpResponse } from 'msw'
-import type { PagedIncidentSummary } from '@/api/generated/model'
+import type { Approval, PagedIncidentSummary } from '@/api/generated/model'
 import {
   agentRuns,
   buildHealth,
@@ -58,6 +58,49 @@ const notFound = (resource: string) => problem(404, 'Not Found', `${resource} wa
 const bearer = (request: Request) => request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? null
 
 const timeline = buildTimeline()
+
+/** 401 without a known session, 403 for anyone but an Approver (every POST needs Approver). */
+function decisionDenied(request: Request) {
+  const user = userFromToken(bearer(request))
+  if (!user) return problem(401, 'Unauthorized', 'Missing or invalid credentials.')
+  if (user.role !== 'Approver') return problem(403, 'Forbidden', 'Approving and rejecting need the Approver role.')
+  return null
+}
+
+/** The 409 the server returns when the incident is not waiting for this decision. */
+function decisionConflict({ needsPassedValidation }: { needsPassedValidation: boolean }) {
+  const invalidState = (detail: string) =>
+    HttpResponse.json(
+      {
+        type: 'https://sentinel.dev/problems/invalid-state',
+        title: 'Conflict',
+        status: 409,
+        detail,
+        currentState: incidentDetail.state,
+        traceId: '00-0000000000000000mock0000000000-0000000000mock00-01',
+      },
+      { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+    )
+  if (incidentDetail.state !== 'AwaitingApproval') {
+    return invalidState(`The incident is ${incidentDetail.state}, not AwaitingApproval.`)
+  }
+  const latest = validationRuns.at(-1)
+  if (needsPassedValidation && latest?.outcome !== 'Passed') {
+    return invalidState('The latest validation did not pass.')
+  }
+  return null
+}
+
+function approvalFor(decision: Approval['decision'], reason: string | null, request: Request): Approval {
+  return {
+    id: crypto.randomUUID(),
+    remediationId: remediation.id,
+    userId: userFromToken(bearer(request))!.id,
+    decision,
+    reason,
+    createdAt: new Date().toISOString(),
+  }
+}
 
 export const handlers = [
   // --- Auth ------------------------------------------------------------------------------------
@@ -158,6 +201,31 @@ export const handlers = [
   http.get(api('/remediations/:id/validation'), ({ params }) =>
     matchesRemediation(String(params.id)) ? HttpResponse.json(validationRuns) : notFound(`Remediation '${params.id}'`),
   ),
+  // Decisions follow the server's guards (docs/components/api.md, PL-18). The fixture incident is
+  // finished (Resolved), so against the plain mocks both answer 409, as the real API would.
+  http.post(api('/remediations/:id/approve'), ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    if (!matchesRemediation(String(params.id))) return notFound(`Remediation '${params.id}'`)
+    const blocked = decisionConflict({ needsPassedValidation: true })
+    if (blocked) return blocked
+    return HttpResponse.json(approvalFor('Approved', null, request))
+  }),
+  http.post(api('/remediations/:id/reject'), async ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    if (!matchesRemediation(String(params.id))) return notFound(`Remediation '${params.id}'`)
+    const body = (await request.json().catch(() => null)) as { reason?: unknown } | null
+    const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
+    if (reason.length < 10) {
+      return problem(400, 'Validation failed', 'reason must be at least 10 characters.', {
+        errors: { reason: ['Give a reason of at least 10 characters.'] },
+      })
+    }
+    const blocked = decisionConflict({ needsPassedValidation: false })
+    if (blocked) return blocked
+    return HttpResponse.json(approvalFor('Rejected', reason, request))
+  }),
   http.get(api('/remediations/:id/pipeline'), ({ params }) =>
     matchesRemediation(String(params.id))
       ? HttpResponse.json(remediationPipeline)

@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/api/generated/auth/auth'
 import { ApiError } from '@/api/http'
 import AppRoutes from '@/app/router'
 import { QueryProvider } from '@/app/QueryProvider'
-import { approver, loginResponseFor, viewer } from '@/mocks/fixtures'
+import { approver, loginResponseFor, REMEDIATION_ID, viewer } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { User } from '@/api/generated/model/user.zod'
 import { AuthProvider } from './AuthProvider'
@@ -271,7 +271,7 @@ describe('logout and session expiry', () => {
 describe('role-aware UI', () => {
   it('UI-T21: a Viewer never sees approve, reject or rollback controls', async () => {
     seedSession(viewer)
-    const view = renderApp('/remediations/rem-1')
+    const view = renderApp(`/remediations/${REMEDIATION_ID}`)
     await screen.findByText(/Read-only access/)
     expect(decisionButtons()).toHaveLength(0)
     view.unmount()
@@ -283,7 +283,7 @@ describe('role-aware UI', () => {
 
   it('an Approver sees approve and reject on a remediation and rollback on deployments', async () => {
     seedSession(approver)
-    const view = renderApp('/remediations/rem-1')
+    const view = renderApp(`/remediations/${REMEDIATION_ID}`)
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument()
     expect(screen.queryByText(/Read-only access/)).not.toBeInTheDocument()
@@ -294,9 +294,10 @@ describe('role-aware UI', () => {
   })
 
   it('UI-T21: switching from Approver to Viewer removes the controls', async () => {
-    renderApp('/remediations/rem-1')
+    renderApp(`/remediations/${REMEDIATION_ID}`)
     await signIn(approver)
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+    // The remediation screen loads the fix before it shows the decision controls.
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
 
     await signOutViaMenu()
     await signIn(viewer)
