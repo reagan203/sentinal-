@@ -3,4 +3,7 @@
     <ProjectReference Include="..\Sentinel.Contracts\Sentinel.Contracts.csproj" />
     <ProjectReference Include="..\Sentinel.Domain\Sentinel.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
 </Project>

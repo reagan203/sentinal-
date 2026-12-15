@@ -96,7 +96,8 @@ public sealed class WriteApiTests(PostgresFixture postgres)
         approval.GetProperty("reason").GetString().ShouldBe("The fix hides the leak instead of disposing.");
         approval.GetProperty("userId").GetGuid().ShouldBe(seed.User.Id);
         again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ScalarAsync<string>(cs, $"""SELECT "Status" FROM "Remediations" WHERE "Id" = '{seed.Remediation}'""", ct)).ShouldBe("Rejected");
+        // The orchestrator moves a code patch to Rejected (OnApprovalAsync); the endpoint only records the decision.
+        (await ScalarAsync<string>(cs, $"""SELECT "Status" FROM "Remediations" WHERE "Id" = '{seed.Remediation}'""", ct)).ShouldBe("Validated");
         var events = api.Services.GetRequiredService<RecordingEventPublisher>().Events.Where(e => e.Type == IncidentEventTypes.ApprovalRecorded).ToList();
         events.Count.ShouldBe(1);
         JsonDocument.Parse(events[0].Payload).RootElement.GetProperty("decision").GetString().ShouldBe("Rejected");
@@ -128,7 +129,8 @@ public sealed class WriteApiTests(PostgresFixture postgres)
         noKey.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await CountAsync(cs, """SELECT count(*) FROM "Approvals" """, ct)).ShouldBe(1);
         (await CountAsync(cs, """SELECT count(*) FROM "Jobs" WHERE "Kind" = 'approval.recorded'""", ct)).ShouldBe(1);
-        (await ScalarAsync<string>(cs, $"""SELECT "Status" FROM "Remediations" WHERE "Id" = '{seed.Remediation}'""", ct)).ShouldBe("Approved");
+        // The orchestrator moves a code patch to Approved (OnApprovalAsync); the endpoint only records the decision.
+        (await ScalarAsync<string>(cs, $"""SELECT "Status" FROM "Remediations" WHERE "Id" = '{seed.Remediation}'""", ct)).ShouldBe("Validated");
         api.Services.GetRequiredService<RecordingEventPublisher>().Events.Count(e => e.Type == IncidentEventTypes.ApprovalRecorded).ShouldBe(1);
     }
 

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -14,6 +15,7 @@ using Sentinel.Api.Ingest;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Persistence;
 
 namespace Sentinel.Api.Auth;
 
@@ -178,6 +180,28 @@ public sealed class ProblemAuthorizationResultHandler(IProblemDetailsService pro
 
 public static class AuthSetup
 {
+    internal static async Task EnsureUserStillValidAsync(TokenValidatedContext ctx)
+    {
+        if (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method) || HttpMethods.IsOptions(ctx.Request.Method))
+        {
+            return;
+        }
+
+        if (!Guid.TryParse(ctx.Principal?.FindFirst("sub")?.Value, out var userId))
+        {
+            ctx.Fail("The token has no user id.");
+            return;
+        }
+
+        var contexts = ctx.HttpContext.RequestServices.GetRequiredService<IDbContextFactory<SentinelDbContext>>();
+        await using var db = await contexts.CreateDbContextAsync(ctx.HttpContext.RequestAborted);
+        var role = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => (UserRole?)u.Role).FirstOrDefaultAsync(ctx.HttpContext.RequestAborted);
+        if (role is null || !string.Equals(role.ToString(), ctx.Principal!.FindFirst("role")?.Value, StringComparison.Ordinal))
+        {
+            ctx.Fail("The user no longer exists or their role changed.");
+        }
+    }
+
     public static IServiceCollection AddSentinelAuth(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<AuthOptions>()
@@ -223,6 +247,7 @@ public static class AuthSetup
 
                         return Task.CompletedTask;
                     },
+                    OnTokenValidated = EnsureUserStillValidAsync,
                 };
             });
 

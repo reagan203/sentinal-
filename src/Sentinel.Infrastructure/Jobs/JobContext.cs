@@ -19,6 +19,7 @@ public interface IJobHandler
 public sealed class JobContext
 {
     private readonly List<PendingJob> _continuations = [];
+    private JsonElement? _payload;
 
     public JobContext(Guid id, string kind, Guid? incidentId, string? payload, int attempt, long fencingToken, string? traceParent)
     {
@@ -48,7 +49,8 @@ public sealed class JobContext
 
     public string? TraceParent { get; }
 
-    public JsonElement? Payload => PayloadJson is null ? null : JsonDocument.Parse(PayloadJson).RootElement.Clone();
+    /// <summary>The payload parsed once per job attempt; null when the job has none.</summary>
+    public JsonElement? Payload => _payload ??= Parse(PayloadJson);
 
     /// <summary>Jobs inserted in the same transaction that marks this one Done; dropped if this attempt fails.</summary>
     public IReadOnlyList<PendingJob> Continuations => _continuations;
@@ -62,6 +64,17 @@ public sealed class JobContext
         var job = new PendingJob(Guid.NewGuid(), kind, incidentId, payload, notBefore, System.Diagnostics.Activity.Current?.Id ?? TraceParent);
         _continuations.Add(job);
         return job.Id;
+    }
+
+    private static JsonElement? Parse(string? json)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.Clone();
     }
 }
 

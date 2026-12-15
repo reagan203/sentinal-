@@ -35,8 +35,12 @@ listing the allowed names, so a typo in hand-written SQL fails loudly. JSON colu
 - **Evidence is append-only.** A `BEFORE UPDATE OR DELETE` trigger on `"Evidence"` raises
   `Evidence is append-only`. Even hand-written SQL cannot rewrite it (PL-T02). Deleting an incident that has
   evidence is blocked too, because the cascade hits the trigger; intended, since incidents are never deleted.
-- **Optimistic concurrency.** `Incidents.RowVersion` maps to the Postgres `xmin` system column. Two writers that
-  loaded the same version: the second save matches zero rows and EF throws (PL-04, CT-09).
+- **Optimistic concurrency.** `Incidents.RowVersion` maps to the `Incidents.Version` column (bigint). Every
+  writer of incident state bumps it: `EfIncidentStore.SaveAsync` and `IncidentCommands.CloseAsync`. Two writers
+  that loaded the same version: the second save matches zero rows and EF throws (PL-04, CT-09). It used to be the
+  `xmin` system column, but xmin also changes when the event publisher bumps `LastSequence`, so the orchestrator's
+  own events made its loaded copy stale and every investigation died on retries (migration `IncidentVersion`).
+  A save never writes `LastSequence`; the caller's copy of it may be behind the publisher.
 - **Gap-free event sequence.** `Incidents.LastSequence` (default 0) is bumped with `UPDATE ... RETURNING` in the
   same transaction that inserts the `IncidentEvents` row; `(IncidentId, Sequence)` is unique. Never a Postgres
   `SEQUENCE` (deep-end O3; implemented in PL-09).
@@ -58,7 +62,7 @@ default `Host=localhost;Port=5432;Database=sentinel;Username=sentinel;Password=s
 
 ```powershell
 dotnet tool restore
-dotnet ef migrations add <Name> --project src/Sentinel.Infrastructure --startup-project src/Sentinel.Infrastructure --output-dir Persistence/Migrations
+dotnet ef migrations add <Name> --project src/Sentinel.Infrastructure --startup-project src/Sentinel.Api --output-dir Persistence/Migrations
 dotnet build -warnaserror
 dotnet test tests/Sentinel.IntegrationTests --filter "Id=PL-T01"
 ```

@@ -79,8 +79,14 @@ if (args.Length > 0 && CommandLineModes.TryGet(args[0], out var mode))
 // PL-19: Demo and Production never run on the .env.example secrets.
 ExampleSecrets.EnsureNotInUse(app.Configuration, app.Environment);
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
 app.UseSentinelSecurityHeaders();
 
 if (app.Environment.IsDevelopment())

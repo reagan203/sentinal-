@@ -62,8 +62,10 @@ public sealed class ApprovalCommands(
         PullRequestDto? pr = null;
         if (remediation.BranchName is { } branch)
         {
-            var stored = await db.IdempotencyKeys.AsNoTracking().Where(k => k.Operation == "OpenPullRequest")
-                .OrderByDescending(k => k.CreatedAt).Select(k => k.Result).Take(50).ToListAsync(ct);
+            var branchJson = JsonSerializer.Serialize(new { branch });
+            var stored = await db.IdempotencyKeys.AsNoTracking()
+                .Where(k => k.Operation == "OpenPullRequest" && EF.Functions.JsonContains(k.Result, branchJson))
+                .OrderByDescending(k => k.CreatedAt).Select(k => k.Result).Take(5).ToListAsync(ct);
             pr = stored.Select(ParsePullRequest).FirstOrDefault(p => p is not null && p.Branch == branch);
         }
 
@@ -187,30 +189,40 @@ public sealed class ApprovalCommands(
             }).FirstOrDefaultAsync(ct);
         if (row is null || row.DispatchedAt is not null)
         {
-            return; // not an approved rollback, or already dispatched
+            return;
         }
 
-        // rollback.yml takes the tag without the registry, e.g. 1.4.1-ab12cd3.
-        var tag = row.ImageTag.Contains(':', StringComparison.Ordinal) ? row.ImageTag[(row.ImageTag.LastIndexOf(':') + 1)..] : row.ImageTag;
-        await gateway.DispatchWorkflowAsync("rollback.yml", new Dictionary<string, string>
-        {
-            ["image_tag"] = tag,
-            ["environment"] = row.Environment ?? "production",
-            ["incident_key"] = row.Key,
-            ["idempotency_key"] = $"rollback:{rollbackId}",
-        }, ct);
-
-        var marked = await db.Remediations
+        var claimed = await db.Remediations
             .Where(r => r.Id == rollbackId && EF.Property<DateTimeOffset?>(r, RemediationConfiguration.RollbackDispatchedAtColumn) == null)
             .ExecuteUpdateAsync(u => u.SetProperty(r => EF.Property<DateTimeOffset?>(r, RemediationConfiguration.RollbackDispatchedAtColumn), clock.UtcNow), ct);
-        if (marked == 1)
+        if (claimed != 1)
         {
-            await events.PublishAsync(new IncidentEvent
+            return;
+        }
+
+        var tag = row.ImageTag.Contains(':', StringComparison.Ordinal) ? row.ImageTag[(row.ImageTag.LastIndexOf(':') + 1)..] : row.ImageTag;
+        try
+        {
+            await gateway.DispatchWorkflowAsync("rollback.yml", new Dictionary<string, string>
             {
-                IncidentId = row.IncidentId, Type = IncidentEventTypes.RollbackTriggered,
-                Payload = JsonSerializer.Serialize(new { deploymentId = row.TargetId, targetVersion = row.Version }),
+                ["image_tag"] = tag,
+                ["environment"] = row.Environment ?? "production",
+                ["incident_key"] = row.Key,
+                ["idempotency_key"] = $"rollback:{rollbackId}",
             }, ct);
         }
+        catch
+        {
+            await db.Remediations.Where(r => r.Id == rollbackId)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => EF.Property<DateTimeOffset?>(r, RemediationConfiguration.RollbackDispatchedAtColumn), (DateTimeOffset?)null), CancellationToken.None);
+            throw;
+        }
+
+        await events.PublishAsync(new IncidentEvent
+        {
+            IncidentId = row.IncidentId, Type = IncidentEventTypes.RollbackTriggered,
+            Payload = JsonSerializer.Serialize(new { deploymentId = row.TargetId, targetVersion = row.Version }),
+        }, ct);
     }
 
     private async Task<ApprovalDto> DecideAsync(Guid remediationId, Guid userId, ApprovalDecision decision, string? reason, CancellationToken ct,
@@ -246,8 +258,6 @@ public sealed class ApprovalCommands(
             }
 
             db.Approvals.Add(approval);
-            var newStatus = decision == ApprovalDecision.Approved ? RemediationStatus.Approved : RemediationStatus.Rejected;
-            var expected = remediation.Status;
             try
             {
                 await db.SaveChangesAsync(token);
@@ -257,15 +267,22 @@ public sealed class ApprovalCommands(
                 throw new InvalidStateException("This remediation already has a decision.", remediation.Status.ToString());
             }
 
-            var updated = await db.Remediations.Where(r => r.Id == remediationId && r.Status == expected)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, newStatus), token);
-            if (updated == 0)
+            // A code patch's status belongs to the orchestrator: it checks Validated + a passed run, then moves the
+            // status and the incident together (OnApprovalAsync). Setting it here made it refuse every approval.
+            // A rollback has no orchestrator step: its status is the dispatch gate (DispatchRollbackAsync).
+            if (kind == RemediationKind.Rollback)
             {
-                throw new InvalidStateException("The remediation changed while deciding.", null);
+                var newStatus = decision == ApprovalDecision.Approved ? RemediationStatus.Approved : RemediationStatus.Rejected;
+                var updated = await db.Remediations.Where(r => r.Id == remediationId && r.Status == remediation.Status)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, newStatus), token);
+                if (updated == 0)
+                {
+                    throw new InvalidStateException("The remediation changed while deciding.", null);
+                }
             }
 
             await JobQueue.InsertAsync(connection, transaction, new PendingJob(Guid.NewGuid(), RemediationJobKinds.ApprovalRecorded, null,
-                JsonSerializer.Serialize(new { remediationId, decision = decision.ToString() }), null, null), token);
+                JsonSerializer.Serialize(new { remediationId, decision = decision.ToString(), kind = kind.ToString() }), null, null), token);
             await tx.CommitAsync(token);
         }, ct);
 

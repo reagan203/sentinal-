@@ -18,6 +18,7 @@
     <ProjectReference Include="..\..\src\Sentinel.Contracts\Sentinel.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Infrastructure\Sentinel.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Sentinel.Api\Sentinel.Api.csproj" />
+    <ProjectReference Include="..\..\src\Sentinel.Worker\Sentinel.Worker.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

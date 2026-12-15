@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Sentinel.Api.Auth;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Persistence;
 
 namespace Sentinel.IntegrationTests.Infrastructure;
 
@@ -45,9 +47,19 @@ public sealed class SentinelApiFactory(string connectionString, IReadOnlyDiction
         return client;
     }
 
-    public string TokenFor(UserRole role) =>
-        Services.GetRequiredService<JwtTokenIssuer>().Issue(new User
+    public string TokenFor(UserRole role)
+    {
+        var id = Guid.NewGuid();
+        var user = new User
         {
-            Id = Guid.NewGuid(), Name = $"Test {role}", Email = $"{role.ToString().ToLowerInvariant()}@test.local", Role = role,
-        }).Token;
+            Id = id, Name = $"Test {role}", Email = $"{role.ToString().ToLowerInvariant()}-{id:N}@test.local", Role = role, CreatedAt = DateTimeOffset.UtcNow,
+        };
+        using (var db = Services.GetRequiredService<IDbContextFactory<SentinelDbContext>>().CreateDbContext())
+        {
+            db.Users.Add(user);
+            db.SaveChanges();
+        }
+
+        return Services.GetRequiredService<JwtTokenIssuer>().Issue(user).Token;
+    }
 }

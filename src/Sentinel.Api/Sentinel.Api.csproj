@@ -3,6 +3,7 @@
     <UserSecretsId>sentinel-api</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Scalar.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
@@ -20,6 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Sentinel.IntegrationTests" />
+    <InternalsVisibleTo Include="Sentinel.UnitTests" />
     <InternalsVisibleTo Include="Sentinel.ContractTests" />
   </ItemGroup>
 </Project>
