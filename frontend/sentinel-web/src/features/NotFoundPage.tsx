@@ -7,7 +7,6 @@ export default function NotFoundPage() {
     <section>
       <PageHeader
         title="Page not found"
-        description="The page you were looking for does not exist or has moved."
       />
       <Button asChild variant="outline">
         <Link to="/overview">Back to Overview</Link>

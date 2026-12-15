@@ -1,0 +1,104 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { AuthContext, type AuthContextValue } from '@/auth/auth-context'
+import { approver, viewer } from '@/mocks/fixtures'
+import { PALETTE_STORAGE_KEY } from '@/theme/theme-context'
+import { ThemeProvider } from '@/theme/ThemeProvider'
+import type { User } from '@/api/generated/model/user.zod'
+import Sidebar from './Sidebar'
+import { SidebarProvider } from './SidebarProvider'
+
+function renderSidebar(user: User = approver, signOut = vi.fn()) {
+  const auth: AuthContextValue = { session: null, user, endReason: null, signIn: vi.fn(), signOut }
+  render(
+    <ThemeProvider now={() => new Date(2026, 11, 15, 10, 0)}>
+      <AuthContext.Provider value={auth}>
+        <MemoryRouter initialEntries={['/overview']}>
+          <SidebarProvider>
+            <Sidebar />
+            <input aria-label="Search" />
+            <p>Page content</p>
+          </SidebarProvider>
+        </MemoryRouter>
+      </AuthContext.Provider>
+    </ThemeProvider>,
+  )
+  return { signOut }
+}
+
+const sidebar = () => screen.getByRole('complementary', { name: 'Primary' })
+const expanded = () => sidebar().getAttribute('data-expanded')
+const openAccountMenu = () =>
+  fireEvent.keyDown(screen.getByRole('button', { name: /^Account menu/ }), { key: 'Enter' })
+
+beforeEach(() => {
+  localStorage.clear()
+  document.documentElement.classList.remove('dark')
+})
+
+describe('Sidebar', () => {
+  it('starts as a rail with every link and the profile still named', () => {
+    renderSidebar()
+    expect(expanded()).toBe('false')
+    expect(screen.getAllByRole('link')).toHaveLength(5)
+    expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Overview')
+    expect(screen.getByRole('button', { name: `Account menu, ${approver.name}` })).toBeInTheDocument()
+    expect(screen.getByLabelText('Role: Approver')).toBeInTheDocument()
+  })
+
+  it('expands on hover and closes on a click elsewhere', () => {
+    renderSidebar()
+    fireEvent.mouseEnter(sidebar())
+    expect(expanded()).toBe('true')
+
+    // Clicking inside keeps it open.
+    fireEvent.pointerDown(screen.getByRole('link', { name: 'History' }))
+    expect(expanded()).toBe('true')
+
+    fireEvent.pointerDown(screen.getByText('Page content'))
+    expect(expanded()).toBe('false')
+  })
+
+  it('closes with Esc and toggles with Ctrl+B, but not while typing', () => {
+    renderSidebar()
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    expect(expanded()).toBe('true')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(expanded()).toBe('false')
+
+    fireEvent.keyDown(screen.getByLabelText('Search'), { key: 'b', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true, shiftKey: true })
+    expect(expanded()).toBe('false')
+  })
+})
+
+describe('Account menu', () => {
+  it('shows the role, email and a note on what the role allows', async () => {
+    renderSidebar(viewer)
+    openAccountMenu()
+    const menu = await screen.findByRole('menu')
+    expect(menu).toHaveTextContent(viewer.email)
+    expect(menu).toHaveTextContent('Viewer')
+    expect(menu).toHaveTextContent('Read-only access')
+  })
+
+  it('switches dark mode and palette without closing', async () => {
+    renderSidebar()
+    openAccountMenu()
+
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Dark mode/ }))
+    expect(document.documentElement).toHaveClass('dark')
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Neon palette' }))
+    expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBe('neon')
+    expect(screen.getByRole('menuitem', { name: 'Neon palette' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
+  it('signs out from the menu', async () => {
+    const { signOut } = renderSidebar()
+    openAccountMenu()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }))
+    expect(signOut).toHaveBeenCalledOnce()
+  })
+})

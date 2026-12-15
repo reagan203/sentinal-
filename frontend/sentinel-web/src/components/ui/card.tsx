@@ -1,10 +1,28 @@
 import type { ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
 
-function Card({ className, ...props }: ComponentProps<'div'>) {
+/**
+ * What a card represents, which sets its day-shift hover glow (UI-07). 'none' for static
+ * containers such as the login form. Night watch keeps its own look.
+ */
+export type CardTone = 'neutral' | 'critical' | 'degraded' | 'healthy' | 'agent' | 'action' | 'none'
+
+const toneClass: Record<CardTone, string> = {
+  neutral: 'glow',
+  critical: 'glow glow-critical',
+  degraded: 'glow glow-degraded',
+  healthy: 'glow glow-healthy',
+  agent: 'glow glow-agent',
+  /** Needs the user's decision, e.g. awaiting approval. */
+  action: 'glow glow-gold',
+  none: '',
+}
+
+function Card({ className, tone = 'neutral', ...props }: ComponentProps<'div'> & { tone?: CardTone }) {
   return (
     <div
-      className={cn('rounded-lg border bg-card text-card-foreground', className)}
+      data-tone={tone}
+      className={cn('rounded-lg border bg-card text-card-foreground', toneClass[tone], className)}
       {...props}
     />
   )

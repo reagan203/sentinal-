@@ -63,7 +63,7 @@ const timelineItems = () =>
     .getAllByRole('listitem')
     .map((item) => item.textContent)
 const evidenceButton = (name: RegExp) =>
-  within(screen.getByText('Evidence', { selector: 'div' }).parentElement!.parentElement!).getByRole('button', { name })
+  within(screen.getByText('Evidence locker', { selector: 'div' }).parentElement!.parentElement!).getByRole('button', { name })
 
 /** waitFor for tests that fake setInterval, which waitFor itself needs. */
 async function eventually(assertion: () => void, attemptsLeft = 60): Promise<void> {
@@ -144,7 +144,6 @@ describe('live timeline', () => {
   it('replays INC-1042 with the fake stream, revealing evidence only once it is collected', async () => {
     vi.stubEnv('VITE_ENABLE_MSW', 'true')
     render(page())
-    expect(await screen.findByText('Mock data: INC-1042 replay')).toBeInTheDocument()
     expect(await screen.findByText('No evidence collected yet.')).toBeInTheDocument()
     expect(await screen.findByText('No hypotheses yet.')).toBeInTheDocument()
     expect(await screen.findByRole('list', { name: 'Metrics (1)' }, { timeout: 4000 })).toBeInTheDocument()

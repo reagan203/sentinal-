@@ -72,7 +72,7 @@ function renderPage(createStream: CreateStream = () => controllableStream().stre
 
 const tile = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling
 const breakdown = async () =>
-  within(await screen.findByRole('list', { name: 'Status breakdown' }))
+  within(await screen.findByRole('list', { name: 'Cases by status' }))
     .getAllByRole('listitem')
     .map((item) => item.textContent)
 
@@ -90,9 +90,9 @@ describe('rendering', () => {
   it('shows incidents, service health and the chart from the mocked API', async () => {
     renderPage()
     expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: /INC-1042/ })).toHaveAttribute('href', '/incidents/INC-1042')
+    expect((await screen.findAllByRole('link', { name: /INC-1042/ }))[0]).toHaveAttribute('href', '/incidents/INC-1042')
     expect(await screen.findByRole('img', { name: /Error rate/ })).toBeInTheDocument()
-    expect(await screen.findByText('Production health')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'payments-api' })).toBeInTheDocument()
   })
 
   it.each([
@@ -135,7 +135,7 @@ describe('rendering', () => {
     renderPage()
     expect(
       await screen.findByText(
-        'Fixed snapshot from 2026-11-28 14:35:00 UTC. It does not follow the incident replay.',
+        'Snapshot 2026-11-28 14:35:00 UTC',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/^Observed/)).not.toBeInTheDocument()
@@ -153,13 +153,18 @@ describe('rendering', () => {
     )
     renderPage()
     expect(await screen.findByText('Observed 2026-12-01 09:15:30 UTC')).toBeInTheDocument()
-    expect(screen.queryByText(/Fixed snapshot/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Snapshot/)).not.toBeInTheDocument()
   })
 
-  it('labels the page as mock data when MSW is enabled', async () => {
+  it('labels the page as simulated when MSW is enabled', () => {
     vi.stubEnv('VITE_ENABLE_MSW', 'true')
     renderPage()
-    expect(screen.getByText('Mock data: INC-1042 replay')).toBeInTheDocument()
+    expect(screen.getByText('Simulated')).toHaveAttribute('title', 'Incident replayed from the INC-1042 fixture')
+  })
+
+  it('shows no simulated tag against a real backend', () => {
+    renderPage()
+    expect(screen.queryByText('Simulated')).not.toBeInTheDocument()
   })
 })
 
@@ -198,11 +203,10 @@ describe('incident counts', () => {
 describe('error-rate chart', () => {
   it('UI-T13: renders the latest 60 points and the threshold line', async () => {
     renderPage()
-    const line = await screen.findByTestId('error-rate-line')
-    expect(line.getAttribute('points')?.split(' ')).toHaveLength(60)
+    expect(await screen.findAllByTestId('error-rate-bar')).toHaveLength(60)
     expect(await screen.findByText('Alert threshold 10.0%')).toBeInTheDocument()
     // Highest value 49.96% gives a 0-60% axis, so 10% sits 5/6 of the way down.
-    expect(Number(screen.getByTestId('threshold-line').getAttribute('y1'))).toBeCloseTo(83.33, 1)
+    expect(Number(screen.getByTestId('threshold-line').getAttribute('data-y'))).toBeCloseTo(83.33, 1)
     expect(screen.getByRole('img', { name: /14:20:15 to 14:35:00 UTC/ })).toBeInTheDocument()
   })
 
@@ -224,7 +228,7 @@ describe('error-rate chart', () => {
     )
     renderPage()
     expect(await screen.findByText(/No error-rate alert rule is enabled/)).toBeInTheDocument()
-    await screen.findByTestId('error-rate-line')
+    await screen.findByTestId('error-rate-series')
     expect(screen.queryByTestId('threshold-line')).not.toBeInTheDocument()
   })
 
@@ -237,7 +241,7 @@ describe('error-rate chart', () => {
     )
     renderPage()
     expect(await screen.findByText('Only 12 of 60 points available')).toBeInTheDocument()
-    expect(screen.getByTestId('error-rate-line').getAttribute('points')?.split(' ')).toHaveLength(12)
+    expect(screen.getAllByTestId('error-rate-bar')).toHaveLength(12)
   })
 
   it('lets the keyboard inspect a point', async () => {
@@ -265,9 +269,9 @@ describe('loading, empty and error states', () => {
     serveIncidents([])
     server.use(http.get(api('/environments'), () => HttpResponse.json([])))
     renderPage()
-    expect(await screen.findByText('No incidents recorded yet.')).toBeInTheDocument()
+    expect(await screen.findByText('All quiet on the beat. No incidents recorded yet.')).toBeInTheDocument()
     expect(tile('Active incidents')).toHaveTextContent(/^0$/)
-    expect(await screen.findByText('No monitored services yet.')).toBeInTheDocument()
+    expect(await screen.findByText('No services on patrol yet.')).toBeInTheDocument()
   })
 
   it('shows an empty chart state', async () => {
@@ -284,7 +288,7 @@ describe('loading, empty and error states', () => {
     server.use(http.get(api('/incidents'), () => new HttpResponse(null, { status: 503 }), { once: true }))
     renderPage()
     const alert = await screen.findByText('Could not load incidents.')
-    expect(await screen.findByTestId('error-rate-line')).toBeInTheDocument()
+    expect(await screen.findByTestId('error-rate-series')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await breakdown()).toEqual(['Resolved1'])
@@ -295,7 +299,7 @@ describe('loading, empty and error states', () => {
     server.use(http.get(api('/services/:id/detection-rules'), () => new HttpResponse(null, { status: 503 })))
     renderPage()
     expect(await screen.findByText('Could not load the alert threshold.')).toBeInTheDocument()
-    expect(await screen.findByTestId('error-rate-line')).toBeInTheDocument()
+    expect(await screen.findByTestId('error-rate-series')).toBeInTheDocument()
   })
 })
 
@@ -355,7 +359,7 @@ describe('live updates', () => {
         triggeringValue: 0.428,
       },
     })
-    expect(await screen.findByRole('link', { name: /INC-2/ })).toBeInTheDocument()
+    expect((await screen.findAllByRole('link', { name: /INC-2/ }))[0]).toBeInTheDocument()
     expect(tile('Critical active')).toHaveTextContent(/^1$/)
   })
 

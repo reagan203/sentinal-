@@ -26,7 +26,14 @@ describe('PageHeader', () => {
   it('omits the meta region when no children are passed', () => {
     const { container } = render(<PageHeader title="History" description="Resolved incidents." />)
 
-    // Only the heading + description paragraph; no extra meta wrapper div.
-    expect(container.querySelectorAll('div').length).toBe(0)
+    // The title row holds only the heading.
+    expect(screen.getByRole('heading', { level: 1 }).parentElement!.children).toHaveLength(1)
+    expect(container.querySelectorAll('div')).toHaveLength(1)
+  })
+
+  it('omits the description when none is given', () => {
+    render(<PageHeader title="Overview" />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument()
+    expect(screen.queryByRole('paragraph')).not.toBeInTheDocument()
   })
 })

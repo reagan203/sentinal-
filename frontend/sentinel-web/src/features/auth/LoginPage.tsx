@@ -1,3 +1,5 @@
+import { ShieldCheck } from 'lucide-react'
+import ShiftToggle from '@/theme/ShiftToggle'
 import { useId, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
@@ -118,17 +120,22 @@ export default function LoginPage() {
       : null
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-      <Card className="w-full max-w-sm">
+    <main className="shift-wash relative flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+      <div className="absolute right-4 top-4">
+        <ShiftToggle />
+      </div>
+      <Card tone="none" className="w-full max-w-sm">
         <CardHeader>
-          <div className="mb-2 flex items-center gap-2">
-            <span className="size-2.5 rounded-full bg-status-healthy" aria-hidden="true" />
+          <div className="mb-2 flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-md bg-primary text-shift-accent dark:bg-accent">
+              <ShieldCheck className="size-4.5" aria-hidden="true" />
+            </span>
             <span className="text-sm font-semibold tracking-wide">Sentinel</span>
           </div>
           <CardTitle className="text-xl">
-            <h1>Sign in</h1>
+            <h1>Report for duty</h1>
           </CardTitle>
-          <CardDescription>Use your Sentinel account to view incidents and approve fixes.</CardDescription>
+          <CardDescription>Sign in to watch over production. Approvers sign off fixes; viewers keep watch.</CardDescription>
         </CardHeader>
         <CardContent>
           <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={mutation.isPending}>

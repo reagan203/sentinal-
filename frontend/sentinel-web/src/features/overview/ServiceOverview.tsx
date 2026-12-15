@@ -1,13 +1,16 @@
-import type { HealthStatus } from '@/api/generated/model'
+import { ChevronRight, Clock } from 'lucide-react'
+import { Link } from 'react-router'
+import type { HealthStatus, ServiceHealth } from '@/api/generated/model'
 import {
   useGetServiceHealth,
   useGetServiceMetrics,
   useListDetectionRules,
 } from '@/api/generated/services/services'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import QueryPanel from '@/components/QueryPanel'
 import { formatDateTime, formatPercent } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { CHART_POINTS, errorRateThreshold, latestPoints } from './error-rate-chart-data'
 import ErrorRateChart from './ErrorRateChart'
 
@@ -20,7 +23,111 @@ const healthTones = {
   Critical: 'critical',
 } as const satisfies Record<HealthStatus, string>
 
+const dotColour = {
+  healthy: 'bg-status-healthy',
+  degraded: 'bg-status-degraded',
+  critical: 'bg-status-critical',
+} as const
+
 const simulatedBadge = <Badge variant="secondary">Simulated data</Badge>
+
+/** Where a reading sits on its meter, 0..1, and the colour that says how worried to be. */
+function level(fraction: number): { width: number; colour: string } {
+  const width = Math.max(0.02, Math.min(1, fraction))
+  const colour = width >= 0.8 ? 'bg-status-critical' : width >= 0.5 ? 'bg-status-degraded' : 'bg-status-healthy'
+  return { width, colour }
+}
+
+interface Meter {
+  label: string
+  value: string
+  /** 0..1 position on the meter; null for readings without a natural ceiling. */
+  fraction: number | null
+}
+
+function meters(health: ServiceHealth, threshold: number | null): Meter[] {
+  return [
+    // Error rate fills its meter at the alert threshold (10% when no rule is set).
+    { label: 'Errors', value: formatPercent(health.errorRate), fraction: health.errorRate / (threshold ?? 0.1) },
+    { label: 'p95', value: `${Math.round(health.p95Ms)} ms`, fraction: health.p95Ms / 1000 },
+    { label: 'Pool', value: `${health.poolPct.toFixed(1)}%`, fraction: health.poolPct / 100 },
+    { label: 'Traffic', value: `${health.requestRate.toFixed(1)}/s`, fraction: null },
+  ]
+}
+
+/**
+ * One service as a single statistic bar: health, four meters, and the time of the reading.
+ * Deployments does not filter by service yet; UI-09 should accept service=<serviceId> and this link should pass it.
+ */
+function PatrolBar({
+  serviceName,
+  health,
+  threshold,
+}: {
+  serviceName: string
+  health: ServiceHealth
+  threshold: number | null
+}) {
+  const tone = healthTones[health.status]
+  return (
+    <Card tone={tone} className="group relative">
+      <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center">
+        <div className="flex min-w-0 items-center gap-3 lg:w-72 lg:shrink-0">
+          <span
+            aria-hidden="true"
+            className={cn('size-2.5 shrink-0 rounded-full', dotColour[tone], tone !== 'healthy' && 'animate-pulse motion-reduce:animate-none')}
+          />
+          <div className="min-w-0 flex-1">
+            <Link
+              to="/deployments"
+              className="block truncate font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+            >
+              {serviceName}
+            </Link>
+            <p className="text-xs text-muted-foreground">production</p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <Badge variant={tone}>{health.status}</Badge>
+            {health.simulated ? simulatedBadge : null}
+          </div>
+        </div>
+        <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+          {meters(health, threshold).map(({ label, value, fraction }) => {
+            const meter = fraction === null ? null : level(fraction)
+            return (
+              <div key={label} className="min-w-0">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="text-sm font-semibold tabular-nums">{value}</dd>
+                </div>
+                <div className="mt-1.5 h-1.5 rounded-full bg-muted" aria-hidden="true">
+                  {meter ? (
+                    <div className={cn('h-full rounded-full', meter.colour)} style={{ width: `${meter.width * 100}%` }} />
+                  ) : (
+                    <div className="h-full w-full rounded-full bg-chart/40" />
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </dl>
+        <div className="flex items-center justify-between gap-2 lg:w-44 lg:shrink-0 lg:justify-end">
+          <p
+            className="flex items-center gap-1 text-xs text-muted-foreground"
+            title={health.simulated ? 'A fixed snapshot: it does not follow the incident replay.' : undefined}
+          >
+            <Clock className="size-3" aria-hidden="true" />
+            {health.simulated ? `Snapshot ${formatDateTime(health.observedAt)}` : `Observed ${formatDateTime(health.observedAt)}`}
+          </p>
+          <ChevronRight
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
+        </div>
+      </div>
+    </Card>
+  )
+}
 
 export default function ServiceOverview({ serviceId, serviceName }: { serviceId: string; serviceName: string }) {
   const health = useGetServiceHealth(serviceId, { environment: 'production' }, polling)
@@ -29,47 +136,23 @@ export default function ServiceOverview({ serviceId, serviceName }: { serviceId:
   const threshold = rules.data ? errorRateThreshold(rules.data) : null
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <Card>
-        <CardHeader>
-          <CardTitle>{serviceName}</CardTitle>
-          <CardDescription>Production health</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <QueryPanel name="service health" query={health}>
-            {(data) => (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant={healthTones[data.status]}>{data.status}</Badge>
-                  {data.simulated ? simulatedBadge : null}
-                </div>
-                <dl className="mt-4 space-y-2 text-sm">
-                  {[
-                    ['Error rate', formatPercent(data.errorRate)],
-                    ['p95 latency', `${Math.round(data.p95Ms)} ms`],
-                    ['Pool usage', `${data.poolPct.toFixed(1)}%`],
-                    ['Request rate', `${data.requestRate.toFixed(1)}/s`],
-                  ].map(([label, value]) => (
-                    <div key={label} className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">{label}</dt>
-                      <dd className="tabular-nums">{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="mt-4 text-xs text-muted-foreground">
-                  {data.simulated
-                    ? `Fixed snapshot from ${formatDateTime(data.observedAt)}. It does not follow the incident replay.`
-                    : `Observed ${formatDateTime(data.observedAt)}`}
-                </p>
-              </>
-            )}
-          </QueryPanel>
-        </CardContent>
-      </Card>
-      <Card className="min-w-0 lg:col-span-2">
-        <CardHeader>
-          <CardTitle>Error rate</CardTitle>
-          <CardDescription>{serviceName}, production</CardDescription>
+    <div className="space-y-4">
+      <QueryPanel name="service health" query={health}>
+        {(data) => <PatrolBar serviceName={serviceName} health={data} threshold={threshold} />}
+      </QueryPanel>
+      <Card className="min-w-0">
+        <CardHeader className="flex-row items-start justify-between gap-4 pb-2">
+          <div className="space-y-1">
+            <CardTitle>Error rate</CardTitle>
+            <p className="text-xs text-muted-foreground">{serviceName} · production</p>
+          </div>
+          <Link
+            to="/deployments"
+            className="flex items-center gap-1 text-xs font-medium text-shift-accent hover:underline"
+          >
+            Deployments
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </Link>
         </CardHeader>
         <CardContent>
           <QueryPanel name="error rate" query={metrics}>
@@ -79,17 +162,20 @@ export default function ServiceOverview({ serviceId, serviceName }: { serviceId:
                 return <p className="text-sm text-muted-foreground">No error-rate data for this period.</p>
               }
               return (
-                <>
-                  <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    {data.simulated ? simulatedBadge : null}
-                    <span>
-                      {points.length < CHART_POINTS
-                        ? `Only ${points.length} of ${CHART_POINTS} points available`
-                        : `Latest ${CHART_POINTS} points`}
-                    </span>
-                  </div>
-                  <ErrorRateChart points={points} threshold={threshold} />
-                </>
+                <ErrorRateChart
+                  points={points}
+                  threshold={threshold}
+                  meta={
+                    <>
+                      {data.simulated ? simulatedBadge : null}
+                      <span>
+                        {points.length < CHART_POINTS
+                          ? `Only ${points.length} of ${CHART_POINTS} points available`
+                          : `Latest ${CHART_POINTS} points`}
+                      </span>
+                    </>
+                  }
+                />
               )
             }}
           </QueryPanel>
@@ -99,9 +185,7 @@ export default function ServiceOverview({ serviceId, serviceName }: { serviceId:
             </p>
           ) : null}
           {rules.data && threshold === null ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              No error-rate alert rule is enabled for this service.
-            </p>
+            <p className="mt-3 text-sm text-muted-foreground">No error-rate alert rule is enabled for this service.</p>
           ) : null}
         </CardContent>
       </Card>

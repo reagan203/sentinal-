@@ -1,3 +1,4 @@
+import { screens } from '@/lib/precinct'
 import { useParams } from 'react-router'
 import PageHeader from '../../components/PageHeader'
 import PlaceholderPanel from '../../components/PlaceholderPanel'
@@ -10,8 +11,7 @@ export default function RemediationPage() {
   return (
     <section>
       <PageHeader
-        title="Remediation"
-        description="Proposed fix with a unified diff, sandbox test results and the approval decision."
+        title={screens.remediation.title}
       >
         <Badge variant="outline" className="font-mono">
           Remediation

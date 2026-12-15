@@ -9,6 +9,7 @@ import { approver, loginResponseFor, viewer } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { User } from '@/api/generated/model/user.zod'
 import { AuthProvider } from './AuthProvider'
+import { AppProviders } from '@/theme/AppProviders'
 import { returnPath } from './return-path'
 import { SESSION_STORAGE_KEY, sessionStore } from './session-store'
 
@@ -28,14 +29,16 @@ function CurrentPath() {
 
 function renderApp(path: string) {
   return render(
-    <QueryProvider>
-      <AuthProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <AppRoutes />
-          <CurrentPath />
-        </MemoryRouter>
-      </AuthProvider>
-    </QueryProvider>,
+    <AppProviders>
+      <QueryProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <AppRoutes />
+            <CurrentPath />
+          </MemoryRouter>
+        </AuthProvider>
+      </QueryProvider>
+    </AppProviders>,
   )
 }
 
@@ -59,9 +62,15 @@ function submitLogin(email: string, password: string) {
 }
 
 async function signIn(user: User) {
-  await screen.findByRole('heading', { name: 'Sign in' })
+  await screen.findByRole('heading', { name: 'Report for duty' })
   submitLogin(user.email, 'any-password')
-  await screen.findByRole('button', { name: 'Sign out' })
+  await screen.findByRole('button', { name: /^Account menu/ })
+}
+
+/** Sign out lives in the account menu at the bottom of the sidebar. */
+async function signOutViaMenu() {
+  fireEvent.keyDown(screen.getByRole('button', { name: /^Account menu/ }), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }))
 }
 
 const decisionButtons = () =>
@@ -81,9 +90,9 @@ afterEach(() => {
 describe('route protection', () => {
   it('redirects a signed-out user to the login page', async () => {
     renderApp('/deployments')
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Report for duty' })).toBeInTheDocument()
     expect(path()).toBe('/login')
-    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Account menu/ })).not.toBeInTheDocument()
   })
 
   it('returns the user to the page they asked for after signing in', async () => {
@@ -103,7 +112,7 @@ describe('route protection', () => {
     seedSession(viewer)
     renderApp('/login')
     await waitFor(() => expect(path()).toBe('/overview'))
-    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Report for duty' })).not.toBeInTheDocument()
   })
 
   it('accepts only same-app return paths that are not the login page', () => {
@@ -136,7 +145,7 @@ describe('login', () => {
       }),
     )
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Sign in' })
+    await screen.findByRole('heading', { name: 'Report for duty' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByText('Enter your email address.')).toBeInTheDocument()
@@ -150,7 +159,7 @@ describe('login', () => {
 
   it('UI-T20: a 401 shows the invalid-credentials message and clears the password', async () => {
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Sign in' })
+    await screen.findByRole('heading', { name: 'Report for duty' })
     submitLogin('nobody@acme.test', 'wrong')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
@@ -169,7 +178,7 @@ describe('login', () => {
       ),
     )
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Sign in' })
+    await screen.findByRole('heading', { name: 'Report for duty' })
     submitLogin('approver@acme.test', 'x')
 
     expect(await screen.findByText('Email is not a seeded user address.')).toBeInTheDocument()
@@ -179,7 +188,7 @@ describe('login', () => {
   it('explains rate limiting and unexpected errors', async () => {
     server.use(http.post(api('/auth/login'), () => problem(429, 'Too Many Requests', 'Slow down.')))
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Sign in' })
+    await screen.findByRole('heading', { name: 'Report for duty' })
     submitLogin('approver@acme.test', 'x')
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many sign-in attempts')
 
@@ -199,7 +208,7 @@ describe('logout and session expiry', () => {
     renderApp('/deployments')
     await signIn(approver)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await signOutViaMenu()
 
     expect(await screen.findByRole('status')).toHaveTextContent('You have signed out.')
     expect(path()).toBe('/login')
@@ -213,14 +222,14 @@ describe('logout and session expiry', () => {
     sessionStorage.setItem(SESSION_STORAGE_KEY, '{not json')
     sessionStore.reload()
     renderApp('/overview')
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Report for duty' })).toBeInTheDocument()
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
 
   it('rejects a stored session that has already expired', async () => {
     seedSession(approver, new Date(Date.now() - 1000).toISOString())
     renderApp('/deployments')
-    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Report for duty' })).toBeInTheDocument()
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
 
@@ -250,12 +259,12 @@ describe('logout and session expiry', () => {
   it('keeps the session across a reload of the same tab', async () => {
     seedSession(viewer)
     const first = renderApp('/deployments')
-    await screen.findByRole('button', { name: 'Sign out' })
+    await screen.findByRole('button', { name: /^Account menu/ })
     first.unmount()
 
     sessionStore.reload()
     renderApp('/deployments')
-    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Account menu/ })).toBeInTheDocument()
   })
 })
 
@@ -289,7 +298,7 @@ describe('role-aware UI', () => {
     await signIn(approver)
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await signOutViaMenu()
     await signIn(viewer)
 
     expect(screen.getByLabelText('Role: Viewer')).toBeInTheDocument()

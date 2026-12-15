@@ -1,43 +1,74 @@
-import { useState, type PointerEvent } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { MetricPoint } from '@/api/generated/model'
 import { chartGeometry } from './error-rate-chart-data'
 import { formatPercent, formatTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 interface ErrorRateChartProps {
   /** At least one point, oldest first. */
   points: readonly MetricPoint[]
   threshold: number | null
+  /** Small labels shown beside the headline figures (e.g. simulated data, point count). */
+  meta?: ReactNode
 }
 
-export default function ErrorRateChart({ points, threshold }: ErrorRateChartProps) {
+/**
+ * Error rate as a column chart (UI-07). Spiky error data reads better as one bar per sample than as
+ * a line: bars over the alert threshold turn red, the newest bar is solid, and hovering (or the
+ * arrow keys) inspects a sample.
+ */
+export default function ErrorRateChart({ points, threshold, meta }: ErrorRateChartProps) {
   const [selected, setSelected] = useState<number | null>(null)
-  const { yMax, positions, thresholdY } = chartGeometry(points, threshold)
+  const { yMax, thresholdY } = chartGeometry(points, threshold)
   const first = points[0]
   const last = points[points.length - 1]
   const index = selected === null ? null : Math.min(selected, points.length - 1)
-  const active = index === null ? null : { point: points[index], position: positions[index] }
-  const inspected = active?.point ?? last
+  const inspected = index === null ? last : points[index]
 
-  function selectNearest(event: PointerEvent<HTMLDivElement>) {
-    const { left, width } = event.currentTarget.getBoundingClientRect()
-    if (width === 0) return
-    const x = ((event.clientX - left) / width) * 100
-    let nearest = 0
-    positions.forEach((position, i) => {
-      if (Math.abs(position.x - x) < Math.abs(positions[nearest].x - x)) nearest = i
-    })
-    setSelected(nearest)
-  }
+  const over = (point: MetricPoint) => threshold !== null && point.value > threshold
+  const peak = points.reduce((max, point) => (point.value > max.value ? point : max), first)
+  const breaches = points.filter(over).length
 
   const label =
     `Error rate, ${points.length} points from ${formatTime(first.timestamp)} to ${formatTime(last.timestamp)} UTC` +
     (threshold === null ? '' : `, alert threshold ${formatPercent(threshold)}`)
 
+  const figures = [
+    {
+      label: index === null ? 'Now' : `${formatTime(inspected.timestamp)} UTC`,
+      value: formatPercent(inspected.value),
+      alert: over(inspected),
+    },
+    { label: 'Peak', value: formatPercent(peak.value), alert: over(peak) },
+    ...(threshold === null
+      ? []
+      : [{ label: 'Over threshold', value: `${breaches}/${points.length}`, alert: breaches > 0 }]),
+  ]
+
   return (
     <div>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
+        <dl className="flex gap-6">
+          {figures.map((figure, i) => (
+            <div key={i}>
+              <dt className="text-xs tabular-nums text-muted-foreground">{figure.label}</dt>
+              <dd
+                className={cn(
+                  'text-2xl font-semibold tabular-nums',
+                  figure.alert ? 'text-status-critical' : 'text-shift-accent',
+                )}
+              >
+                {figure.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {meta ? <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{meta}</div> : null}
+      </div>
+
       <div className="flex gap-2">
         <div
-          className="relative h-56 w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
+          className="relative h-48 w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
           aria-hidden="true"
         >
           {[yMax, yMax / 2, 0].map((tick, i) => (
@@ -46,86 +77,73 @@ export default function ErrorRateChart({ points, threshold }: ErrorRateChartProp
             </span>
           ))}
         </div>
-        <div
-          className="relative h-56 min-w-0 flex-1 rounded-sm focus-within:ring-2 focus-within:ring-ring"
-          onPointerMove={selectNearest}
-          onPointerLeave={() => setSelected(null)}
-        >
-          {/* The SVG stretches to the container; strokes keep their width and all text is HTML. */}
-          <svg
+        <div className="relative h-48 min-w-0 flex-1 rounded-sm focus-within:ring-2 focus-within:ring-ring">
+          {[0, 50].map((top) => (
+            <div
+              key={top}
+              aria-hidden="true"
+              className="absolute inset-x-0 border-t border-dashed border-border"
+              style={{ top: `${top}%` }}
+            />
+          ))}
+          <div aria-hidden="true" className="absolute inset-x-0 bottom-0 border-t border-border" />
+
+          <div
             role="img"
             aria-label={label}
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="absolute inset-0 size-full overflow-visible"
+            data-testid="error-rate-series"
+            className="absolute inset-0 flex items-end gap-px"
+            onPointerLeave={() => setSelected(null)}
           >
-            {[0, 50, 100].map((y) => (
-              <line key={y} x1="0" x2="100" y1={y} y2={y} className="stroke-border" vectorEffect="non-scaling-stroke" />
-            ))}
-            <polyline
-              data-testid="error-rate-line"
-              points={positions.map(({ x, y }) => `${x},${y}`).join(' ')}
-              fill="none"
-              strokeWidth="2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              className="stroke-ring"
-              vectorEffect="non-scaling-stroke"
-            />
-            {thresholdY === null ? null : (
-              <line
-                data-testid="threshold-line"
-                x1="0"
-                x2="100"
-                y1={thresholdY}
-                y2={thresholdY}
-                strokeWidth="2"
-                strokeDasharray="6 4"
-                className="stroke-status-critical"
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
-            {active ? (
-              <line
-                x1={active.position.x}
-                x2={active.position.x}
-                y1="0"
-                y2="100"
-                className="stroke-muted-foreground"
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : null}
-          </svg>
+            {points.map((point, i) => {
+              // Quiet samples keep a visible stub so the palette colour reads across the whole chart.
+              const height = Math.max(4, (point.value / yMax) * 100)
+              const breach = over(point)
+              // Over the threshold, only the excess is red: the part up to the threshold keeps the
+              // palette colour, so the bar shows both the normal level and how far it overshoots.
+              const safeShare = breach && threshold !== null ? (threshold / point.value) * 100 : 100
+              const isLast = i === points.length - 1
+              const isSelected = i === index
+              const dimmed = index !== null && !isSelected
+              return (
+                <div
+                  key={point.timestamp}
+                  data-testid="error-rate-bar"
+                  className="flex h-full min-w-0 flex-1 items-end"
+                  onPointerEnter={() => setSelected(i)}
+                >
+                  <div
+                    className={cn(
+                      'w-full rounded-t-[3px] transition-opacity duration-150',
+                      dimmed ? 'opacity-30' : isSelected || isLast || breach ? 'opacity-100' : 'opacity-70',
+                    )}
+                    style={{
+                      height: `${height}%`,
+                      background: breach
+                        ? `linear-gradient(to top, var(--chart) ${safeShare}%, var(--status-critical) ${safeShare}%)`
+                        : 'var(--chart)',
+                    }}
+                  />
+                </div>
+              )
+            })}
+          </div>
+
           {thresholdY === null || threshold === null ? null : (
-            <span
-              className="pointer-events-none absolute left-1 -translate-y-full px-1 pb-0.5 text-xs font-medium text-foreground"
+            <div
+              data-testid="threshold-line"
+              data-y={thresholdY}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-status-critical"
               style={{ top: `${thresholdY}%` }}
             >
-              Alert threshold {formatPercent(threshold)}
-            </span>
+              <span className="absolute left-1 -translate-y-full rounded-sm bg-card/80 px-1 pb-0.5 text-xs font-medium text-status-critical">
+                Alert threshold {formatPercent(threshold)}
+              </span>
+            </div>
           )}
-          {active ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ring ring-2 ring-card"
-                style={{ left: `${active.position.x}%`, top: `${active.position.y}%` }}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 z-10 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground"
-                style={
-                  active.position.x > 50
-                    ? { right: `calc(${100 - active.position.x}% + 0.5rem)` }
-                    : { left: `calc(${active.position.x}% + 0.5rem)` }
-                }
-              >
-                <strong className="text-sm">{formatPercent(active.point.value)}</strong>
-                <span className="ml-2 text-muted-foreground">{formatTime(active.point.timestamp)} UTC</span>
-              </div>
-            </>
-          ) : null}
-          {/* Keyboard equivalent of hovering: the arrow keys move along the points. */}
+
+          {/* Keyboard equivalent of hovering: the arrow keys move along the samples. */}
           <input
             type="range"
             className="sr-only"

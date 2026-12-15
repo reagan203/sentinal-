@@ -1,15 +1,18 @@
 import {
-  History,
-  LayoutDashboard,
-  Rocket,
-  Search,
-  Wrench,
+  Archive,
+  FileSearch,
+  Gavel,
+  Radio,
+  Send,
   type LucideIcon,
 } from 'lucide-react'
+import { screens } from '@/lib/precinct'
 
 export interface NavItem {
-  /** Visible label in the sidebar. */
+  /** Screen name shown in the sidebar. */
   label: string
+  /** Page heading; the same plain SRS name as the label. */
+  title: string
   /** Destination path. Dynamic sections point at a representative placeholder id. */
   to: string
   /** Path prefix used to decide whether this item is the active section. */
@@ -22,39 +25,44 @@ export interface NavItem {
 
 export const navItems: NavItem[] = [
   {
-    label: 'Overview',
+    label: screens.overview.title,
+    title: screens.overview.title,
     to: '/overview',
     section: '/overview',
-    description: 'Service health, active incidents and error-rate trends.',
-    icon: LayoutDashboard,
+    description: 'Patrol status for every service, open cases and error-rate trends.',
+    icon: Radio,
   },
   {
-    label: 'Investigation',
+    label: screens.investigation.title,
+    title: screens.investigation.title,
     to: '/incidents/INC-1042',
     section: '/incidents',
-    description: 'Live incident timeline, evidence and ranked hypotheses.',
-    icon: Search,
+    description: 'Live case log, sealed evidence and the suspect lineup.',
+    icon: FileSearch,
   },
   {
-    label: 'Remediation',
+    label: screens.remediation.title,
+    title: screens.remediation.title,
     to: '/remediations/REM-1042',
     section: '/remediations',
-    description: 'Proposed fix, diff, sandbox results and approval.',
-    icon: Wrench,
+    description: 'Proposed fix, diff, sandbox results and the approval decision.',
+    icon: Gavel,
   },
   {
-    label: 'Deployments',
+    label: screens.deployments.title,
+    title: screens.deployments.title,
     to: '/deployments',
     section: '/deployments',
-    description: 'Pipeline stages, environments and recovery verification.',
-    icon: Rocket,
+    description: 'Pipeline stages from staging to production and recovery verification.',
+    icon: Send,
   },
   {
-    label: 'History',
+    label: screens.history.title,
+    title: screens.history.title,
     to: '/history',
     section: '/history',
-    description: 'Resolved incidents and downloadable reports.',
-    icon: History,
+    description: 'Closed cases and downloadable incident reports.',
+    icon: Archive,
   },
 ]
 

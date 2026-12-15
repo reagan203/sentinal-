@@ -1,3 +1,6 @@
+import { Fingerprint, Lock, ScrollText } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { screens } from '@/lib/precinct'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '@/api/http'
@@ -11,7 +14,8 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatDateTime } from '@/lib/format'
 import { isActive, stateLabel, stateTone } from '@/lib/incident-state'
-import { FALLBACK_REFRESH_MS, usingMockData, type CreateStream, type LiveStatus } from '@/realtime/app-incident-stream'
+import { usingMockData, type CreateStream } from '@/realtime/app-incident-stream'
+import { LiveIndicator, SimulatedTag } from '@/components/LiveStatus'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
 import EscalationBanner from './EscalationBanner'
@@ -21,12 +25,6 @@ import FindingsPanel from './FindingsPanel'
 import { needsHuman, replayStatus } from './timeline'
 import TimelinePanel from './TimelinePanel'
 import { useIncidentTimeline } from './use-incident-timeline'
-
-const liveLabels: Record<LiveStatus, string> = {
-  connecting: 'Connecting to live updates…',
-  live: 'Live updates on',
-  unavailable: `Live updates unavailable, refreshing every ${FALLBACK_REFRESH_MS / 1000} s`,
-}
 
 interface InvestigationPageProps {
   /** Replaces the incident stream (tests). Must be a stable function. */
@@ -86,12 +84,11 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
   return (
     <section>
       <PageHeader
-        title="Investigation"
-        description="Live incident timeline, collected evidence and ranked root-cause hypotheses."
+        title={screens.investigation.title}
       >
-        <div className="flex flex-wrap gap-2">
-          {incident.data ? <Badge variant="outline">{liveLabels[status]}</Badge> : null}
-          {usingMockData() ? <Badge variant="secondary">Mock data: INC-1042 replay</Badge> : null}
+        <div className="flex items-center gap-2">
+          {incident.data ? <LiveIndicator status={status} /> : null}
+          {usingMockData() ? <SimulatedTag /> : null}
         </div>
       </PageHeader>
       <div className="space-y-4">
@@ -101,29 +98,44 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
         </QueryPanel>
         {incident.data ? (
           <div className="grid items-start gap-4 lg:grid-cols-5">
-            <Card className="min-w-0 lg:col-span-2">
-              <CardHeader>
-                <CardTitle>Timeline</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {status === 'unavailable' ? (
-                  <QueryPanel name="timeline" query={polled}>
-                    {() => <TimelinePanel events={events} />}
-                  </QueryPanel>
-                ) : (
-                  <TimelinePanel events={events} />
-                )}
-                {unreadable > 0 ? (
-                  <p role="alert" className="mt-3 text-sm">
-                    {unreadable} timeline {unreadable === 1 ? 'event' : 'events'} could not be read.
-                  </p>
-                ) : null}
-              </CardContent>
-            </Card>
-            <div className="min-w-0 space-y-4 lg:col-span-3">
-              <Card>
+            {/* Left: the live log and the evidence it collects. Right: what the evidence points to. */}
+            <div className="min-w-0 space-y-4 lg:col-span-2">
+              <Card tone="agent" className="min-w-0">
                 <CardHeader>
-                  <CardTitle>Findings</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><ScrollText className="size-4 text-shift-accent" aria-hidden="true" />Case log</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {status === 'unavailable' ? (
+                    <QueryPanel name="timeline" query={polled}>
+                      {() => <TimelinePanel events={events} />}
+                    </QueryPanel>
+                  ) : (
+                    <TimelinePanel events={events} />
+                  )}
+                  {unreadable > 0 ? (
+                    <p role="alert" className="mt-3 text-sm">
+                      {unreadable} timeline {unreadable === 1 ? 'event' : 'events'} could not be read.
+                    </p>
+                  ) : null}
+                </CardContent>
+              </Card>
+              <Card tone="agent">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><Lock className="size-4 text-shift-accent" aria-hidden="true" />Evidence locker</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <QueryPanel name="evidence" query={evidence}>
+                    {(data) => (
+                      <EvidencePanel evidence={visible(data)} selectedId={selectedId} onSelect={toggleEvidence} />
+                    )}
+                  </QueryPanel>
+                </CardContent>
+              </Card>
+            </div>
+            <div className="min-w-0 lg:col-span-3">
+              <Card tone="agent">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><Fingerprint className="size-4 text-shift-accent" aria-hidden="true" />Suspect lineup</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <QueryPanel name="findings" query={findings}>
@@ -138,18 +150,6 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
                   </QueryPanel>
                 </CardContent>
               </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Evidence</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <QueryPanel name="evidence" query={evidence}>
-                    {(data) => (
-                      <EvidencePanel evidence={visible(data)} selectedId={selectedId} onSelect={toggleEvidence} />
-                    )}
-                  </QueryPanel>
-                </CardContent>
-              </Card>
             </div>
           </div>
         ) : null}
@@ -159,8 +159,13 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
 }
 
 function IncidentHeading({ incident, state }: { incident: IncidentDetail; state: IncidentState }) {
+  const sirenOn = isActive(state) && incident.severity === 'Critical'
   return (
-    <Card className="p-6">
+    // The siren already marks an active critical case; it replaces the hover glow there.
+    <Card
+      tone={sirenOn ? 'none' : isActive(state) ? 'degraded' : 'neutral'}
+      className={cn('p-6', sirenOn && 'siren')}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">
           {incident.key}: {incident.title}
