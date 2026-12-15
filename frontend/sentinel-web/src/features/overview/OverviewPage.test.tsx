@@ -9,6 +9,8 @@ import type { IncidentEventEnvelope } from '@/realtime/events.schema'
 import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
 import { overviewEventTypes } from '@/realtime/incident-stream'
 import { controllableStream } from '@/test/controllable-stream'
+import { hubConnectionDouble } from '@/test/hub-connection-double'
+import { SignalRIncidentStream } from '@/realtime/signalr-incident-stream'
 import OverviewPage from './OverviewPage'
 
 const api = (path: string) => `*/api/v1${path}`
@@ -500,5 +502,76 @@ describe('UI-T33: disconnect and reconnect', () => {
     expect(control.subscriptions()).toEqual([])
     await control.reconnected()
     expect(source.requests).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('UI-17: the SignalR stream on the Overview', () => {
+  function signalR() {
+    const hub = hubConnectionDouble()
+    const stream = new SignalRIncidentStream({
+      hubUrl: 'http://localhost:8080/hubs/incidents',
+      accessTokenFactory: () => 'test-token',
+      createConnection: hub.create,
+      onError: () => undefined,
+    })
+    return { hub, stream }
+  }
+
+  it('joins the overview group, applies a pushed event, and stops the connection on unmount', async () => {
+    const target = incident(1, 'Detected')
+    serveIncidents([target])
+    const { hub, stream } = signalR()
+    const view = renderPage(() => stream)
+    await screen.findByText('Live updates on')
+    expect(hub.invocations.map((i) => i.method)).toEqual(['JoinOverview'])
+    await act(async () => hub.send('overview', stateChanged(target, 'Investigating')))
+    await waitFor(async () => expect(await breakdown()).toEqual(['Investigating1']))
+    view.unmount()
+    expect(hub.connection.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows reconnecting while the first connection is retried, then live once it is up', async () => {
+    serveIncidents([incident(1, 'Investigating')])
+    const hub = hubConnectionDouble()
+    hub.control.startError = new Error('Failed to fetch')
+    const stream = new SignalRIncidentStream({
+      hubUrl: 'http://localhost:8080/hubs/incidents',
+      accessTokenFactory: () => 'test-token',
+      createConnection: hub.create,
+      reconnectDelaysMs: [0, 100],
+      onError: () => undefined,
+    })
+    renderPage(() => stream)
+    expect(await screen.findByText('Reconnecting to live updates…')).toBeInTheDocument()
+    await act(() => delay(50))
+    expect(screen.queryByText('Live updates on')).not.toBeInTheDocument()
+    expect(hub.invocations).toEqual([])
+
+    hub.control.startError = undefined
+    expect(await screen.findByText('Live updates on')).toBeInTheDocument()
+    expect(hub.invocations.map((i) => i.method)).toEqual(['JoinOverview'])
+    expect(screen.queryByText(/Reconnected/)).not.toBeInTheDocument()
+  })
+
+  it('shows reconnecting, then polls every 30 s once SignalR gives up', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const source = serveIncidents([incident(1, 'Investigating')])
+    const { hub, stream } = signalR()
+    renderPage(() => stream)
+    await screen.findByText('Live updates on')
+    await waitFor(() => expect(source.requests).toBe(2))
+
+    await act(async () => hub.drop())
+    expect(screen.getByText('Reconnecting to live updates…')).toBeInTheDocument()
+    await act(async () => hub.close())
+    expect(screen.getByText('Live updates disconnected, refreshing every 30 s')).toBeInTheDocument()
+    expect(screen.queryByText('Live updates on')).not.toBeInTheDocument()
+
+    source.items = [incident(1, 'Resolved')]
+    await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
+    await act(() => delay(200))
+    expect(source.requests).toBe(3)
+    expect(tile('Resolved or closed')).toHaveTextContent(/^1$/)
+    expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
   })
 })

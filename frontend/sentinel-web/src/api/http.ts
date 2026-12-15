@@ -43,6 +43,11 @@ export function setTokenProvider(provider: TokenProvider): void {
   tokenProvider = provider
 }
 
+/** The current token, for transports that cannot go through customFetch (the SignalR hub). */
+export function getAccessToken(): ReturnType<TokenProvider['getToken']> {
+  return tokenProvider.getToken()
+}
+
 /** Resets to the anonymous provider. Primarily for tests and logout. */
 export function clearTokenProvider(): void {
   tokenProvider = noopTokenProvider

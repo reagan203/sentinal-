@@ -13,6 +13,12 @@ beforeAll(() => {
   server.listen({ onUnhandledRequest: 'error' })
 })
 
+// The hub URL is derived from the API base by default (UI-17). Screen tests stay on the polling
+// path unless they pass their own stream, so no test opens a real connection.
+beforeEach(() => {
+  vi.stubEnv('VITE_HUB_URL', 'off')
+})
+
 afterEach(() => {
   cleanup()
   server.resetHandlers()

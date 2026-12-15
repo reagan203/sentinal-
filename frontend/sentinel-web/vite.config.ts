@@ -16,7 +16,7 @@ export default defineConfig({
       output: {
         // Vendor code changes less often than the app, so it gets its own long-cached chunks. This
         // also keeps every chunk under Vite's 500 kB warning now that screens load lazily (UI-11).
-        advancedChunks: {
+        codeSplitting: {
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: 'router', test: /node_modules[\\/]react-router[\\/]/ },

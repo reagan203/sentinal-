@@ -7,7 +7,7 @@ import {
   type CreateStream,
   type LiveStatus,
 } from '@/realtime/app-incident-stream'
-import type { IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
+import type { ConnectionState, IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
 import { getListEnvironmentsQueryKey } from '@/api/generated/system/system'
 import { allIncidentsQueryKey, applyIncidentEvent } from './incident-summary'
 
@@ -38,9 +38,16 @@ export function useOverviewLiveUpdates(
       void queryClient.invalidateQueries({ queryKey: getListEnvironmentsQueryKey() })
       void queryClient.invalidateQueries({ predicate: (query) => isServiceKey(query.queryKey) })
     }
+    const poll = () => {
+      pollTimer ??= setInterval(() => {
+        // Still disconnected a whole interval later: say the screen is polling (SignalR may have given up).
+        setStatus((current) => (current === 'disconnected' ? 'unavailable' : current))
+        refetch()
+      }, FALLBACK_REFRESH_MS)
+    }
     const startPolling = () => {
       setStatus('unavailable')
-      pollTimer ??= setInterval(refetch, FALLBACK_REFRESH_MS)
+      poll()
     }
     const apply = (event: Parameters<typeof applyIncidentEvent>[1]) => {
       const current = queryClient.getQueryData<IncidentSummary[]>(allIncidentsQueryKey)
@@ -49,6 +56,10 @@ export function useOverviewLiveUpdates(
       // Refetch for an unknown incident, or when a response already on its way may predate this event.
       if (!next || queryClient.isFetching({ queryKey: allIncidentsQueryKey }) > 0) refetch()
     }
+
+    // The stream's last reported state, and whether this screen has been live at all.
+    let link: ConnectionState = 'connected'
+    let everLive = false
 
     async function connect() {
       try {
@@ -60,17 +71,25 @@ export function useOverviewLiveUpdates(
           // The payload does not say what the new state is, so read it from the API.
           stream.on('IncidentEscalated', refetch),
           stream.onConnectionChange((state) => {
+            link = state
             if (cancelled) return
-            if (state === 'disconnected') setStatus('disconnected')
+            // The hub may not come back (SignalR gives up after its retries), so poll meanwhile.
+            if (state === 'disconnected') {
+              setStatus('disconnected')
+              poll()
+            }
             if (state === 'reconnecting') setStatus('reconnecting')
           }),
           stream.onReconnected(({ recovered }) => {
             if (cancelled) return
             refetchAll()
             if (recovered) {
+              // The first connection only came up after retries: that is plain live, not a resync.
+              const first = !everLive
+              everLive = true
               clearInterval(pollTimer)
               pollTimer = undefined
-              setStatus('synced')
+              setStatus(first ? 'live' : 'synced')
             } else startPolling()
           }),
         )
@@ -78,7 +97,11 @@ export function useOverviewLiveUpdates(
         if (cancelled) return
         await stream.joinOverview()
         if (cancelled) return
-        setStatus('live')
+        // Still retrying the first connection: the join is held, and onReconnected reports live.
+        if (link === 'connected') {
+          everLive = true
+          setStatus('live')
+        }
         // Covers anything that happened between loading the list and joining the group.
         refetch()
       } catch {

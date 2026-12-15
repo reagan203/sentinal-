@@ -4,7 +4,7 @@ import { FALLBACK_REFRESH_MS, type LiveStatus } from '@/realtime/app-incident-st
 const liveLabels: Record<LiveStatus, string> = {
   connecting: 'Connecting to live updates…',
   live: 'Live updates on',
-  disconnected: 'Live updates disconnected. Changes may be missing until the connection returns.',
+  disconnected: `Live updates disconnected, refreshing every ${FALLBACK_REFRESH_MS / 1000} s`,
   reconnecting: 'Reconnecting to live updates…',
   synced: 'Reconnected. Missed updates have been loaded.',
   unavailable: `Live updates unavailable, refreshing every ${FALLBACK_REFRESH_MS / 1000} s`,

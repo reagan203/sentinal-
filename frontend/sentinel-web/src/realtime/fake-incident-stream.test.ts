@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { buildTimeline, IDS } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import { createIncidentStream } from './create-incident-stream'
+import { SignalRIncidentStream } from './signalr-incident-stream'
 import type { IncidentEventEnvelope } from './events.schema'
 import type { FakeIncidentStream, FakeIncidentStreamOptions } from './fake-incident-stream'
 import { overviewEventTypes } from './incident-stream'
@@ -348,9 +349,9 @@ describe('groups and listeners', () => {
     expect(sequences()).toEqual([1, ...range(1, 64)])
   })
 
-  it('reports that the real stream is not implemented', () => {
+  it('creates the SignalR stream for the real mode', () => {
     create()
-    expect(() => createIncidentStream('real')).toThrow('not implemented')
+    expect(createIncidentStream('real', { hubUrl: '/hubs/incidents', accessTokenFactory: () => null })).toBeInstanceOf(SignalRIncidentStream)
   })
 })
 

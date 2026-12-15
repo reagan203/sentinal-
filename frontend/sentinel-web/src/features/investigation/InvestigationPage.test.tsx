@@ -9,6 +9,8 @@ import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-
 import { createIncidentStream } from '@/realtime/create-incident-stream'
 import { parseIncidentEvent, type IncidentEventEnvelope } from '@/realtime/events.schema'
 import { controllableStream } from '@/test/controllable-stream'
+import { hubConnectionDouble } from '@/test/hub-connection-double'
+import { SignalRIncidentStream } from '@/realtime/signalr-incident-stream'
 import InvestigationPage from './InvestigationPage'
 
 const api = (path: string) => `*/api/v1${path}`
@@ -226,6 +228,24 @@ describe('live timeline', () => {
     expect(timelineItems()).toHaveLength(10)
     expect(screen.getByText('Reconnected. Missed updates have been loaded.')).toBeInTheDocument()
     server.events.removeAllListeners('request:start')
+  })
+
+  it('UI-17: joins the incident over SignalR, shows pushed events, and leaves no connection behind', async () => {
+    const hub = hubConnectionDouble()
+    const stream = new SignalRIncidentStream({
+      hubUrl: 'http://localhost:8080/hubs/incidents',
+      accessTokenFactory: () => 'test-token',
+      createConnection: hub.create,
+      fetchTimeline: async () => [],
+      onError: () => undefined,
+    })
+    const view = render(page(() => stream))
+    await screen.findByText('Live updates on')
+    expect(hub.invocations.map((i) => [i.method, i.args])).toEqual([['JoinIncident', [IDS.incident]]])
+    await act(async () => hub.send(`incident:${IDS.incident}`, bySequence(1)))
+    expect(timelineItems()).toEqual([expect.stringContaining('Incident detected')])
+    view.unmount()
+    expect(hub.connection.stop).toHaveBeenCalledTimes(1)
   })
 
   it('polls the timeline API when there is no stream', async () => {

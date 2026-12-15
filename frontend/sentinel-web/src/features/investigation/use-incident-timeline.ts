@@ -13,7 +13,7 @@ import {
   type LiveStatus,
 } from '@/realtime/app-incident-stream'
 import { safeParseIncidentEvent, type IncidentEventEnvelope } from '@/realtime/events.schema'
-import type { IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
+import type { ConnectionState, IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
 import { timelineReducer } from './timeline'
 
 /**
@@ -69,14 +69,25 @@ export function useIncidentTimeline(
       if (event.type === 'IncidentResolved') refetch(incidentKey)
     }
 
+    const poll = () => {
+      pollTimer ??= setInterval(() => {
+        // Still disconnected a whole interval later: poll the timeline too (SignalR may have given up).
+        setStatus((current) => (current === 'disconnected' ? 'unavailable' : current))
+        refetch(incidentKey, evidenceKey, findingsKey)
+      }, FALLBACK_REFRESH_MS)
+    }
     const startPolling = () => {
       setStatus('unavailable')
-      pollTimer ??= setInterval(() => refetch(incidentKey, evidenceKey, findingsKey), FALLBACK_REFRESH_MS)
+      poll()
     }
     const stopPolling = () => {
       clearInterval(pollTimer)
       pollTimer = undefined
     }
+
+    // The stream's last reported state, and whether this screen has been live at all.
+    let link: ConnectionState = 'connected'
+    let everLive = false
 
     async function connect(id: string) {
       try {
@@ -84,8 +95,13 @@ export function useIncidentTimeline(
         unsubscribers.push(
           stream.onAny(handle),
           stream.onConnectionChange((state) => {
+            link = state
             if (cancelled) return
-            if (state === 'disconnected') setStatus('disconnected')
+            // The hub may not come back (SignalR gives up after its retries), so poll meanwhile.
+            if (state === 'disconnected') {
+              setStatus('disconnected')
+              poll()
+            }
             if (state === 'reconnecting') setStatus('reconnecting')
           }),
           // The stream has rejoined the group and applied the missed events before this runs.
@@ -93,15 +109,22 @@ export function useIncidentTimeline(
             if (cancelled) return
             refetch(incidentKey, evidenceKey, findingsKey)
             if (recovered) {
+              // The first connection only came up after retries: that is plain live, not a resync.
+              const first = !everLive
+              everLive = true
               stopPolling()
-              setStatus('synced')
+              setStatus(first ? 'live' : 'synced')
             } else startPolling()
           }),
         )
         await stream.start()
         if (cancelled) return
         await stream.joinIncident(id)
-        if (!cancelled) setStatus('live')
+        // Still retrying the first connection: the join is held, and onReconnected reports live.
+        if (!cancelled && link === 'connected') {
+          everLive = true
+          setStatus('live')
+        }
       } catch {
         if (!cancelled) startPolling()
       }
