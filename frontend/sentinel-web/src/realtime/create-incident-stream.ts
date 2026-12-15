@@ -15,6 +15,6 @@ export function createIncidentStream(
   options?: FakeIncidentStreamOptions | SignalRIncidentStreamOptions,
 ): IncidentStream {
   if (mode === 'real') return new SignalRIncidentStream(options as SignalRIncidentStreamOptions)
-  if (import.meta.env.DEV) return new FakeIncidentStream(options as FakeIncidentStreamOptions | undefined)
+  if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') return new FakeIncidentStream(options as FakeIncidentStreamOptions | undefined)
   throw new Error('The fake incident stream is only available in development and tests.')
 }

@@ -10,7 +10,10 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "preview": "vite preview",
-    "api:generate": "orval --config ./orval.config.ts"
+    "api:generate": "orval --config ./orval.config.ts",
+    "build:e2e": "vite build --mode e2e --outDir dist-e2e",
+    "test:e2e:a11y": "playwright test --project=a11y",
+    "test:e2e:visual": "playwright test --project=visual"
   },
   "dependencies": {
     "@microsoft/signalr": "^11.0.0",
@@ -33,7 +36,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

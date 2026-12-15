@@ -55,15 +55,15 @@
      tuned per mode so each stays readable on its console. */
   --term-bg: #fbfaf6;
   --term-fg: #1f2937;
-  --term-dim: #5b6472;
+  --term-dim: #525a67;
   --term-border: #d6cdb9;
   --term-detect: #92400e;
   --term-state: #1d4ed8;
   --term-agent: #6d28d9;
   --term-evidence: #0e7490;
   --term-sandbox: #0f766e;
-  --term-human: #a16207;
-  --term-ship: #15803d;
+  --term-human: #93560a;
+  --term-ship: #137034;
   --term-alert: #b91c1c;
   --term-closed: #047857;
 }

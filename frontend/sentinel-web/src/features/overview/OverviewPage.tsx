@@ -34,7 +34,10 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
       </PageHeader>
       <div className="space-y-6">
         {/* Headline counts first; the Critical active tile carries the siren when anything is critical. */}
-        <section aria-label="Incident counts" className="space-y-4">
+        {/* Each section has a heading (hidden: the layout already shows what it is), so screen
+            reader users can move between them by heading as well as by landmark. */}
+        <section aria-labelledby="overview-counts" className="space-y-4">
+          <h2 id="overview-counts" className="sr-only">Incident counts</h2>
           <QueryPanel name="incidents" query={incidents}>
             {(data) => (
               <>
@@ -49,7 +52,8 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
             )}
           </QueryPanel>
         </section>
-        <section aria-label="Service status">
+        <section aria-labelledby="overview-services">
+          <h2 id="overview-services" className="sr-only">Service status</h2>
           <QueryPanel name="services" query={environments}>
             {(data) => {
               const services = new Map(data.map((item) => [item.serviceId, item.serviceName]))
@@ -67,7 +71,8 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
           </QueryPanel>
         </section>
         {incidents.data && incidents.data.length > 0 ? (
-          <section aria-label="Cases">
+          <section aria-labelledby="overview-cases">
+            <h2 id="overview-cases" className="sr-only">Cases</h2>
             <CaseLists incidents={incidents.data} />
           </section>
         ) : null}

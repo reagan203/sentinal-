@@ -1,6 +1,7 @@
 import { getAccessToken, getApiBaseUrl } from '@/api/http'
 import { createIncidentStream } from './create-incident-stream'
-import type { FakeIncidentStream } from './fake-incident-stream'
+import type { FakeIncidentStream, FakeIncidentStreamOptions } from './fake-incident-stream'
+import { loadReplay } from './replay'
 import type { IncidentStream } from './incident-stream'
 
 /**
@@ -14,9 +15,29 @@ export type CreateStream = () => IncidentStream
 /** How often screens poll the API while there is no live stream. */
 export const FALLBACK_REFRESH_MS = 30_000
 
-/** True when the app runs on MSW. The fake stream must never be mixed with a real backend. */
+/**
+ * True when the app runs on MSW. The fake stream must never be mixed with a real backend.
+ * `vite build --mode e2e` is the Playwright build (UI-13): a production bundle that always runs on
+ * mocks. MODE is replaced at build time, so a normal production build still drops MSW and the fake.
+ */
 export function usingMockData(): boolean {
-  return import.meta.env.DEV && import.meta.env.VITE_ENABLE_MSW === 'true'
+  return (import.meta.env.DEV && import.meta.env.VITE_ENABLE_MSW === 'true') || import.meta.env.MODE === 'e2e'
+}
+
+/** sessionStorage key: the last INC-1042 sequence the Playwright build replays (UI-13). */
+export const E2E_REPLAY_UNTIL_KEY = 'sentinel.e2e.replayUntil'
+
+/**
+ * The Playwright build replays INC-1042 up to a fixed event, all at once, and then stops, so every
+ * screenshot and scan sees the same state with no timers running. Default: the whole incident.
+ */
+function e2eReplay(): FakeIncidentStreamOptions {
+  const until = Number(sessionStorage.getItem(E2E_REPLAY_UNTIL_KEY) ?? 64)
+  return {
+    replay: loadReplay('happy')
+      .filter((item) => item.envelope.sequence <= until)
+      .map((item) => ({ ...item, offsetMs: 0 })),
+  }
 }
 
 /** VITE_HUB_URL values that turn the hub off, so the screens poll. */
@@ -39,12 +60,12 @@ export function hubUrl(): string | undefined {
  */
 export const createAppIncidentStream: CreateStream = () => {
   // DEV is checked inline so a production build drops the mock-mode branch entirely.
-  if (!import.meta.env.DEV || !usingMockData()) {
+  if (!(import.meta.env.DEV || import.meta.env.MODE === 'e2e') || !usingMockData()) {
     const url = hubUrl()
     if (!url) throw new Error('The incident hub is turned off (VITE_HUB_URL=off); polling instead.')
     return createIncidentStream('real', { hubUrl: url, accessTokenFactory: getAccessToken })
   }
-  const stream = createIncidentStream('fake')
+  const stream = createIncidentStream('fake', import.meta.env.MODE === 'e2e' ? e2eReplay() : undefined)
   // Mock mode only (never in a production build): lets a tester drop and restore the connection
   // from the browser console with __sentinelStreams.forEach((s) => s.simulateInterruption()).
   const registry = ((globalThis as { __sentinelStreams?: Set<FakeIncidentStream> }).__sentinelStreams ??= new Set())

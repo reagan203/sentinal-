@@ -10,6 +10,11 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+dist-e2e
+# Playwright (UI-13): reports and run output, never baselines
+playwright-report
+test-results
+blob-report
 *.local
 
 # Editor directories and files

@@ -77,8 +77,8 @@ describe('Sidebar', () => {
     // Overview, Investigation, Deployments, History; Remediation is mock-only (see below).
     expect(screen.getAllByRole('link')).toHaveLength(4)
     expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Overview')
-    expect(screen.getByRole('button', { name: `Account menu, ${approver.name}` })).toBeInTheDocument()
-    expect(screen.getByLabelText('Role: Approver')).toBeInTheDocument()
+    // Named by its content, so the visible name and role are in the accessible name (WCAG 2.5.3).
+    expect(screen.getByRole('button', { name: `Account menu, ${approver.name} ${approver.role}` })).toBeInTheDocument()
   })
 
   it('links to the fixture remediation only when mock data is on', () => {

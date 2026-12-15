@@ -80,12 +80,14 @@ function PatrolBar({
             className={cn('size-2.5 shrink-0 rounded-full', dotColour[tone], tone !== 'healthy' && 'animate-pulse motion-reduce:animate-none')}
           />
           <div className="min-w-0 flex-1">
-            <Link
-              to={`/deployments?service=${encodeURIComponent(serviceId)}`}
-              className="block truncate font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
-            >
-              {serviceName}
-            </Link>
+            <h3 className="truncate">
+              <Link
+                to={`/deployments?service=${encodeURIComponent(serviceId)}`}
+                className="block truncate font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+              >
+                {serviceName}
+              </Link>
+            </h3>
             <p className="text-xs text-muted-foreground">production</p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
@@ -145,7 +147,7 @@ export default function ServiceOverview({ serviceId, serviceName }: { serviceId:
       <Card className="min-w-0">
         <CardHeader className="flex-row items-start justify-between gap-4 pb-2">
           <div className="space-y-1">
-            <CardTitle>Error rate</CardTitle>
+            <CardTitle as="h3">Error rate</CardTitle>
             <p className="text-xs text-muted-foreground">{serviceName} · production</p>
           </div>
           <Link

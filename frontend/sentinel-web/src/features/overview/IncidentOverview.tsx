@@ -117,7 +117,7 @@ export function CaseLists({ incidents }: { incidents: readonly IncidentSummary[]
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader className="flex-row items-center justify-between">
-          <CardTitle id="status-breakdown">Cases by status</CardTitle>
+          <CardTitle as="h3" id="status-breakdown">Cases by status</CardTitle>
           <Link to="/history" className="text-xs font-medium text-shift-accent hover:underline">
             History
           </Link>
@@ -148,7 +148,7 @@ export function CaseLists({ incidents }: { incidents: readonly IncidentSummary[]
       </Card>
       <Card>
         <CardHeader className="flex-row items-center justify-between">
-          <CardTitle id="recent-incidents">Recent cases</CardTitle>
+          <CardTitle as="h3" id="recent-incidents">Recent cases</CardTitle>
           <Link to="/history" className="text-xs font-medium text-shift-accent hover:underline">
             History
           </Link>

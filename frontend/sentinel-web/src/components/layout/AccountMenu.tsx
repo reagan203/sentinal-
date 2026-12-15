@@ -53,9 +53,10 @@ export default function AccountMenu({ user, onSignOut, compact, inDrawer = false
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
+        {/* Named by its content (WCAG 2.5.3, label in name): the visible name and role are part of
+            the accessible name, so a voice-control user can say what they see. */}
         <button
           type="button"
-          aria-label={`Account menu, ${user.name}`}
           className={cn(
             'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent',
             compact && 'md:justify-center md:px-0',
@@ -67,11 +68,10 @@ export default function AccountMenu({ user, onSignOut, compact, inDrawer = false
           >
             {initials(user.name)}
           </span>
+          <span className="sr-only">Account menu,</span>{' '}
           <span className={cn('min-w-0 flex-1', hideOnRail)}>
-            <span className="block truncate text-sm font-medium text-foreground">{user.name}</span>
-            <span aria-label={`Role: ${user.role}`} className="block truncate text-xs text-muted-foreground">
-              {user.role}
-            </span>
+            <span className="block truncate text-sm font-medium text-foreground">{user.name}</span>{' '}
+            <span className="block truncate text-xs text-muted-foreground">{user.role}</span>
           </span>
         </button>
       </DropdownMenuTrigger>

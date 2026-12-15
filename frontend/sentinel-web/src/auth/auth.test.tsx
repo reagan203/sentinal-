@@ -132,7 +132,7 @@ describe('login', () => {
     await signIn(approver)
 
     expect(screen.getByText(approver.name)).toBeInTheDocument()
-    expect(screen.getByLabelText('Role: Approver')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Account menu, .+ Approver$/ })).toBeInTheDocument()
     expect(JSON.parse(sessionStorage.getItem(SESSION_STORAGE_KEY) ?? '{}').user.id).toBe(approver.id)
     await expect(getCurrentUser()).resolves.toEqual(approver)
   })
@@ -323,7 +323,7 @@ describe('role-aware UI', () => {
     await signOutViaMenu()
     await signIn(viewer)
 
-    expect(screen.getByLabelText('Role: Viewer')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Account menu, .+ Viewer$/ })).toBeInTheDocument()
     expect(await screen.findByText(/Read-only access/)).toBeInTheDocument()
     expect(decisionButtons()).toHaveLength(0)
   })

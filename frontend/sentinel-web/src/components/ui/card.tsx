@@ -32,13 +32,9 @@ function CardHeader({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('flex flex-col gap-1.5 p-6', className)} {...props} />
 }
 
-function CardTitle({ className, ...props }: ComponentProps<'div'>) {
-  return (
-    <div
-      className={cn('font-semibold leading-none tracking-tight', className)}
-      {...props}
-    />
-  )
+/** A card's title; pass `as` to make it a heading where it starts a section of the page. */
+function CardTitle({ className, as: Tag = 'div', ...props }: ComponentProps<'div'> & { as?: 'div' | 'h2' | 'h3' | 'h4' }) {
+  return <Tag className={cn('font-semibold leading-none tracking-tight', className)} {...props} />
 }
 
 function CardDescription({ className, ...props }: ComponentProps<'div'>) {

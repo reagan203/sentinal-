@@ -575,3 +575,26 @@ describe('UI-17: the SignalR stream on the Overview', () => {
     expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
   })
 })
+
+describe('UI-T35: heading structure', () => {
+  it('gives every Overview section a heading below the page title', async () => {
+    serveIncidents([incident(1, 'Investigating')])
+    renderPage()
+    await screen.findByTestId('error-rate-series')
+    await screen.findByRole('list', { name: 'Recent cases' })
+    const outline = screen.getAllByRole('heading').map((h) => `${h.tagName} ${h.textContent}`)
+    expect(outline).toEqual([
+      'H1 Overview',
+      'H2 Incident counts',
+      'H2 Service status',
+      'H3 payments-api',
+      'H3 Error rate',
+      'H2 Cases',
+      'H3 Cases by status',
+      'H3 Recent cases',
+    ])
+    for (const name of ['Incident counts', 'Service status', 'Cases']) {
+      expect(screen.getByRole('region', { name })).toBeInTheDocument()
+    }
+  })
+})
