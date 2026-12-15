@@ -1,7 +1,7 @@
 import { useState, type PointerEvent } from 'react'
 import type { MetricPoint } from '@/api/generated/model'
 import { chartGeometry } from './error-rate-chart-data'
-import { formatPercent, formatTime } from './format'
+import { formatPercent, formatTime } from '@/lib/format'
 
 interface ErrorRateChartProps {
   /** At least one point, oldest first. */

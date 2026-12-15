@@ -102,6 +102,7 @@ export class FakeIncidentStream implements IncidentStream {
   }
 
   async joinIncident(incidentId: string): Promise<void> {
+    this.#assertStarted('joinIncident')
     if (this.#sequencers.has(incidentId)) return
     const sequencer = new IncidentSequencer({
       fetchMissed: async (afterSequence) => {
@@ -114,9 +115,11 @@ export class FakeIncidentStream implements IncidentStream {
       onError: this.#onError,
     })
     this.#sequencers.set(incidentId, sequencer)
+    // During an interruption the group is joined, and the timeline read, on reconnecting.
     if (!this.#connected) return
+    // Join, then read the timeline (docs/components/realtime.md); the hub sends no history.
     this.#hubGroups.add(incidentGroup(incidentId))
-    if (this.#nextIndex > 0) await sequencer.recover()
+    await sequencer.recover()
   }
 
   async leaveIncident(incidentId: string): Promise<void> {
@@ -126,6 +129,7 @@ export class FakeIncidentStream implements IncidentStream {
   }
 
   async joinOverview(): Promise<void> {
+    this.#assertStarted('joinOverview')
     this.#wantsOverview = true
     if (this.#connected) this.#hubGroups.add(OVERVIEW_GROUP)
   }
@@ -163,6 +167,12 @@ export class FakeIncidentStream implements IncidentStream {
     await Promise.all([...this.#sequencers.values()].map((sequencer) => sequencer.recover()))
     if (!this.#connected) return
     for (const callback of [...this.#reconnectedCallbacks]) this.#guard(callback)
+  }
+
+  #assertStarted(method: string): void {
+    if (!this.#running) {
+      throw new Error(`${method}() was called before start() completed. Await start() first.`)
+    }
   }
 
   #rejoinGroups(): void {

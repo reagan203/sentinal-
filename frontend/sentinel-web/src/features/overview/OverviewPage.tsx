@@ -3,17 +3,12 @@ import { useListEnvironments } from '@/api/generated/system/system'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import PageHeader from '../../components/PageHeader'
+import QueryPanel from '../../components/QueryPanel'
+import { FALLBACK_REFRESH_MS, usingMockData, type CreateStream, type LiveStatus } from '@/realtime/app-incident-stream'
 import { allIncidentsQueryKey, fetchAllIncidents } from './incident-summary'
 import IncidentOverview from './IncidentOverview'
-import QueryPanel from './QueryPanel'
 import ServiceOverview from './ServiceOverview'
-import {
-  FALLBACK_REFRESH_MS,
-  useOverviewLiveUpdates,
-  usingMockData,
-  type CreateStream,
-  type LiveStatus,
-} from './use-overview-live-updates'
+import { useOverviewLiveUpdates } from './use-overview-live-updates'
 
 const liveLabels: Record<LiveStatus, string> = {
   connecting: 'Connecting to live updates…',

@@ -6,9 +6,10 @@ import type { IncidentState, IncidentSummary } from '@/api/generated/model'
 import { buildHealth, buildMetricSeries, detectionRules, incidentSummary } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { IncidentEventEnvelope } from '@/realtime/events.schema'
-import { overviewEventTypes, type IncidentStream } from '@/realtime/incident-stream'
+import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
+import { overviewEventTypes } from '@/realtime/incident-stream'
+import { controllableStream } from '@/test/controllable-stream'
 import OverviewPage from './OverviewPage'
-import { FALLBACK_REFRESH_MS, type CreateStream } from './use-overview-live-updates'
 
 const api = (path: string) => `*/api/v1${path}`
 
@@ -43,33 +44,6 @@ function serveIncidents(items: IncidentSummary[]) {
     }),
   )
   return source
-}
-
-/** A stream the test drives by hand, recording what is subscribed. */
-function controllableStream() {
-  const handlers = new Map<string, Set<(event: never) => void>>()
-  const add = (key: string, handler: (event: never) => void) => {
-    const set = handlers.get(key) ?? new Set()
-    handlers.set(key, set.add(handler))
-    return () => void set.delete(handler)
-  }
-  const stream = {
-    start: vi.fn(async () => undefined),
-    stop: vi.fn(async () => undefined),
-    joinIncident: vi.fn(async () => undefined),
-    leaveIncident: vi.fn(async () => undefined),
-    joinOverview: vi.fn(async () => undefined),
-    leaveOverview: vi.fn(async () => undefined),
-    on: vi.fn((type: string, handler: (event: never) => void) => add(type, handler)),
-    onAny: vi.fn((handler: (event: never) => void) => add('any', handler)),
-    onReconnected: vi.fn((callback: () => void) => add('reconnected', callback)),
-  } satisfies IncidentStream
-  return {
-    stream,
-    subscriptions: () => [...handlers].filter(([, set]) => set.size > 0).map(([key]) => key),
-    emit: (key: string, event?: IncidentEventEnvelope) =>
-      act(async () => handlers.get(key)?.forEach((handler) => handler(event as never))),
-  }
 }
 
 const envelope = (target: IncidentSummary) => ({

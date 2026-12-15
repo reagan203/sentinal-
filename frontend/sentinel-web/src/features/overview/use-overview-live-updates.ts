@@ -1,22 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { IncidentSummary } from '@/api/generated/model'
-import { createIncidentStream } from '@/realtime/create-incident-stream'
+import {
+  createAppIncidentStream,
+  FALLBACK_REFRESH_MS,
+  type CreateStream,
+  type LiveStatus,
+} from '@/realtime/app-incident-stream'
 import type { IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
 import { allIncidentsQueryKey, applyIncidentEvent } from './incident-summary'
-
-export type LiveStatus = 'connecting' | 'live' | 'unavailable'
-export type CreateStream = () => IncidentStream
-
-export const FALLBACK_REFRESH_MS = 30_000
-
-/** True when the app runs on MSW. The fake stream must never be mixed with a real backend. */
-export function usingMockData(): boolean {
-  return import.meta.env.DEV && import.meta.env.VITE_ENABLE_MSW === 'true'
-}
-
-/** Throws until the real SignalR stream exists; the dashboard then falls back to polling. */
-const createDefaultStream: CreateStream = () => createIncidentStream(usingMockData() ? 'fake' : 'real')
 
 /**
  * Keeps the cached incident list current from the hub's overview group, or by polling when there
@@ -25,7 +17,7 @@ const createDefaultStream: CreateStream = () => createIncidentStream(usingMockDa
  */
 export function useOverviewLiveUpdates(
   enabled: boolean,
-  createStream: CreateStream = createDefaultStream,
+  createStream: CreateStream = createAppIncidentStream,
 ): LiveStatus {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<LiveStatus>('connecting')

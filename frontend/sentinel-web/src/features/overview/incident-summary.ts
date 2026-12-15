@@ -1,5 +1,6 @@
 import { listIncidents } from '@/api/generated/incidents/incidents'
 import type { IncidentState, IncidentSummary } from '@/api/generated/model'
+import { isActive } from '@/lib/incident-state'
 import type { IncidentEventOf } from '@/realtime/incident-stream'
 
 export const allIncidentsQueryKey = ['overview', 'incidents'] as const
@@ -17,11 +18,6 @@ export async function fetchAllIncidents(signal?: AbortSignal): Promise<IncidentS
   // An incident created between two page reads can push another onto both pages.
   const byId = new Map([first, ...rest].flatMap((page) => page.items).map((item) => [item.id, item]))
   return [...byId.values()]
-}
-
-/** Same definition as the backend's open-incidents metric: anything not Resolved or Closed. */
-export function isActive(state: IncidentState): boolean {
-  return state !== 'Resolved' && state !== 'Closed'
 }
 
 export interface IncidentCounts {
@@ -46,29 +42,6 @@ export function summariseIncidents(incidents: readonly IncidentSummary[]): Incid
       .map(([state, count]) => ({ state, count }))
       .sort((a, b) => b.count - a.count || a.state.localeCompare(b.state)),
   }
-}
-
-/** 'AwaitingApproval' -> 'Awaiting approval', 'CIRunning' -> 'CI running'. */
-export function stateLabel(state: IncidentState): string {
-  const words = state
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
-    .split(' ')
-  return words.map((word, i) => (i === 0 ? word : word.toLowerCase())).join(' ')
-}
-
-const problemStates: ReadonlySet<IncidentState> = new Set<IncidentState>([
-  'NeedsHumanInvestigation',
-  'Escalated',
-  'ValidationFailed',
-  'Rejected',
-  'CIFailed',
-  'StagingRegression',
-])
-
-export function stateTone(state: IncidentState): 'healthy' | 'degraded' | 'critical' {
-  if (!isActive(state)) return 'healthy'
-  return problemStates.has(state) ? 'critical' : 'degraded'
 }
 
 type StateEvent =

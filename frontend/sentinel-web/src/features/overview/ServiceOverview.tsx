@@ -6,10 +6,10 @@ import {
 } from '@/api/generated/services/services'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import QueryPanel from '@/components/QueryPanel'
+import { formatDateTime, formatPercent } from '@/lib/format'
 import { CHART_POINTS, errorRateThreshold, latestPoints } from './error-rate-chart-data'
 import ErrorRateChart from './ErrorRateChart'
-import { formatDateTime, formatPercent } from './format'
-import QueryPanel from './QueryPanel'
 
 /** The hub's overview group carries no telemetry, so health and metrics are polled. */
 const polling = { query: { refetchInterval: 15_000 } }

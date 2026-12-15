@@ -2,8 +2,9 @@ import { Link } from 'react-router'
 import type { IncidentSummary } from '@/api/generated/model'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { formatDateTime } from './format'
-import { stateLabel, stateTone, summariseIncidents } from './incident-summary'
+import { formatDateTime } from '@/lib/format'
+import { stateLabel, stateTone } from '@/lib/incident-state'
+import { summariseIncidents } from './incident-summary'
 
 const RECENT_LIMIT = 5
 
