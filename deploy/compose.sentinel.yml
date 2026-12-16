@@ -84,6 +84,10 @@ services:
       Sentinel__Adapters__Sandbox: ${SANDBOX_ADAPTER:-Fake}
       Sentinel__Adapters__Workspace: ${SANDBOX_ADAPTER:-Fake}
       Sentinel__Sandbox__RepositoryUrl: ${SENTINEL_REPO_URL:-}
+      # One run's limits. These are the maximum; they can only be lowered.
+      Sentinel__Sandbox__MemoryMb: ${SANDBOX_MEMORY_MB:-1024}
+      Sentinel__Sandbox__Cpus: ${SANDBOX_CPUS:-2}
+      Sentinel__Sandbox__RunTimeout: ${SANDBOX_TIMEOUT:-00:03:00}
     depends_on:
       sentinel-api:
         condition: service_healthy

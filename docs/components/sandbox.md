@@ -3,7 +3,7 @@
 The sandbox lets Sentinel claim "the fix was proven" and mean it. Before a PR is opened, the generated patch is
 applied to the newest commit of the service's repository, built, and tested against a real Postgres. The pull request
 starts from that same commit. All of that runs in
-a container that cannot reach the internet, cannot write outside its own work volume and cannot outlive 180 s.
+a container that cannot reach the internet, cannot write outside its own work volume and cannot outlive 180 s. Those limits can be set lower, never higher.
 
 | Piece | Where | Adapter switch |
 |---|---|---|
@@ -73,8 +73,8 @@ Failing tests are a result, never an exception (CT-06). Only cancellation of the
 | `ReadonlyRootfs` | `true` | Nothing outside `/work` and `/tmp` is writable |
 | `Tmpfs` | `/tmp: rw,size=512m` | `HOME=/tmp`: the SDK's first-run files and NuGet scratch |
 | `Mounts` | named volume `sbx-<run>-work` at `/work` | Fresh per run; no host paths |
-| `Memory` / `MemorySwap` | 1 GB / 1 GB | No swap: an over-limit run is OOM-killed, which counts as Inconclusive |
-| `NanoCPUs` | 2 000 000 000 | 2 CPUs |
+| `Memory` / `MemorySwap` | 1 GB / 1 GB (`MemoryMb`) | No swap: an over-limit run is OOM-killed, which counts as Inconclusive |
+| `NanoCPUs` | 2 000 000 000 (`Cpus`) | 2 CPUs |
 | `PidsLimit` | 512 | Stops fork bombs |
 | `CapDrop` | `ALL` | No capabilities |
 | `SecurityOpt` | `no-new-privileges` | setuid binaries cannot raise privileges |
@@ -118,6 +118,9 @@ filesystem), and the results come back the same way (`GET /containers/{id}/archi
 | `DockerEndpoint` | empty: resolved like the docker CLI (`DOCKER_HOST`, then the current context) | e.g. `unix:///var/run/docker.sock` |
 | `DatabaseImage` | `postgres:16-alpine` | |
 | `DatabaseReadyTimeout` | `00:00:45` | |
+| `MemoryMb` | `1024` | 256 to 1024. The design rule's 1 GB is the maximum: a higher value stops the worker at start |
+| `Cpus` | `2` | 0.5 to 2 |
+| `RunTimeout` | `00:03:00` | 10 s to 180 s. A longer timeout in a request is cut to this |
 | `RepositoryUrl` | empty | Clone URL of the configured repository (`SENTINEL_GITHUB_REPOSITORY`) only; a local path works for tests |
 | `CloneBaseUrl` | `https://github.com` | Every other connected repository is cloned from `{CloneBaseUrl}/{owner}/{name}.git` |
 | `RepoCacheDir` | `%TEMP%/sentinel-repo-cache`; `/var/cache/sentinel-repo` in the worker image (named volume in compose) | Bare mirror, fetched before each run |
@@ -130,6 +133,7 @@ App installation token. The token reaches git through `GIT_CONFIG_COUNT/KEY/VALU
 
 **In compose** (`deploy/compose.sentinel.yml`):
 - Set `SANDBOX_ADAPTER=Real` and `SENTINEL_REPO_URL` in `.env`.
+- On a small machine, lower `SANDBOX_MEMORY_MB`, `SANDBOX_CPUS` or `SANDBOX_TIMEOUT`.
 - The worker joins group `DOCKER_GID` (default `0`, which is right for Docker Desktop's socket, `root:root 0660`) so
   the non-root `app` user can use the socket.
 - The worker image is now `aspnet:10.0` (Ubuntu, with git) instead of chiseled, because the workspace runs git.

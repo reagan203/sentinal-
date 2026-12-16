@@ -5,7 +5,8 @@ namespace Sentinel.Infrastructure.Sandbox;
 /// <remarks>
 /// The image is not here: each service names its own (Services.Delivery_SandboxImage), and it must be a local image that
 /// <see cref="IsSandboxImage"/> accepts. Every security-relevant container flag is a constant in
-/// <see cref="DockerSandboxRunner"/> (deep-end S4).
+/// <see cref="DockerSandboxRunner"/> (deep-end S4). The three limits below can be set lower than the design rule's
+/// 1 GB / 2 CPU / 180 s on a small machine, never higher: a higher value stops the worker at start.
 /// </remarks>
 public sealed partial class SandboxOptions
 {
@@ -23,6 +24,29 @@ public sealed partial class SandboxOptions
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^sentinel-sandbox-[a-z0-9][a-z0-9._-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?\z")]
     private static partial System.Text.RegularExpressions.Regex ImagePattern();
+
+    /// <summary>The design rule's limits: the defaults, and the most an operator can set.</summary>
+    public const int MaxMemoryMb = 1024;
+    public const double MaxCpus = 2;
+    public static readonly TimeSpan MaxRunTimeout = TimeSpan.FromSeconds(180);
+
+    /// <summary>Below these a .NET build cannot finish, so every fix would come back as Inconclusive.</summary>
+    public const int MinMemoryMb = 256;
+    public const double MinCpus = 0.5;
+    public static readonly TimeSpan MinRunTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>Memory of one run, without swap.</summary>
+    public int MemoryMb { get; set; } = MaxMemoryMb;
+
+    public double Cpus { get; set; } = MaxCpus;
+
+    /// <summary>The longest a run may take; a request can ask for less.</summary>
+    public TimeSpan RunTimeout { get; set; } = MaxRunTimeout;
+
+    internal bool LimitsAreAllowed =>
+        MemoryMb is >= MinMemoryMb and <= MaxMemoryMb
+        && Cpus is >= MinCpus and <= MaxCpus
+        && RunTimeout >= MinRunTimeout && RunTimeout <= MaxRunTimeout;
 
     /// <summary>
     /// Docker endpoint, e.g. unix:///var/run/docker.sock. Empty (the default) resolves it the way the docker CLI does:

@@ -56,6 +56,9 @@ public static class SandboxRegistration
             .Validate(o => string.IsNullOrWhiteSpace(o.DockerEndpoint)
                     || (Uri.TryCreate(o.DockerEndpoint, UriKind.Absolute, out var u) && u.Scheme is "unix" or "npipe" or "tcp"),
                 "Sentinel:Sandbox:DockerEndpoint must be a unix://, npipe:// or tcp:// URI.")
+            .Validate(o => o.LimitsAreAllowed,
+                FormattableString.Invariant($"Sentinel:Sandbox limits can be lowered, never raised: MemoryMb {SandboxOptions.MinMemoryMb} to {SandboxOptions.MaxMemoryMb}, ")
+                + FormattableString.Invariant($"Cpus {SandboxOptions.MinCpus} to {SandboxOptions.MaxCpus}, RunTimeout {SandboxOptions.MinRunTimeout} to {SandboxOptions.MaxRunTimeout}."))
             .ValidateOnStart();
     }
 

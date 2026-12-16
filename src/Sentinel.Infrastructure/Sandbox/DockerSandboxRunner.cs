@@ -18,8 +18,8 @@ namespace Sentinel.Infrastructure.Sandbox;
 /// <summary>
 /// Real <see cref="ISandboxRunner"/> (PL-17, FR-11, NFR-S4, deep-end S1-S4). Each run gets its own internal-only
 /// network with a throwaway Postgres, and one locked-down container that runs the fixed script baked into the image.
-/// Every container flag below is a constant: nothing in the request can change the user, the limits or the network
-/// (S4). The image and the code folder come from the service's stored settings and are checked again here: only a local
+/// Every container flag below is a constant, and nothing in the request can change the user, the limits or the network
+/// (S4); <see cref="SandboxOptions"/> can only lower the limits. The image and the code folder come from the service's stored settings and are checked again here: only a local
 /// sentinel-sandbox-* image runs. A service whose tests need no database gets no Postgres. Failing tests and build errors are results, never exceptions (CT-06).
 /// </summary>
 public sealed partial class DockerSandboxRunner(
@@ -31,8 +31,6 @@ public sealed partial class DockerSandboxRunner(
 {
     public const string SandboxUser = "10001:10001";
     public const int SandboxUid = 10001;
-    public const long MemoryBytes = 1024L * 1024 * 1024;
-    public const long NanoCpus = 2_000_000_000;
     public const long PidsLimit = 512;
     public const string WorkDir = "/work";
     public const string ResultsDir = "/work/TestResults";
@@ -42,7 +40,8 @@ public sealed partial class DockerSandboxRunner(
     /// <summary>The throwaway database every service's tests get, whatever the service calls its own.</summary>
     public const string DatabaseName = "sandbox";
     public const int MaxLogBytes = 1024 * 1024;
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(180);
+    private const long BytesPerMb = 1024L * 1024;
+    private const double NanosPerCpu = 1_000_000_000;
     // The throwaway database: small, in memory, gone with the run.
     private const long DatabaseMemoryBytes = 512L * 1024 * 1024;
     private const long DatabaseNanoCpus = 1_000_000_000;
@@ -56,6 +55,10 @@ public sealed partial class DockerSandboxRunner(
     private const long MaxUploadBytes = 100L * 1024 * 1024;
     private const long MaxResultsBytes = 64L * 1024 * 1024;
     private static readonly string[] SkippedDirs = ["bin", "obj", ".git", ".vs", "TestResults", "node_modules"];
+
+    /// <summary>What the request asks for, as far as the configured limit allows it; without a request, the limit.</summary>
+    internal static TimeSpan TimeoutFor(TimeSpan requested, SandboxOptions options) =>
+        requested > TimeSpan.Zero && requested < options.RunTimeout ? requested : options.RunTimeout;
 
     /// <summary>Test hook (PL-T32): called with the run id once the sandbox container has started.</summary>
     internal Func<string, Task>? RunStarted { get; set; }
@@ -184,9 +187,9 @@ public sealed partial class DockerSandboxRunner(
                 ReadonlyRootfs = true,
                 Tmpfs = new Dictionary<string, string> { ["/tmp"] = "rw,size=512m,mode=1777" },
                 Mounts = [new Mount { Type = "volume", Source = run.Volume, Target = WorkDir }],
-                Memory = MemoryBytes,
-                MemorySwap = MemoryBytes,
-                NanoCPUs = NanoCpus,
+                Memory = options.Value.MemoryMb * BytesPerMb,
+                MemorySwap = options.Value.MemoryMb * BytesPerMb,
+                NanoCPUs = (long)(options.Value.Cpus * NanosPerCpu),
                 PidsLimit = PidsLimit,
                 CapDrop = ["ALL"],
                 SecurityOpt = ["no-new-privileges"],
@@ -207,7 +210,7 @@ public sealed partial class DockerSandboxRunner(
         }
 
         // e) Start and wait, bounded by the request timeout.
-        var timeout = request.Timeout > TimeSpan.Zero ? request.Timeout : DefaultTimeout;
+        var timeout = TimeoutFor(request.Timeout, options.Value);
         logger.LogInformation("Sandbox run {RunId} starting (timeout {TimeoutSeconds} s)", run.Id, timeout.TotalSeconds);
         await docker.Containers.StartContainerAsync(run.Sandbox, new ContainerStartParameters(), ct);
         if (RunStarted is { } started)
