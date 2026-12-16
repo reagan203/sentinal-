@@ -50,6 +50,9 @@ export default function Sidebar() {
         onMouseEnter={open}
         onMouseLeave={() => {
           dismissed.current = false
+          // Moving the pointer off the sidebar collapses it, unless the account menu (a portal
+          // beside the sidebar) is open and the pointer went into it.
+          if (!document.querySelector('[role="menu"][data-state="open"]')) setExpanded(false)
         }}
         onFocus={open}
         onKeyDown={() => {

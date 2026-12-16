@@ -126,7 +126,14 @@ export default function HistoryPage() {
         </Card>
 
         {query.report ? (
-          <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading the report viewer…</p>}>
+          <Suspense
+            fallback={
+              <div role="status">
+                <span className="sr-only">Loading the report viewer…</span>
+                <div className="h-40 animate-pulse rounded-md bg-muted/70 motion-reduce:animate-none" aria-hidden="true" />
+              </div>
+            }
+          >
             <ReportPanel key={query.report} incidentRef={query.report} closeTo={reportCloseTo} />
           </Suspense>
         ) : null}

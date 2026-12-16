@@ -13,22 +13,45 @@ const DeploymentsPage = lazy(() => import('../features/deployments/DeploymentsPa
 const HistoryPage = lazy(() => import('../features/history/HistoryPage'))
 const NotFoundPage = lazy(() => import('../features/NotFoundPage'))
 
-/** Shown while a screen's code downloads; announced politely to screen readers. */
+const block = 'animate-pulse rounded-lg bg-muted/70 motion-reduce:animate-none'
+
+/**
+ * Shown while a screen's code downloads: the rough shape of a dashboard screen (title, a row of
+ * tiles, a large panel) instead of text. Screen readers still hear that the page is loading.
+ */
 function ScreenLoading() {
   return (
-    <div role="status" className="p-6 text-sm text-muted-foreground">
+    <div role="status" className="space-y-6">
+      <span className="sr-only">Loading the page…</span>
+      <div className={`${block} h-8 w-48`} aria-hidden="true" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-hidden="true">
+        {[0, 1, 2, 3].map((tile) => (
+          <div key={tile} className={`${block} h-24`} />
+        ))}
+      </div>
+      <div className={`${block} h-72`} aria-hidden="true" />
+    </div>
+  )
+}
+
+/** The login screen has no dashboard shape; while it loads the page simply shows its background. */
+function BlankLoading() {
+  return (
+    <div role="status" className="sr-only">
       Loading the page…
     </div>
   )
 }
 
-const screen = (element: ReactNode) => <Suspense fallback={<ScreenLoading />}>{element}</Suspense>
+const screen = (element: ReactNode, fallback: ReactNode = <ScreenLoading />) => (
+  <Suspense fallback={fallback}>{element}</Suspense>
+)
 
 export default function AppRoutes() {
   return (
     <Routes>
       {/* Standalone, outside the dashboard shell. */}
-      <Route path="/login" element={screen(<LoginPage />)} />
+      <Route path="/login" element={screen(<LoginPage />, <BlankLoading />)} />
 
       {/* Dashboard shell with persistent sidebar + top bar; signed-in users only (UI-06). */}
       <Route element={<RequireAuth />}>

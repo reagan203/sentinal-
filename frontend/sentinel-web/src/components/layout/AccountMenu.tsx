@@ -1,4 +1,4 @@
-import { Check, Clock, LogOut, Moon, Sun } from 'lucide-react'
+import { Check, Clock, LogOut, Moon, RotateCcw, Sun } from 'lucide-react'
 import type { User } from '@/api/generated/model/user.zod'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { palettes } from '@/theme/palettes'
+import { DEFAULT_PALETTE, palettes } from '@/theme/palettes'
 import { useTheme } from '@/theme/theme-context'
 
 function initials(name: string): string {
@@ -143,13 +143,14 @@ export default function AccountMenu({ user, onSignOut, compact, inDrawer = false
                   .map((palette) => {
                     const shade = palette[shift]
                     const active = palette.id === selected
+                    const label = palette.id === DEFAULT_PALETTE ? `${palette.name} (default)` : palette.name
                     return (
                       <DropdownMenuItem
                         key={palette.id}
                         onSelect={(event) => { stayOpen(event); setPalette(palette.id) }}
-                        aria-label={`${palette.name} palette`}
+                        aria-label={`${label} palette`}
                         aria-current={active ? 'true' : undefined}
-                        title={palette.name}
+                        title={label}
                         className={cn(
                           'size-8 justify-center rounded-full p-0 ring-offset-2 ring-offset-popover focus:bg-transparent',
                           active ? 'ring-2 ring-foreground' : 'focus:ring-2 focus:ring-ring',
@@ -165,6 +166,15 @@ export default function AccountMenu({ user, onSignOut, compact, inDrawer = false
               </div>
             </div>
           ))}
+          {selected !== DEFAULT_PALETTE || mode !== 'auto' ? (
+            <DropdownMenuItem
+              onSelect={(event) => { stayOpen(event); setPalette(DEFAULT_PALETTE); setMode('auto') }}
+              className="px-0 text-xs text-muted-foreground"
+            >
+              <RotateCcw aria-hidden="true" />
+              Reset to default theme
+            </DropdownMenuItem>
+          ) : null}
         </div>
 
         <DropdownMenuSeparator className="mx-0 my-0" />

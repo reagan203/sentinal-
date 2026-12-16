@@ -383,9 +383,10 @@ function PipelineBody(props: PipelineBodyProps) {
   }
   if (!props.incidentKnown || !props.fixKnown) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading pipeline…
-      </p>
+      <div role="status">
+        <span className="sr-only">Loading pipeline…</span>
+        <div className="h-16 animate-pulse rounded-md bg-muted/70 motion-reduce:animate-none" aria-hidden="true" />
+      </div>
     )
   }
   if (!props.incidentKey) {
@@ -403,9 +404,10 @@ function PipelineBody(props: PipelineBodyProps) {
   }
   if (props.pipeline.data === undefined && !props.pipelineMissing && props.stages.length === 0) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading pipeline…
-      </p>
+      <div role="status">
+        <span className="sr-only">Loading pipeline…</span>
+        <div className="h-16 animate-pulse rounded-md bg-muted/70 motion-reduce:animate-none" aria-hidden="true" />
+      </div>
     )
   }
   return (

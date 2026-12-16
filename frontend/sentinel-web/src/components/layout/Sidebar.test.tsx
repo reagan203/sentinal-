@@ -43,6 +43,25 @@ afterEach(() => {
 })
 
 describe('Sidebar', () => {
+  it('collapses when the pointer moves off it', () => {
+    renderSidebar()
+    fireEvent.mouseEnter(sidebar())
+    expect(expanded()).toBe('true')
+    fireEvent.mouseLeave(sidebar())
+    expect(expanded()).toBe('false')
+  })
+
+  it('stays open while the pointer is in the account menu', async () => {
+    renderSidebar()
+    const aside = sidebar()
+    fireEvent.mouseEnter(aside)
+    openAccountMenu()
+    await screen.findByRole('menuitem', { name: 'Sign out' })
+    // The open menu hides the page from role queries, so keep the element from before.
+    fireEvent.mouseLeave(aside)
+    expect(aside).toHaveAttribute('data-expanded', 'true')
+  })
+
   it('closes after a tab is chosen and stays closed until the pointer leaves', () => {
     renderSidebar()
     fireEvent.mouseEnter(sidebar())

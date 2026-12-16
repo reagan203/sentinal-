@@ -24,8 +24,12 @@ export default function QueryPanel<T>({ name, query, children }: QueryPanelProps
   if (data === undefined && !isError) {
     return (
       <div role="status">
-        <span className="text-sm text-muted-foreground">Loading {name}…</span>
-        <div className="mt-3 h-16 animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-hidden="true" />
+        {/* A skeleton on screen; the words are for screen readers only. */}
+        <span className="sr-only">Loading {name}…</span>
+        <div className="space-y-2" aria-hidden="true">
+          <div className="h-16 animate-pulse rounded-md bg-muted/70 motion-reduce:animate-none" />
+          <div className="h-3 w-2/3 animate-pulse rounded bg-muted/70 motion-reduce:animate-none" />
+        </div>
       </div>
     )
   }
