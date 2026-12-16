@@ -20,7 +20,9 @@ import {
   incidentDetail,
   incidentReportMarkdown,
   incidentSummary,
+  findUserByEmail,
   loginResponseFor,
+  registerMockUser,
   matchesIncident,
   matchesRemediation,
   matchesService,
@@ -29,7 +31,6 @@ import {
   remediationDiff,
   remediationPipeline,
   service,
-  users,
   userFromToken,
   validationRuns,
   verificationFor,
@@ -114,11 +115,28 @@ export const handlers = [
         },
       })
     }
-    const user = users.find((u) => u.email.toLowerCase() === body.email!.toLowerCase())
+    const user = findUserByEmail(body.email)
     if (!user) {
       return problem(401, 'Unauthorized', 'Invalid email or password.')
     }
     return HttpResponse.json(loginResponseFor(user))
+  }),
+
+  // Proposed endpoint, not in the contract yet (see src/api/register.ts).
+  http.post(api('/auth/register'), async ({ request }) => {
+    const body = (await request.json().catch(() => null)) as { name?: string; email?: string; password?: string } | null
+    const errors: Record<string, string[]> = {}
+    if (!body?.name?.trim()) errors.name = ['required']
+    if (!body?.email?.trim()) errors.email = ['required']
+    if (!body?.password || body.password.length < 8) errors.password = ['must be at least 8 characters']
+    if (Object.keys(errors).length > 0) {
+      return problem(400, 'Validation failed', 'Check the highlighted fields.', { errors })
+    }
+    if (findUserByEmail(body!.email!)) {
+      return problem(409, 'Conflict', 'An account with this email already exists.')
+    }
+    const user = registerMockUser(body!.name!, body!.email!)
+    return HttpResponse.json(loginResponseFor(user), { status: 201 })
   }),
 
   http.get(api('/auth/me'), ({ request }) => {

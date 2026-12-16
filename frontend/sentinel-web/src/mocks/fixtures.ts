@@ -67,6 +67,25 @@ export const viewer: User = {
 }
 export const users: readonly User[] = [approver, viewer]
 
+/** Accounts created through the mock sign-up (POST /auth/register). Lives until reload or reset. */
+const registeredUsers: User[] = []
+
+export function findUserByEmail(email: string): User | undefined {
+  const wanted = email.trim().toLowerCase()
+  return [...users, ...registeredUsers].find((u) => u.email.toLowerCase() === wanted)
+}
+
+/** New accounts are always Viewers; approvers are assigned, never self-chosen. */
+export function registerMockUser(name: string, email: string): User {
+  const user: User = { id: crypto.randomUUID(), name: name.trim(), email: email.trim(), role: 'Viewer' }
+  registeredUsers.push(user)
+  return user
+}
+
+export function resetRegisteredUsers(): void {
+  registeredUsers.length = 0
+}
+
 /** Mock bearer token encoding the role; parsed back by the /auth/me handler. */
 export function mockTokenFor(user: User): string {
   return `mock-jwt.${user.role}.${user.id}`
@@ -74,7 +93,7 @@ export function mockTokenFor(user: User): string {
 export function userFromToken(token: string | null): User | undefined {
   if (!token) return undefined
   const id = token.split('.')[2]
-  return users.find((u) => u.id === id)
+  return [...users, ...registeredUsers].find((u) => u.id === id)
 }
 
 export function loginResponseFor(user: User): LoginResponse {

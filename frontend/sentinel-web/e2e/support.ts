@@ -35,7 +35,8 @@ export async function signIn(page: Page, path: string) {
   await expect(form.or(main).first()).toBeVisible()
   if (!(await form.isVisible())) return
   await page.getByLabel('Email').fill('approver@acme.test')
-  await page.getByLabel('Password').fill('e2e-password')
+  // exact: the field's show/hide button is labelled "Show password".
+  await page.getByLabel('Password', { exact: true }).fill('e2e-password')
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
 }

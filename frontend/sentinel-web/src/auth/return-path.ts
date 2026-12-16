@@ -17,7 +17,8 @@ export function returnPath(state: unknown): string {
   if (typeof pathname !== 'string' || !pathname.startsWith('/') || pathname.startsWith('//')) {
     return DEFAULT_AFTER_LOGIN
   }
-  if (pathname === '/login' || pathname.startsWith('/login/')) {
+  // Never send a fresh sign-in back to a sign-in or sign-up screen.
+  if (['/login', '/signup'].some((page) => pathname === page || pathname.startsWith(`${page}/`))) {
     return DEFAULT_AFTER_LOGIN
   }
   return `${pathname}${from?.search ?? ''}${from?.hash ?? ''}`

@@ -62,7 +62,7 @@ function submitLogin(email: string, password: string) {
 }
 
 async function signIn(user: User) {
-  await screen.findByRole('heading', { name: 'Report for duty' })
+  await screen.findByRole('heading', { name: 'Sign in', level: 1 })
   submitLogin(user.email, 'any-password')
   await screen.findByRole('button', { name: /^Account menu/ })
 }
@@ -90,7 +90,7 @@ afterEach(() => {
 describe('route protection', () => {
   it('redirects a signed-out user to the login page', async () => {
     renderApp('/deployments')
-    expect(await screen.findByRole('heading', { name: 'Report for duty' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sign in', level: 1 })).toBeInTheDocument()
     expect(path()).toBe('/login')
     expect(screen.queryByRole('button', { name: /^Account menu/ })).not.toBeInTheDocument()
   })
@@ -113,7 +113,7 @@ describe('route protection', () => {
     seedSession(viewer)
     renderApp('/login')
     await waitFor(() => expect(path()).toBe('/overview'))
-    expect(screen.queryByRole('heading', { name: 'Report for duty' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Sign in', level: 1 })).not.toBeInTheDocument()
   })
 
   it('accepts only same-app return paths that are not the login page', () => {
@@ -146,7 +146,7 @@ describe('login', () => {
       }),
     )
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Report for duty' })
+    await screen.findByRole('heading', { name: 'Sign in', level: 1 })
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByText('Enter your email address.')).toBeInTheDocument()
@@ -160,7 +160,7 @@ describe('login', () => {
 
   it('UI-T20: a 401 shows the invalid-credentials message and clears the password', async () => {
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Report for duty' })
+    await screen.findByRole('heading', { name: 'Sign in', level: 1 })
     submitLogin('nobody@acme.test', 'wrong')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.')
@@ -179,7 +179,7 @@ describe('login', () => {
       ),
     )
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Report for duty' })
+    await screen.findByRole('heading', { name: 'Sign in', level: 1 })
     submitLogin('approver@acme.test', 'x')
 
     expect(await screen.findByText('Email is not a seeded user address.')).toBeInTheDocument()
@@ -189,7 +189,7 @@ describe('login', () => {
   it('explains rate limiting and unexpected errors', async () => {
     server.use(http.post(api('/auth/login'), () => problem(429, 'Too Many Requests', 'Slow down.')))
     renderApp('/login')
-    await screen.findByRole('heading', { name: 'Report for duty' })
+    await screen.findByRole('heading', { name: 'Sign in', level: 1 })
     submitLogin('approver@acme.test', 'x')
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many sign-in attempts')
 
@@ -213,7 +213,12 @@ describe('logout and session expiry', () => {
 
     await signOutViaMenu()
 
-    expect(await screen.findByRole('status')).toHaveTextContent('You have signed out.')
+    const toast = await screen.findByText('You have signed out.')
+    // A toast outside the sign-in card, not a note inside the form; it can be dismissed.
+    expect(toast.closest('[role="status"]')).not.toBeNull()
+    expect(toast.closest('form')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+    expect(screen.queryByText('You have signed out.')).not.toBeInTheDocument()
     expect(path()).toBe('/login')
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
     const error = await getCurrentUser().catch((e: unknown) => e)
@@ -225,14 +230,14 @@ describe('logout and session expiry', () => {
     sessionStorage.setItem(SESSION_STORAGE_KEY, '{not json')
     sessionStore.reload()
     renderApp('/overview')
-    expect(await screen.findByRole('heading', { name: 'Report for duty' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sign in', level: 1 })).toBeInTheDocument()
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
 
   it('rejects a stored session that has already expired', async () => {
     seedSession(approver, new Date(Date.now() - 1000).toISOString())
     renderApp('/deployments')
-    expect(await screen.findByRole('heading', { name: 'Report for duty' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sign in', level: 1 })).toBeInTheDocument()
     expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
 

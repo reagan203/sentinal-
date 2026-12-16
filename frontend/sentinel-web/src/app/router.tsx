@@ -5,6 +5,7 @@ import { RequireAuth } from '../auth/guards'
 
 // Each screen is its own chunk, so the first load carries only the shell and the screen opened.
 const LoginPage = lazy(() => import('../features/auth/LoginPage'))
+const SignupPage = lazy(() => import('../features/auth/SignupPage'))
 const OverviewPage = lazy(() => import('../features/overview/OverviewPage'))
 const InvestigationPage = lazy(() => import('../features/investigation/InvestigationPage'))
 const RemediationPage = lazy(() => import('../features/remediation/RemediationPage'))
@@ -52,6 +53,7 @@ export default function AppRoutes() {
     <Routes>
       {/* Standalone, outside the dashboard shell. */}
       <Route path="/login" element={screen(<LoginPage />, <BlankLoading />)} />
+      <Route path="/signup" element={screen(<SignupPage />, <BlankLoading />)} />
 
       {/* Dashboard shell with persistent sidebar + top bar; signed-in users only (UI-06). */}
       <Route element={<RequireAuth />}>
