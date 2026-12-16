@@ -1,0 +1,13 @@
+# Demo variation: the simulated recovery check (FakeVerifier) fails, so a fix never passes staging.
+# Layer it on the usual stack, then recreate the API and the worker:
+#   docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.regression.yml --env-file .env up -d --force-recreate --no-deps sentinel-api sentinel-worker
+# Leave the variation by running the same command without this file.
+name: sentinel
+
+services:
+  sentinel-api:
+    environment:
+      Sentinel__FakeVerifier__Result: Failed
+  sentinel-worker:
+    environment:
+      Sentinel__FakeVerifier__Result: Failed

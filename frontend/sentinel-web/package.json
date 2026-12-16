@@ -13,7 +13,8 @@
     "api:generate": "orval --config ./orval.config.ts",
     "build:e2e": "vite build --mode e2e --outDir dist-e2e",
     "test:e2e:a11y": "playwright test --project=a11y",
-    "test:e2e:visual": "playwright test --project=visual"
+    "test:e2e:visual": "playwright test --project=visual",
+    "test:e2e:live": "playwright test -c playwright.live.config.ts"
   },
   "dependencies": {
     "@microsoft/signalr": "^11.0.0",

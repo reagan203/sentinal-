@@ -1,0 +1,14 @@
+# Demo variation: Sentinel reads real PaymentsApi telemetry from Prometheus instead of fixed sample data.
+# Needs PaymentsApi running on staging (5101) and production (5201), exporting to the Collector.
+# Layer it on the usual stack, then recreate the API and the worker:
+#   docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.real-telemetry.yml --env-file .env up -d --force-recreate --no-deps sentinel-api sentinel-worker
+# Back to sample data: the same command without this file.
+name: sentinel
+
+services:
+  sentinel-api:
+    environment:
+      Sentinel__Adapters__Telemetry: Real
+  sentinel-worker:
+    environment:
+      Sentinel__Adapters__Telemetry: Real
