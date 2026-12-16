@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -61,7 +62,7 @@ public static class TrxParser
                     var name = names.TryGetValue(id, out var n) && n.Length > 0 ? n : (string?)result.Attribute("testName") ?? "(unknown test)";
                     var message = (string?)result.Element(Ns + "Output")?.Element(Ns + "ErrorInfo")?.Element(Ns + "Message") ?? "";
                     var first = message.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
-                    failures.Add((name, first.Length > 300 ? first[..300] : first));
+                    failures.Add((name, first.Truncate(SandboxOptions.MaxMessageLength)));
                     break;
             }
         }

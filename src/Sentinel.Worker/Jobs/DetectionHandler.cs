@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Sentinel.Application.Detection;
@@ -21,6 +22,9 @@ public sealed partial class DetectionHandler(
 {
     public const string detKind = "detection.evaluate";
     public static readonly TimeSpan durEvery = TimeSpan.FromSeconds(30);
+
+    /// <summary>Metric series read at the same time.</summary>
+    private const int metMaxParallel = 8;
 
     private static readonly IncidentState[] _incClosed =
         [IncidentState.Resolved, IncidentState.Closed, IncidentState.Rejected, IncidentState.RolledBack];
@@ -47,14 +51,16 @@ public sealed partial class DetectionHandler(
             .ToListAsync(ct);
 
         var tsNow = clock.UtcNow;
+        (string Service, string Metric, DateTimeOffset From) ValuesOf(string svcName, DetectionRule rule) => (svcName, DetectionEvaluator.MetricFor(rule.Kind), WindowStart(rule, tsNow));
+        (string Service, string Metric, DateTimeOffset From) CountsOf(string svcName, DetectionRule rule) => (svcName, MetricNames.RequestCount, WindowStart(rule, tsNow));
+        var metSeries = await ReadSeriesAsync(
+            detRules.Select(r => ValuesOf(r.Name, r.Rule)).Concat(detRules.Where(r => r.Rule.MinRequests > 0).Select(r => CountsOf(r.Name, r.Rule))), tsNow, ct);
+
         var detBreaches = new List<(Guid ServiceId, string Service, DetectionBreach Breach)>();
         foreach (var detItem in detRules)
         {
-            var tsFrom = tsNow - (DetectionEvaluator.durWindow * Math.Max(1, detItem.Rule.Windows));
-            var metValues = await telemetry.GetMetricSeriesAsync(detItem.Name, DetectionEvaluator.MetricFor(detItem.Rule.Kind), tsFrom, tsNow, ct);
-            var metCounts = detItem.Rule.MinRequests > 0
-                ? await telemetry.GetMetricSeriesAsync(detItem.Name, MetricNames.RequestCount, tsFrom, tsNow, ct)
-                : [];
+            var metValues = metSeries[ValuesOf(detItem.Name, detItem.Rule)];
+            var metCounts = detItem.Rule.MinRequests > 0 ? metSeries[CountsOf(detItem.Name, detItem.Rule)] : [];
             var detBreach = DetectionEvaluator.Evaluate(detItem.Rule, detItem.Name, metValues, metCounts, tsNow);
             if (detBreach is not null) detBreaches.Add((detItem.Rule.ServiceId, detItem.Name, detBreach));
         }
@@ -68,6 +74,18 @@ public sealed partial class DetectionHandler(
         }
 
         return incOpened;
+    }
+
+    private static DateTimeOffset WindowStart(DetectionRule rule, DateTimeOffset tsNow) => tsNow - (DetectionEvaluator.durWindow * Math.Max(1, rule.Windows));
+
+    /// <summary>Every series the rules need, each read once: rules of one service share its request count.</summary>
+    private async Task<IReadOnlyDictionary<(string Service, string Metric, DateTimeOffset From), IReadOnlyList<MetricPoint>>> ReadSeriesAsync(
+        IEnumerable<(string Service, string Metric, DateTimeOffset From)> wanted, DateTimeOffset tsNow, CancellationToken ct)
+    {
+        var read = new ConcurrentDictionary<(string Service, string Metric, DateTimeOffset From), IReadOnlyList<MetricPoint>>();
+        await Parallel.ForEachAsync(wanted.Distinct(), new ParallelOptions { MaxDegreeOfParallelism = metMaxParallel, CancellationToken = ct }, async (key, token) =>
+            read[key] = await telemetry.GetMetricSeriesAsync(key.Service, key.Metric, key.From, tsNow, token));
+        return read;
     }
 
     /// <summary>

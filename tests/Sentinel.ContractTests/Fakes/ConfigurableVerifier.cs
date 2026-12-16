@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 
-namespace Sentinel.Infrastructure.Fakes;
+namespace Sentinel.ContractTests.Fakes;
 
 /// <summary>
 /// Fake IDeploymentVerifier (Dev 2 owns the real one, AI-12). Pending until the post-deploy window (60 s, deep-end S8)

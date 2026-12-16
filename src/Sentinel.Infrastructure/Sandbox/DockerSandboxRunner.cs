@@ -43,6 +43,16 @@ public sealed partial class DockerSandboxRunner(
     public const string DatabaseName = "sandbox";
     public const int MaxLogBytes = 1024 * 1024;
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(180);
+    // The throwaway database: small, in memory, gone with the run.
+    private const long DatabaseMemoryBytes = 512L * 1024 * 1024;
+    private const long DatabaseNanoCpus = 1_000_000_000;
+    private const int DatabasePidsLimit = 200;
+    private static readonly TimeSpan DatabaseCheckInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan DatabaseCheckTimeout = TimeSpan.FromSeconds(3);
+    private const int DatabaseCheckRetries = 60;
+    private static readonly TimeSpan DatabaseReadyPoll = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(60);
+    private const int CopyBufferBytes = 80 * 1024;
     private const long MaxUploadBytes = 100L * 1024 * 1024;
     private const long MaxResultsBytes = 64L * 1024 * 1024;
     private static readonly string[] SkippedDirs = ["bin", "obj", ".git", ".vs", "TestResults", "node_modules"];
@@ -268,17 +278,17 @@ public sealed partial class DockerSandboxRunner(
             {
                 // TCP, not the unix socket: the entrypoint's temporary init server only listens on the socket.
                 Test = ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", DatabaseName],
-                Interval = TimeSpan.FromSeconds(1),
-                Timeout = TimeSpan.FromSeconds(3),
-                Retries = 60,
+                Interval = DatabaseCheckInterval,
+                Timeout = DatabaseCheckTimeout,
+                Retries = DatabaseCheckRetries,
             },
             HostConfig = new HostConfig
             {
                 NetworkMode = run.Network,
                 Tmpfs = new Dictionary<string, string> { ["/var/lib/postgresql/data"] = "rw,size=256m" },
-                Memory = 512L * 1024 * 1024,
-                NanoCPUs = 1_000_000_000,
-                PidsLimit = 200,
+                Memory = DatabaseMemoryBytes,
+                NanoCPUs = DatabaseNanoCpus,
+                PidsLimit = DatabasePidsLimit,
                 SecurityOpt = ["no-new-privileges"],
             },
             NetworkingConfig = new NetworkingConfig
@@ -306,7 +316,7 @@ public sealed partial class DockerSandboxRunner(
                 throw new TimeoutException($"the sandbox database stopped (exit {inspect.State.ExitCode})");
             }
 
-            await Task.Delay(500, ct);
+            await Task.Delay(DatabaseReadyPoll, ct);
         }
 
         throw new TimeoutException($"the sandbox database was not ready after {options.Value.DatabaseReadyTimeout.TotalSeconds:0} s");
@@ -315,7 +325,7 @@ public sealed partial class DockerSandboxRunner(
     /// <summary>A tar of the project folder, owned by the sandbox user, under its own repository path.</summary>
     private static async Task<Stream> BuildTarAsync(string source, string projectPath, CancellationToken ct)
     {
-        var file = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
+        var file = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, CopyBufferBytes, FileOptions.DeleteOnClose);
         try
         {
             long total = 0;
@@ -412,7 +422,7 @@ public sealed partial class DockerSandboxRunner(
             ShowStderr = true,
         }, ct);
 
-        var buffer = new byte[81920];
+        var buffer = new byte[CopyBufferBytes];
         using var output = new MemoryStream();
         var truncated = false;
         while (true)
@@ -469,7 +479,7 @@ public sealed partial class DockerSandboxRunner(
         using var buffered = new MemoryStream();
         await using (archive.Stream)
         {
-            var chunk = new byte[81920];
+            var chunk = new byte[CopyBufferBytes];
             int n;
             while ((n = await archive.Stream.ReadAsync(chunk, ct)) > 0)
             {
@@ -534,7 +544,7 @@ public sealed partial class DockerSandboxRunner(
     /// <summary>g) Removes both containers, the volume and the network, even after cancellation.</summary>
     private async Task CleanupAsync(RunNames run)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var cts = new CancellationTokenSource(CleanupTimeout);
         foreach (var container in (string[])[run.Sandbox, run.Database])
         {
             await QuietlyAsync(() => docker.Containers.RemoveContainerAsync(container, new ContainerRemoveParameters { Force = true, RemoveVolumes = true }, cts.Token), container);

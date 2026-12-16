@@ -52,7 +52,7 @@ public sealed partial class IncidentOrchestrator
                 {
                     attempt = remData.Attempt,
                     reason = aprLatest?.Reason ?? "(no reason given)",
-                    rejectedDiff = Clip(remData.Diff, 3000),
+                    rejectedDiff = Clip(remData.Diff, fbkDiffMax),
                 });
                 Transition(incData, evtPending, IncidentState.Rejected, $"Fix attempt {remData.Attempt} rejected by a reviewer");
                 await RetryOrEscalateAsync(incData, evtPending, ct);
@@ -82,7 +82,7 @@ public sealed partial class IncidentOrchestrator
             RepositoryId: svcCtx.RepositoryId,
             IncidentKey: incData.Key,
             BranchName: FixBranch(incData),
-            Title: Clip($"{incData.Key}: {incData.Title}", 120),
+            Title: Clip($"{incData.Key}: {incData.Title}", prTitleMax),
             Body: BuildPrBody(incData, remData),
             Labels: ["sentinel", $"incident:{incData.Key}"],
             UnifiedDiff: remData.Diff,
@@ -136,7 +136,7 @@ public sealed partial class IncidentOrchestrator
                     workflow = evtPipeline.Workflow,
                     conclusion = evtPipeline.Conclusion.ToString(),
                     url = evtPipeline.Url,
-                    rejectedDiff = remLatest is null ? null : Clip(remLatest.Diff, 3000),
+                    rejectedDiff = remLatest is null ? null : Clip(remLatest.Diff, fbkDiffMax),
                 });
                 AdvanceAlong(incData, evtPending, ciStarted,
                     (IncidentState.CIFailed, $"CI {evtPipeline.Conclusion} on attempt {remLatest?.Attempt}"));

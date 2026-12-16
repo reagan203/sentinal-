@@ -130,21 +130,10 @@ public sealed class ReviewFixTests
     public void AddSentinelWorker_RegistersDatabaseBackedOrchestrationPorts()
     {
         var services = new ServiceCollection();
-        services.AddSentinelWorker(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Sentinel:Adapters:Orchestrator"] = "Real",
-        }).Build());
+        services.AddSentinelWorker(new ConfigurationBuilder().Build());
 
         services.Single(d => d.ServiceType == typeof(IIncidentLocator)).ImplementationType.ShouldBe(typeof(EfIncidentLocator));
         services.Single(d => d.ServiceType == typeof(IDeploymentCatalog)).ImplementationType.ShouldBe(typeof(EfDeploymentCatalog));
         services.Single(d => d.ServiceType == typeof(IOrchestrator)).ImplementationType.ShouldBe(typeof(IncidentOrchestrator));
-    }
-
-    [Fact]
-    public void AddSentinelWorker_FakeOrchestrator_KeepsPlaceholder()
-    {
-        var services = new ServiceCollection();
-        services.AddSentinelWorker(new ConfigurationBuilder().Build());
-        services.Single(d => d.ServiceType == typeof(IOrchestrator)).ImplementationType.ShouldBe(typeof(PlaceholderOrchestrator));
     }
 }

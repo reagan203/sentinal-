@@ -83,7 +83,7 @@ public static class DemoReset
 
         var production = await db.Deployments.AsNoTracking()
             .Where(d => d.Status == DeploymentStatus.Succeeded
-                && db.Environments.Any(e => e.Id == d.EnvironmentId && e.Name == "production")
+                && db.Environments.Any(e => e.Id == d.EnvironmentId && e.Name == EnvironmentNames.Production)
                 && db.DeploymentVerifications.Any(v => v.DeploymentId == d.Id && v.Result == VerificationResultKind.Passed))
             .OrderByDescending(d => d.StartedAt)
             .Select(d => new { d.ImageTag, d.Version })

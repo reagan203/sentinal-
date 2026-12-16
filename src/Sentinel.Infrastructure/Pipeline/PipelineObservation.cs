@@ -21,11 +21,14 @@ public sealed class PipelineOptions
 
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Runs older than this are no longer polled, even if GitHub never reported completion.</summary>
-    public TimeSpan PollGiveUpAfter { get; set; } = TimeSpan.FromHours(2);
+    /// <summary>
+    /// Runs that started longer ago are no longer polled. GitHub ends every run within 35 days, including one that waits for
+    /// a reviewer, so an older one was deleted or its answer was lost.
+    /// </summary>
+    public TimeSpan PollGiveUpAfter { get; set; } = TimeSpan.FromDays(35);
 
-    /// <summary>Fix branches are named {prefix}{incident key}, e.g. sentinel/fix-INC-1042.</summary>
-    public string FixBranchPrefix { get; set; } = "sentinel/fix-";
+    /// <summary>Runs refreshed per poll, newest first. Each costs two GitHub requests.</summary>
+    public int PollBatchSize { get; set; } = 20;
 }
 
 /// <summary>Job kinds owned by the pipeline integration (PL-15).</summary>

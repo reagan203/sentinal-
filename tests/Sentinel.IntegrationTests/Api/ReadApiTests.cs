@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using NSubstitute;
 using Microsoft.Extensions.DependencyInjection;
 using Sentinel.Contracts;
 using Sentinel.Domain;
@@ -20,6 +21,32 @@ namespace Sentinel.IntegrationTests.Api;
 public sealed class ReadApiTests(PostgresFixture postgres)
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 28, 14, 31, 5, TimeSpan.Zero);
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task Health_ManyEnvironmentsAtOnce_EachGetsItsOwnReadingInOrder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededDatabaseAsync(ct);
+        var telemetry = Substitute.For<ITelemetryQuery>();
+        telemetry.GetMetricSeriesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(async c =>
+            {
+                // The first ones answer last, so a result in order of arrival would fail.
+                var index = int.Parse(((string)c[0]).Split('-')[1], System.Globalization.CultureInfo.InvariantCulture);
+                await Task.Delay(TimeSpan.FromMilliseconds(40 - (index * 4)), ct);
+                return (IReadOnlyList<MetricPoint>)[new MetricPoint((DateTimeOffset)c[3], index, new Dictionary<string, string>())];
+            });
+        var sut = new ServiceTelemetryQueries(PostgresFixture.CreateFactory(cs), telemetry, new ManualClock());
+        var targets = Enumerable.Range(0, 10).Select(i => (Guid.NewGuid(), $"service-{i}", i % 2 == 0 ? EnvironmentNames.Staging : EnvironmentNames.Production)).ToList();
+
+        var health = await sut.HealthAsync(targets, ct);
+
+        health.Select(h => h.ServiceId).ShouldBe(targets.Select(t => t.Item1));
+        health.Select(h => h.Environment).ShouldBe(targets.Select(t => t.Item3));
+        health.Select(h => h.RequestRate).ShouldBe(Enumerable.Range(0, 10).Select(i => (double)i));
+    }
 
     [Fact]
     [Trait("Id", "PL-T12")]

@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Sentinel.Contracts;
@@ -14,7 +15,7 @@ public static class DeploymentVerdicts
     /// <summary>Inserts the verdict (never Pending) unless the deployment already has one.</summary>
     public static async Task StoreAsync(SentinelDbContext db, Guid deploymentId, VerificationResult result, DateTimeOffset checkedAt, CancellationToken ct)
     {
-        var reason = result.Reason.Length > 1000 ? result.Reason[..1000] : result.Reason;
+        var reason = result.Reason.Truncate(FieldLimits.VerdictReason);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO "DeploymentVerifications" ("Id", "DeploymentId", "Baseline", "Post", "Result", "Reason", "CheckedAt")

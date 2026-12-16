@@ -123,8 +123,13 @@ public class Repository
     public string Owner { get; set; } = string.Empty;
     /// <summary>Repository name.</summary>
     public string Name { get; set; } = string.Empty;
+    /// <summary>The branch a repository gets when nobody names one.</summary>
+    public const string UsualBranch = "main";
+    /// <summary>The only <see cref="Provider"/> so far.</summary>
+    public const string GitHubProvider = "github";
+
     /// <summary>Default branch, e.g. "main".</summary>
-    public string DefaultBranch { get; set; } = "main";
+    public string DefaultBranch { get; set; } = UsualBranch;
     /// <summary>GitHub App installation id.</summary>
     public long? InstallationId { get; set; }
 }

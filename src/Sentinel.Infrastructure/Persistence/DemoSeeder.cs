@@ -53,8 +53,8 @@ public static class DemoSeeder
 
         foreach (var (id, name, url, approval) in new[]
                  {
-                     (StagingId, "staging", configuration["Sentinel:Seed:StagingUrl"] ?? "http://localhost:5101", false),
-                     (ProductionId, "production", configuration["Sentinel:Seed:ProductionUrl"] ?? "http://localhost:5201", true),
+                     (StagingId, EnvironmentNames.Staging, configuration["Sentinel:Seed:StagingUrl"] ?? "http://localhost:5101", false),
+                     (ProductionId, EnvironmentNames.Production, configuration["Sentinel:Seed:ProductionUrl"] ?? "http://localhost:5201", true),
                  })
         {
             if (!await db.Environments.AnyAsync(e => e.Id == id, ct))
@@ -84,10 +84,10 @@ public static class DemoSeeder
         {
             db.Repositories.Add(new Repository
             {
-                Id = RepositoryId, ProjectId = ProjectId, Provider = "github",
+                Id = RepositoryId, ProjectId = ProjectId, Provider = Repository.GitHubProvider,
                 Owner = configuration["Sentinel:Seed:RepositoryOwner"] ?? "acme",
                 Name = configuration["Sentinel:Seed:RepositoryName"] ?? "sentinel-demo",
-                DefaultBranch = "main",
+                DefaultBranch = Repository.UsualBranch,
                 InstallationId = long.TryParse(configuration["Sentinel:GitHub:InstallationId"], out var installation) ? installation : null,
             });
             created++;

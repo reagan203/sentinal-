@@ -100,7 +100,7 @@ public sealed class EventSchemaTests
         inc.Remediations.Add(rollback);
         await h.Store.SaveAsync(inc, CancellationToken.None);
         await h.Sut.OnApprovalAsync(rollback.Id, ApprovalDecision.Approved, CancellationToken.None);
-        await h.PipelineAsync(id, h.Options.cfgRollbackWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Success, remediationId: rollback.Id);
+        await h.PipelineAsync(id, DemoService.RollbackWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Success, remediationId: rollback.Id);
 
         h.State(id).ShouldBe(IncidentState.Escalated);
         AssertAllValid(h);

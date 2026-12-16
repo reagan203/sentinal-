@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Security.Claims;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
@@ -15,6 +16,8 @@ namespace Sentinel.Api.Controllers;
 [Route("api/v1/remediations")]
 public sealed class RemediationDecisionsController(ApprovalCommands approvals) : ControllerBase
 {
+    private const int MaxIdempotencyKeyLength = 100;
+
     /// <summary>
     /// Approve. 409 unless the incident is AwaitingApproval, this is the latest attempt and its latest validation
     /// Passed, and no decision exists yet. An Idempotency-Key header replays the first answer for 10 minutes.
@@ -34,7 +37,7 @@ public sealed class RemediationDecisionsController(ApprovalCommands approvals) :
             return invalid;
         }
 
-        return Ok(await approvals.ApproveAsync(id, CurrentUserId(), request?.Comment, idempotencyKey is { Length: <= 100 } k ? k : null, ct));
+        return Ok(await approvals.ApproveAsync(id, CurrentUserId(), request?.Comment, idempotencyKey is { Length: <= MaxIdempotencyKeyLength } k ? k : null, ct));
     }
 
     /// <summary>Reject with a reason of at least 10 characters (PL-T39); same state guard as approve.</summary>
@@ -130,20 +133,20 @@ public sealed class CreateIncidentRequestValidator : AbstractValidator<CreateInc
     public CreateIncidentRequestValidator()
     {
         RuleFor(x => x.ServiceId).NotNull().NotEqual(Guid.Empty);
-        RuleFor(x => x.Title).Cascade(CascadeMode.Stop).NotEmpty().Must(t => t!.Trim().Length is >= 1 and <= 300).WithMessage("title must be 1 to 300 characters.");
+        RuleFor(x => x.Title).Cascade(CascadeMode.Stop).NotEmpty().Must(t => t!.Trim().Length is >= 1 and <= FieldLimits.IncidentTitle).WithMessage($"title must be 1 to {FieldLimits.IncidentTitle} characters.");
         RuleFor(x => x.Severity).NotNull().IsInEnum();
-        RuleFor(x => x.Fingerprint).MaximumLength(200);
+        RuleFor(x => x.Fingerprint).MaximumLength(FieldLimits.Fingerprint);
     }
 }
 
 public sealed class ApproveRequestValidator : AbstractValidator<ApproveRequest>
 {
-    public ApproveRequestValidator() => RuleFor(x => x.Comment).MaximumLength(2000);
+    public ApproveRequestValidator() => RuleFor(x => x.Comment).MaximumLength(FieldLimits.DecisionText);
 }
 
 public sealed class CloseIncidentRequestValidator : AbstractValidator<CloseIncidentRequest>
 {
-    public CloseIncidentRequestValidator() => RuleFor(x => x.Reason).MaximumLength(500);
+    public CloseIncidentRequestValidator() => RuleFor(x => x.Reason).MaximumLength(FieldLimits.EventText);
 }
 
 public sealed class RejectRequestValidator : AbstractValidator<RejectRequest>
@@ -153,7 +156,7 @@ public sealed class RejectRequestValidator : AbstractValidator<RejectRequest>
         RuleFor(x => x.Reason).Cascade(CascadeMode.Stop).NotEmpty()
             .Must(r => r!.Trim().Length >= ApprovalCommands.MinRejectReasonLength)
             .WithMessage($"reason must be at least {ApprovalCommands.MinRejectReasonLength} characters (trimmed).")
-            .MaximumLength(2000);
+            .MaximumLength(FieldLimits.DecisionText);
     }
 }
 
@@ -161,8 +164,8 @@ public sealed class RollbackRequestValidator : AbstractValidator<RollbackRequest
 {
     public RollbackRequestValidator()
     {
-        RuleFor(x => x.Environment).NotEmpty().Must(e => e is "staging" or "production").WithMessage("environment must be staging or production.");
-        RuleFor(x => x.Reason).NotEmpty().Must(r => !string.IsNullOrWhiteSpace(r)).MaximumLength(2000);
-        RuleFor(x => x.TargetVersion).MaximumLength(50);
+        RuleFor(x => x.Environment).NotEmpty().Must(EnvironmentNames.IsKnown).WithMessage("environment " + EnvironmentNames.Rule);
+        RuleFor(x => x.Reason).NotEmpty().Must(r => !string.IsNullOrWhiteSpace(r)).MaximumLength(FieldLimits.DecisionText);
+        RuleFor(x => x.TargetVersion).MaximumLength(FieldLimits.Version);
     }
 }

@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Sentinel.Api.Http;
@@ -40,11 +41,11 @@ public sealed class ServicesController(CatalogQueries catalog, ServiceTelemetryQ
     [ProducesResponseType<ServiceHealthDto>(StatusCodes.Status200OK)]
     [ProblemResponse(401)]
     [ProblemResponse(404)]
-    public async Task<IActionResult> Health(Guid id, [FromQuery] string environment = "production", CancellationToken ct = default)
+    public async Task<IActionResult> Health(Guid id, [FromQuery] string environment = EnvironmentNames.Production, CancellationToken ct = default)
     {
-        if (environment is not ("staging" or "production"))
+        if (!EnvironmentNames.IsKnown(environment))
         {
-            ModelState.AddModelError(nameof(environment), "environment must be staging or production.");
+            ModelState.AddModelError(nameof(environment), "environment " + EnvironmentNames.Rule);
             return ValidationProblem(ModelState);
         }
 
@@ -111,13 +112,7 @@ public sealed class EnvironmentsController(CatalogQueries catalog, ServiceTeleme
     public async Task<IReadOnlyList<EnvironmentStatusDto>> List(CancellationToken ct)
     {
         var rows = await catalog.ListEnvironmentsAsync(ct);
-        var result = new List<EnvironmentStatusDto>(rows.Count);
-        foreach (var (status, _) in rows)
-        {
-            var health = await telemetry.HealthAsync(status.ServiceId, status.Name, ct);
-            result.Add(status with { Health = health.Status });
-        }
-
-        return result;
+        var health = await telemetry.HealthAsync([.. rows.Select(r => (r.ServiceId, r.ServiceName, r.Name))], ct);
+        return [.. rows.Select((row, i) => row with { Health = health[i].Status })];
     }
 }

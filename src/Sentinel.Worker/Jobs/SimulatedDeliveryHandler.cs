@@ -1,3 +1,4 @@
+using Sentinel.Domain.Entities;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -41,6 +42,9 @@ public sealed partial class SimulatedDeliveryHandler(
     /// <summary>How long ci-queued waits for the orchestrator to store the fix branch before giving up.</summary>
     private const int LinkAttempts = 30;
 
+    /// <summary>Between two looks for that branch; the orchestrator stores it right after the PR opens.</summary>
+    internal static readonly TimeSpan LinkRetry = TimeSpan.FromSeconds(1);
+
     public string Kind => JobKind;
 
     public async Task HandleAsync(JobContext context, CancellationToken ct)
@@ -63,7 +67,7 @@ public sealed partial class SimulatedDeliveryHandler(
                     }
 
                     state["linkTries"] = tries + 1;
-                    Next(context, state, Steps.CiQueued, now + TimeSpan.FromSeconds(1));
+                    Next(context, state, Steps.CiQueued, now + LinkRetry);
                     return;
                 }
 
@@ -175,7 +179,7 @@ public sealed partial class SimulatedDeliveryHandler(
     public static JsonElement RollbackPayload(IReadOnlyDictionary<string, string> inputs, long runId) => Payload(new JsonObject
     {
         ["step"] = Steps.Rollback, ["runId"] = runId,
-        ["imageTag"] = inputs.GetValueOrDefault("image_tag"), ["environment"] = inputs.GetValueOrDefault("environment") ?? "production",
+        ["imageTag"] = inputs.GetValueOrDefault("image_tag"), ["environment"] = inputs.GetValueOrDefault("environment") ?? EnvironmentNames.Production,
         ["idempotencyKey"] = inputs.GetValueOrDefault("idempotency_key"),
     });
 
@@ -225,7 +229,7 @@ public sealed partial class SimulatedDeliveryHandler(
     {
         var run = state["cdRunId"]!.GetValue<long>();
         await processor.ApplyAsync(new PipelineObservation($"sim:{run}:{Attempt(state)}:{job ?? "-"}:{status}:{conclusion}", run, Text(state, "cdWorkflow"), job,
-            status, conclusion, RunUrl(run), "main", Text(state, "mergeSha"), at, null, Attempt(state)), ct);
+            status, conclusion, RunUrl(run), Repository.UsualBranch, Text(state, "mergeSha"), at, null, Attempt(state)), ct);
     }
 
     /// <summary>What cd.yml posts after a deploy and its smoke test: same version and image in both environments.</summary>
@@ -302,7 +306,7 @@ public sealed partial class SimulatedDeliveryHandler(
         context.Then(JobKind, payload: state.ToJsonString(), notBefore: notBefore);
     }
 
-    private string RunUrl(long run) => $"https://github.com/{simulation.Value.Owner}/{simulation.Value.Repo}/actions/runs/{run}";
+    private string RunUrl(long run) => simulation.Value.RunUrl(run);
 
     private static string Text(JsonObject state, string name) =>
         state[name]?.GetValue<string>() ?? throw new InvalidOperationException($"pipeline.simulate payload has no {name}.");
@@ -346,12 +350,12 @@ public sealed partial class SimulatedDeliveryHandler(
 }
 
 /// <summary>Starts <see cref="SimulatedDeliveryHandler"/> chains. Registered in the worker only when Pipeline=Fake.</summary>
-public sealed class JobPipelineSimulation(IJobScheduler jobs, IClock clock) : IPipelineSimulation
+public sealed class JobPipelineSimulation(IJobScheduler jobs, IClock clock, IOptions<SimulatedPipelineOptions> options) : IPipelineSimulation
 {
     // A second later: the orchestrator stores the fix branch right after OpenPullRequestAsync returns.
     public Task PullRequestOpenedAsync(PullRequestInfo pr, string incidentKey, long ciRunId, CancellationToken ct) =>
         jobs.EnqueueAsync(SimulatedDeliveryHandler.JobKind, null, SimulatedDeliveryHandler.PullRequestPayload(pr, incidentKey, ciRunId),
-            clock.UtcNow + TimeSpan.FromSeconds(1), ct);
+            clock.UtcNow + SimulatedDeliveryHandler.LinkRetry, ct);
 
     public async Task WorkflowDispatchedAsync(string workflow, IReadOnlyDictionary<string, string> inputs, long runId, CancellationToken ct)
     {
@@ -359,7 +363,7 @@ public sealed class JobPipelineSimulation(IJobScheduler jobs, IClock clock) : IP
         if (inputs.GetValueOrDefault("idempotency_key")?.StartsWith(GitHubPayloadParser.RollbackKeyPrefix, StringComparison.Ordinal) == true)
         {
             await jobs.EnqueueAsync(SimulatedDeliveryHandler.JobKind, null, SimulatedDeliveryHandler.RollbackPayload(inputs, runId),
-                clock.UtcNow + TimeSpan.FromSeconds(10), ct);
+                clock.UtcNow + options.Value.RollbackTakes, ct);
         }
     }
 }

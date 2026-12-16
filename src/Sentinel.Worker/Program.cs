@@ -10,9 +10,9 @@ using Sentinel.Worker;
 using Sentinel.Worker.Jobs;
 
 // Container healthcheck (PL-02): `dotnet Sentinel.Worker.dll healthcheck [url]` exits 0 when the URL answers 2xx.
-if (args.Length > 0 && string.Equals(args[0], "healthcheck", StringComparison.OrdinalIgnoreCase))
+if (HealthProbe.IsRequested(args))
 {
-    return await WorkerHealthProbe.RunAsync(args.Length > 1 ? args[1] : "http://localhost:8081/health/ready");
+    return await HealthProbe.RunAsync(args, "http://localhost:8081/health/ready");
 }
 
 // A web host only for /health/live and /health/ready on :8081 (Sentinel:Worker:HealthUrls); no other endpoints.

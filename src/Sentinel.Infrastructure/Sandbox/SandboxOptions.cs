@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 namespace Sentinel.Infrastructure.Sandbox;
 
 /// <summary>Sentinel:Sandbox. Operator configuration for the real sandbox runner and patch workspace (PL-17).</summary>
@@ -11,11 +12,14 @@ public sealed partial class SandboxOptions
     public const string SectionName = "Sentinel:Sandbox";
     public const string ImagePrefix = "sentinel-sandbox-";
 
+    /// <summary>One line of git or test output, as far as it is reported.</summary>
+    internal const int MaxMessageLength = 300;
+
     /// <summary>
     /// True for a local image built by scripts/build-sandbox-image: "sentinel-sandbox-{name}[:tag]". No registry and no
     /// path, so a service can never be pointed at an image from elsewhere (S4).
     /// </summary>
-    public static bool IsSandboxImage(string? image) => image is not null && image.Length <= 200 && ImagePattern().IsMatch(image);
+    public static bool IsSandboxImage(string? image) => image is not null && image.Length <= FieldLimits.SandboxImage && ImagePattern().IsMatch(image);
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^sentinel-sandbox-[a-z0-9][a-z0-9._-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?\z")]
     private static partial System.Text.RegularExpressions.Regex ImagePattern();

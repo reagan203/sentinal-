@@ -27,17 +27,20 @@ public sealed partial class GitHubPipelineGateway(
     IClock clock,
     ILogger<GitHubPipelineGateway> logger) : IPipelineGateway
 {
-    /// <summary>The only refs Sentinel may create or force-update.</summary>
-    public const string FixBranchPrefix = "sentinel/fix-";
+    /// <summary>The operation name of a stored pull request in IdempotencyKeys.</summary>
+    public const string OpenPullRequestOperation = "OpenPullRequest";
 
     /// <summary>Hidden marker cd.yml reads to link a merged PR to its remediation (PL-12).</summary>
     public const string RemediationMarkerPrefix = "<!-- sentinel:remediation=";
 
+    /// <summary>Between two looks for the run a dispatch started; <see cref="GitHubOptions.DispatchRunLookup"/> bounds them.</summary>
+    private static readonly TimeSpan DispatchLookupInterval = TimeSpan.FromSeconds(2);
+
     public async Task<PullRequestInfo> OpenPullRequestAsync(OpenPrRequest request, CancellationToken ct)
     {
-        if (!request.BranchName.StartsWith(FixBranchPrefix, StringComparison.Ordinal) || request.BranchName.Contains("..", StringComparison.Ordinal))
+        if (!request.BranchName.StartsWith(FixBranches.Prefix, StringComparison.Ordinal) || request.BranchName.Contains("..", StringComparison.Ordinal))
         {
-            throw new ArgumentException($"Sentinel only writes branches named {FixBranchPrefix}*; got '{request.BranchName}'.", nameof(request));
+            throw new ArgumentException($"Sentinel only writes branches named {FixBranches.Prefix}*; got '{request.BranchName}'.", nameof(request));
         }
 
         if (!request.Body.Contains(RemediationMarkerPrefix, StringComparison.Ordinal))
@@ -48,7 +51,7 @@ public sealed partial class GitHubPipelineGateway(
         var (owner, repo, baseBranch) = await ResolveRepositoryAsync(request.RepositoryId, ct);
         // One key per attempt: the same diff on the same base is the same attempt (the contract carries no attempt number).
         var key = $"pr:{request.IncidentKey}:{Hash(request.BaseSha + "\n" + request.UnifiedDiff)}";
-        await using var scope = await idempotency.BeginAsync(key, "OpenPullRequest", ct);
+        await using var scope = await idempotency.BeginAsync(key, OpenPullRequestOperation, ct);
 
         if (scope.GetInt64("number") is { } doneNumber)
         {
@@ -163,9 +166,9 @@ public sealed partial class GitHubPipelineGateway(
 
     private async Task PointBranchAsync(string owner, string repo, string branch, string sha, CancellationToken ct)
     {
-        if (!branch.StartsWith(FixBranchPrefix, StringComparison.Ordinal))
+        if (!branch.StartsWith(FixBranches.Prefix, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException($"Refusing to write ref {branch}: only {FixBranchPrefix}* may be created or force-updated.");
+            throw new InvalidOperationException($"Refusing to write ref {branch}: only {FixBranches.Prefix}* may be created or force-updated.");
         }
 
         var refPath = $"repos/{owner}/{repo}/git/refs/heads/{EscapePath(branch)}";
@@ -246,7 +249,7 @@ public sealed partial class GitHubPipelineGateway(
                 return null;
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(2), ct); // a short, bounded wait inside one call; not a timer
+            await Task.Delay(DispatchLookupInterval, ct); // a short, bounded wait inside one call; not a timer
         }
     }
 

@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -223,7 +224,7 @@ public sealed partial class GitPatchWorkspace(
     private static string FirstLine(string text)
     {
         var line = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "(no output)";
-        return line.Length > 300 ? line[..300] : line;
+        return line.Truncate(SandboxOptions.MaxMessageLength);
     }
 
     private static string Hash(string value) =>

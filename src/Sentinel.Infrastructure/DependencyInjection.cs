@@ -35,7 +35,7 @@ public static class DependencyInjection
         }
         else
         {
-            Register<ITelemetryQuery, FixtureTelemetryQuery>(services, adapters.Telemetry, "Telemetry", "PL-08");
+            AddFake<ITelemetryQuery, FixtureTelemetryQuery>(services);
         }
 
         // GitHub identity first: the git workspace uses its token source (anonymous until the App's credentials are set).
@@ -46,7 +46,7 @@ public static class DependencyInjection
         }
         else
         {
-            Register<IRepositoryReader, SnapshotRepositoryReader>(services, adapters.Repository, "Repository", "PL-11");
+            AddFake<IRepositoryReader, SnapshotRepositoryReader>(services);
             services.TryAddSingleton<IRepositoryAccessCheck, NoRepositoryAccessCheck>();
         }
         if (adapters.Workspace == AdapterMode.Real)
@@ -55,7 +55,7 @@ public static class DependencyInjection
         }
         else
         {
-            Register<IPatchWorkspace, TempDirWorkspace>(services, adapters.Workspace, "Workspace", "PL-17");
+            AddFake<IPatchWorkspace, TempDirWorkspace>(services);
         }
 
         if (adapters.Sandbox == AdapterMode.Real)
@@ -64,7 +64,7 @@ public static class DependencyInjection
         }
         else
         {
-            Register<ISandboxRunner, ScriptedSandboxRunner>(services, adapters.Sandbox, "Sandbox", "PL-17");
+            AddFake<ISandboxRunner, ScriptedSandboxRunner>(services);
         }
 
         if (adapters.Pipeline == AdapterMode.Real)
@@ -73,7 +73,7 @@ public static class DependencyInjection
         }
         else
         {
-            Register<IPipelineGateway, SimulatedPipelineGateway>(services, adapters.Pipeline, "Pipeline", "PL-14");
+            AddFake<IPipelineGateway, SimulatedPipelineGateway>(services);
         }
 
         if (adapters.Store == AdapterMode.Real)
@@ -83,10 +83,10 @@ public static class DependencyInjection
         }
         else
         {
-            Register<IIncidentStore, InMemoryIncidentStore>(services, adapters.Store, "Store", "PL-04");
+            AddFake<IIncidentStore, InMemoryIncidentStore>(services);
         }
 
-        // Verifier: the real one is Dev 2's (AI-12) and registers itself; Fake is the database-backed simulation (PL-16).
+        // The real verifier comes with AddSentinelOrchestration; Fake is the database-backed simulation (PL-16).
         if (adapters.Verifier == AdapterMode.Fake)
         {
             services.EnsurePersistence(configuration);
@@ -106,7 +106,7 @@ public static class DependencyInjection
         }
         else
         {
-            Register<IEventPublisher, RecordingEventPublisher>(services, adapters.Events, "Events", "PL-09");
+            AddFake<IEventPublisher, RecordingEventPublisher>(services);
         }
 
         return services;
@@ -121,15 +121,11 @@ public static class DependencyInjection
         }
     }
 
-    private static void Register<TContract, TFake>(IServiceCollection services, AdapterMode mode, string name, string task)
+    /// <summary>The fake under its own type too, so tests can script it.</summary>
+    private static void AddFake<TContract, TFake>(IServiceCollection services)
         where TContract : class
         where TFake : class, TContract
     {
-        if (mode == AdapterMode.Real)
-        {
-            throw new NotImplementedException($"Real {name} arrives in {task}. Set Sentinel:Adapters:{name} = Fake until then.");
-        }
-
         services.TryAddSingleton<TFake>();
         services.TryAddSingleton<TContract>(sp => sp.GetRequiredService<TFake>());
     }

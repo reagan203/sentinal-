@@ -28,6 +28,20 @@ public interface IPipelineGateway
     Task<PipelineRunInfo> GetRunAsync(string? repository, long runId, CancellationToken ct);
 }
 
+/// <summary>
+/// Names of the branches Sentinel writes. The orchestrator creates them, the GitHub gateway refuses to write any other,
+/// and webhooks recognise a fix by them, so there is one definition.
+/// </summary>
+public static class FixBranches
+{
+    /// <summary>What every fix branch starts with.</summary>
+    public const string Prefix = "sentinel/fix-";
+
+    /// <summary>The fix branch of an incident, e.g. "sentinel/fix-INC-1042".</summary>
+    /// <param name="incidentKey">Incident key, e.g. "INC-1042".</param>
+    public static string For(string incidentKey) => Prefix + incidentKey;
+}
+
 /// <summary>A request to open a fix PR (FR-14).</summary>
 /// <param name="RepositoryId">Repositories.Id as a string.</param>
 /// <param name="IncidentKey">Incident key, e.g. "INC-1042".</param>

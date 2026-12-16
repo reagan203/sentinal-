@@ -124,8 +124,8 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
 
         var repository = new Repository
         {
-            Id = Guid.NewGuid(), ProjectId = projectId, Provider = "github", Owner = owner.Trim(), Name = name.Trim(),
-            DefaultBranch = string.IsNullOrWhiteSpace(defaultBranch) ? "main" : defaultBranch.Trim(), InstallationId = installationId,
+            Id = Guid.NewGuid(), ProjectId = projectId, Provider = Repository.GitHubProvider, Owner = owner.Trim(), Name = name.Trim(),
+            DefaultBranch = string.IsNullOrWhiteSpace(defaultBranch) ? Repository.UsualBranch : defaultBranch.Trim(), InstallationId = installationId,
         };
         db.Repositories.Add(repository);
         await db.SaveChangesAsync(ct);
@@ -184,7 +184,7 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
     }
 
     /// <summary>Every environment with its latest successful deployment. Health is filled in by the caller.</summary>
-    public async Task<IReadOnlyList<(EnvironmentStatusDto Status, string ServiceName)>> ListEnvironmentsAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<EnvironmentStatusDto>> ListEnvironmentsAsync(CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         var rows = await (
@@ -196,8 +196,8 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
             select new { e.Id, e.ServiceId, ServiceName = s.Name, e.Name, e.BaseUrl, e.RequiresApproval, Version = last == null ? null : last.Version,
                 CommitSha = last == null ? null : last.CommitSha, DeployedAt = last == null ? (DateTimeOffset?)null : last.FinishedAt ?? last.StartedAt })
             .ToListAsync(ct);
-        return rows.Select(r => (new EnvironmentStatusDto(r.Id, r.ServiceId, r.ServiceName, r.Name, r.BaseUrl, r.RequiresApproval, r.Version,
-            r.CommitSha, r.DeployedAt, HealthStatus.Unknown), r.ServiceName)).ToList();
+        return rows.Select(r => new EnvironmentStatusDto(r.Id, r.ServiceId, r.ServiceName, r.Name, r.BaseUrl, r.RequiresApproval, r.Version,
+            r.CommitSha, r.DeployedAt, HealthStatus.Unknown)).ToList();
     }
 
     private static async Task EnsureProjectAsync(SentinelDbContext db, Guid projectId, CancellationToken ct)
@@ -230,7 +230,7 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
 
     private static ServiceDto ToDto(Service s) =>
         new(s.Id, s.ProjectId, s.Name, s.Language, s.CreatedAt, s.RepositoryId,
-            s.Environments.OrderByDescending(e => e.Name == "staging").ThenBy(e => e.Name)
+            s.Environments.OrderByDescending(e => e.Name == EnvironmentNames.Staging).ThenBy(e => e.Name)
                 .Select(e => new EnvironmentDto(e.Id, e.ServiceId, e.Name, e.BaseUrl, e.RequiresApproval)).ToList(),
             new ServiceDeliveryDto(s.Delivery.CodePath, s.Delivery.PatchFolders, s.Delivery.SandboxImage, s.Delivery.DatabaseConnectionName,
                 s.Delivery.CiWorkflow, s.Delivery.CdWorkflow, s.Delivery.RollbackWorkflow, s.Delivery.Missing()));

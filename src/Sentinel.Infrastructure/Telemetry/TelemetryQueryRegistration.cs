@@ -8,6 +8,12 @@ namespace Sentinel.Infrastructure.Telemetry;
 
 public static class TelemetryQueryRegistration
 {
+    // Telemetry reads sit on the detection and verification paths: fail fast, let the caller answer Inconclusive.
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(10); // PL-19 budget
+    private static readonly TimeSpan BreakerWindow = TimeSpan.FromSeconds(30);
+    private const int Retries = 2;
+
     /// <summary>The real ITelemetryQuery: Prometheus HTTP API plus Postgres (PL-08).</summary>
     public static IServiceCollection AddSentinelTelemetryQuery(this IServiceCollection services, IConfiguration configuration)
     {
@@ -25,11 +31,10 @@ public static class TelemetryQueryRegistration
             })
             .AddStandardResilienceHandler(o =>
             {
-                // Telemetry reads sit on the detection and verification paths: fail fast, let the caller answer Inconclusive.
-                o.AttemptTimeout.Timeout = TimeSpan.FromSeconds(5);
-                o.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10); // PL-19 budget
-                o.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
-                o.Retry.MaxRetryAttempts = 2;
+                o.AttemptTimeout.Timeout = AttemptTimeout;
+                o.TotalRequestTimeout.Timeout = TotalTimeout;
+                o.CircuitBreaker.SamplingDuration = BreakerWindow;
+                o.Retry.MaxRetryAttempts = Retries;
             });
 
         services.TryAddSingleton<PrometheusClient>();

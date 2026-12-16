@@ -11,8 +11,7 @@ public static class DeploymentJobKinds
 }
 
 /// <summary>
-/// Sentinel:FakeVerifier. Drives the simulated verifier used while Sentinel:Adapters:Verifier = Fake (until Dev 2's
-/// AI-12 lands): Pending for <see cref="PendingSeconds"/> after the deployment was reported, then <see cref="Result"/>.
+/// Sentinel:FakeVerifier. Drives the simulated verifier used while Sentinel:Adapters:Verifier = Fake: Pending for <see cref="PendingSeconds"/> after the deployment was reported, then <see cref="Result"/>.
 /// </summary>
 public sealed class FakeVerifierOptions
 {

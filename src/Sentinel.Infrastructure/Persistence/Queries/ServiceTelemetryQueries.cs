@@ -7,7 +7,7 @@ using Sentinel.Infrastructure.Fakes;
 namespace Sentinel.Infrastructure.Persistence.Queries;
 
 /// <summary>
-/// Service health and metric series through ITelemetryQuery (works on the fixture today, Prometheus after PL-08).
+/// Service health and metric series through ITelemetryQuery (Prometheus, or the fixture).
 /// Values from the fixture adapter are labelled "simulated" (SRS 2.5).
 /// </summary>
 public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext> contexts, ITelemetryQuery telemetry, IClock clock)
@@ -17,6 +17,12 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
     // FR-18: the bar a service must clear to count as recovered.
     private const double HealthyErrorRate = 0.01;
     private const double HealthyPoolPct = 70;
+
+    /// <summary>A series without a start covers this long.</summary>
+    private static readonly TimeSpan DefaultSeries = TimeSpan.FromMinutes(30);
+
+    /// <summary>Environments measured at the same time; each is four Prometheus queries.</summary>
+    private const int MaxParallel = 4;
 
     /// <summary>True when the telemetry adapter replays the fixture instead of reading Prometheus.</summary>
     public bool Simulated => telemetry is FixtureTelemetryQuery;
@@ -30,22 +36,39 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
     public async Task<ServiceHealthDto> HealthAsync(Guid serviceId, string environment, CancellationToken ct)
     {
         var name = await ServiceNameAsync(serviceId, ct);
+        var rules = await RulesAsync([serviceId], ct);
+        return await MeasureAsync(serviceId, name, environment, rules[serviceId], ct);
+    }
+
+    /// <summary>The health of many environments, in the order given: one database query for all their rules, then the metrics in parallel.</summary>
+    public async Task<IReadOnlyList<ServiceHealthDto>> HealthAsync(IReadOnlyList<(Guid ServiceId, string ServiceName, string Environment)> targets, CancellationToken ct)
+    {
+        var rules = await RulesAsync([.. targets.Select(t => t.ServiceId).Distinct()], ct);
+        var result = new ServiceHealthDto[targets.Count];
+        await Parallel.ForAsync(0, targets.Count, new ParallelOptions { MaxDegreeOfParallelism = MaxParallel, CancellationToken = ct }, async (i, token) =>
+        {
+            var (serviceId, name, environment) = targets[i];
+            result[i] = await MeasureAsync(serviceId, name, environment, rules[serviceId], token);
+        });
+        return result;
+    }
+
+    private async Task<ServiceHealthDto> MeasureAsync(Guid serviceId, string name, string environment, IEnumerable<DetectionRule> rules, CancellationToken ct)
+    {
         var to = Now;
         var from = to - HealthWindow;
         ServiceHealthDto Unknown() => new(serviceId, environment, 0, 0, 0, 0, HealthStatus.Unknown, Simulated, to);
         try
         {
-            var errorRate = await LatestAsync(name, MetricNames.ErrorRate, from, to, environment, ct);
-            var p95 = await LatestAsync(name, MetricNames.P95LatencyMs, from, to, environment, ct);
-            var pool = await LatestAsync(name, MetricNames.PoolUsagePct, from, to, environment, ct);
-            var rate = await LatestAsync(name, MetricNames.RequestRate, from, to, environment, ct);
+            var readings = await Task.WhenAll(HealthMetrics.Select(metric => LatestAsync(name, metric, from, to, environment, ct)));
+            var (errorRate, p95, pool, rate) = (readings[0], readings[1], readings[2], readings[3]);
             // One missing reading is normal (no requests means no error rate and no p95). None at all means nobody is reporting.
             if ((errorRate ?? p95 ?? pool ?? rate) is null)
             {
                 return Unknown();
             }
 
-            var status = Classify(errorRate ?? 0, p95 ?? 0, pool ?? 0, await RulesAsync(serviceId, ct));
+            var status = Classify(errorRate ?? 0, p95 ?? 0, pool ?? 0, rules);
             return new(serviceId, environment, errorRate ?? 0, p95 ?? 0, pool ?? 0, rate ?? 0, status, Simulated, to);
         }
         catch (TelemetryUnavailableException)
@@ -58,7 +81,7 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
     {
         var name = await ServiceNameAsync(serviceId, ct);
         var end = to ?? Now;
-        var start = from ?? end.AddMinutes(-30);
+        var start = from ?? end - DefaultSeries;
         var points = await telemetry.GetMetricSeriesAsync(name, metric, start, end, ct);
         return new(serviceId, metric, start, end, Simulated, points.Select(p => new MetricPointDto(p.Timestamp, p.Value, p.Labels)).ToList());
     }
@@ -85,10 +108,12 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
         return errorRate < HealthyErrorRate && poolPct < HealthyPoolPct ? HealthStatus.Healthy : HealthStatus.Degraded;
     }
 
-    private async Task<List<DetectionRule>> RulesAsync(Guid serviceId, CancellationToken ct)
+    private static readonly string[] HealthMetrics = [MetricNames.ErrorRate, MetricNames.P95LatencyMs, MetricNames.PoolUsagePct, MetricNames.RequestRate];
+
+    private async Task<ILookup<Guid, DetectionRule>> RulesAsync(Guid[] serviceIds, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return await db.DetectionRules.AsNoTracking().Where(r => r.ServiceId == serviceId && r.Enabled).ToListAsync(ct);
+        return (await db.DetectionRules.AsNoTracking().Where(r => serviceIds.Contains(r.ServiceId) && r.Enabled).ToListAsync(ct)).ToLookup(r => r.ServiceId);
     }
 
     private async Task<double?> LatestAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, string environment, CancellationToken ct)

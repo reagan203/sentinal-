@@ -39,7 +39,7 @@ public sealed class GitHubLiveTests(PostgresFixture postgres)
         var sut = new GitHubPipelineGateway(api, new StubWorkspace(), new IdempotencyStore(factory, clock), factory, options, clock,
             NullLogger<GitHubPipelineGateway>.Instance);
         var key = $"LIVE-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}";
-        var branch = $"{GitHubPipelineGateway.FixBranchPrefix}{key}";
+        var branch = $"{FixBranches.Prefix}{key}";
         var baseSha = (await api.GetAsync($"repos/{o.Repository}/commits/{o.BaseBranch}", ct)).GetProperty("sha").GetString()!;
         var diff = $"""
             diff --git a/demo/PaymentsApi/tests/sentinel-live-check.txt b/demo/PaymentsApi/tests/sentinel-live-check.txt

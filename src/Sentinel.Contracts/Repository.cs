@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 namespace Sentinel.Contracts;
 
 /// <summary>Reads source code and history. Real: GitHub App + Octokit (PL-11). Fake: SnapshotRepositoryReader.</summary>
@@ -57,7 +58,7 @@ public sealed partial record CodeProject(string Path, IReadOnlyList<string> Patc
 
     /// <summary>True for a plain relative folder: forward slashes, no "..", no hidden segment, no spaces.</summary>
     /// <param name="folder">Folder to check.</param>
-    public static bool IsFolder(string? folder) => folder is not null && folder.Length <= 200 && FolderPattern().IsMatch(folder);
+    public static bool IsFolder(string? folder) => folder is not null && folder.Length <= FieldLimits.Folder && FolderPattern().IsMatch(folder);
 
     [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*\\z")]
     private static partial System.Text.RegularExpressions.Regex FolderPattern();

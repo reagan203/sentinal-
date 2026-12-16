@@ -163,7 +163,7 @@ public static class HistorySeed
 
         var remediation = new Remediation
         {
-            Id = Id(p.Number, 40), IncidentId = id, Kind = p.Fix, BranchName = p.Fix == RemediationKind.CodePatch ? $"sentinel/fix-INC-{p.Number}" : null,
+            Id = Id(p.Number, 40), IncidentId = id, Kind = p.Fix, BranchName = p.Fix == RemediationKind.CodePatch ? FixBranches.For($"INC-{p.Number}") : null,
             Diff = p.Diff, Explanation = p.Explanation, Risks = "Low: one method, covered by the existing tests.", Attempt = p.ValidationRetry ? 2 : 1,
             Status = p.Fix == RemediationKind.CodePatch ? RemediationStatus.PullRequestOpened : RemediationStatus.Approved, CreatedAt = started.AddMinutes(5),
         };

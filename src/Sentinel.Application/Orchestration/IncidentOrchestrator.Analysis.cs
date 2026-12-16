@@ -173,9 +173,9 @@ public sealed partial class IncidentOrchestrator
                     attempt = remLatest.Attempt,
                     outcome = sbxResult.Outcome.ToString(),
                     failed = sbxResult.Failed,
-                    failedTests = sbxResult.FailedTests.Take(20),
-                    logsTail = Tail(sbxResult.Logs, 2000),
-                    rejectedDiff = Clip(remLatest.Diff, 3000),
+                    failedTests = sbxResult.FailedTests.Take(fbkTestsMax),
+                    logsTail = Tail(sbxResult.Logs, fbkLogMax),
+                    rejectedDiff = Clip(remLatest.Diff, fbkDiffMax),
                 });
                 Transition(incData, evtPending, IncidentState.ValidationFailed,
                     $"Sandbox failed ({sbxResult.Failed} failing tests) on attempt {remLatest.Attempt}");
@@ -312,13 +312,13 @@ public sealed partial class IncidentOrchestrator
         var llmUsage = _llmMeter.Take();
         agtRun.Status = agtResult.Succeeded ? AgentRunStatus.Succeeded : AgentRunStatus.Failed;
         agtRun.DurationMs = (long)Stopwatch.GetElapsedTime(durStart).TotalMilliseconds;
-        agtRun.Model = Clip(llmUsage.Model, agtModelMax);
+        agtRun.Model = Clip(llmUsage.Model, FieldLimits.ModelName);
         agtRun.InputTokens = llmUsage.InputTokens;
         agtRun.OutputTokens = llmUsage.OutputTokens;
         agtRun.Output = JsonSerializer.Serialize(new
         {
             agtResult.Succeeded,
-            summary = Clip(agtResult.Summary, 8000),
+            summary = Clip(agtResult.Summary, agtSummaryMax),
             evidenceIds = agtResult.NewEvidence.Select(e => e.Id),
             agtResult.Findings,
             agtResult.NextActions,

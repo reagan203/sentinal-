@@ -31,8 +31,6 @@ public sealed class SentinelAdapterOptions
     public AdapterMode Events { get; set; } = AdapterMode.Fake;
     /// <summary>ILlmProvider (real: AI-01, Dev 2).</summary>
     public AdapterMode Llm { get; set; } = AdapterMode.Fake;
-    /// <summary>IOrchestrator (real: AI-02, Dev 2).</summary>
-    public AdapterMode Orchestrator { get; set; } = AdapterMode.Fake;
-    /// <summary>IDeploymentVerifier (real: AI-12, Dev 2).</summary>
+    /// <summary>IDeploymentVerifier (real: DeploymentVerifier).</summary>
     public AdapterMode Verifier { get; set; } = AdapterMode.Fake;
 }

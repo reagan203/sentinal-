@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -143,7 +144,7 @@ public sealed class JobQueue(IDbContextFactory<SentinelDbContext> contexts, IOpt
         cmd.Parameters.AddWithValue("retryable", retryable);
         cmd.Parameters.AddWithValue("max", Options.MaxAttempts);
         cmd.Parameters.AddWithValue("base", Options.RetryBaseDelay.TotalSeconds);
-        cmd.Parameters.AddWithValue("error", error.Length > 4000 ? error[..4000] : error);
+        cmd.Parameters.AddWithValue("error", error.Truncate(FieldLimits.JobError));
         var status = (string?)await cmd.ExecuteScalarAsync(ct);
         return status switch
         {

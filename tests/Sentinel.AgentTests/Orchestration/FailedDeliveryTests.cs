@@ -42,7 +42,7 @@ public sealed class FailedDeliveryTests
         var h = new OrchestrationHarness();
         var id = await AtAsync(h, IncidentState.DeployingStaging);
 
-        await h.PipelineAsync(id, h.Options.cfgCdWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Failure, "staging");
+        await h.PipelineAsync(id, DemoService.CdWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Failure, "staging");
 
         h.State(id).ShouldBe(IncidentState.DeployingStaging);
     }
@@ -237,13 +237,13 @@ public sealed class FailedDeliveryTests
         await h.RunAsync(id);
         h.Verifier.Default = verdict;
         if (state == IncidentState.DeployingProduction)
-            await h.PipelineAsync(id, h.Options.cfgCdWorkflow, PipelineRunStatus.InProgress, null, h.Options.cfgProductionJob);
+            await h.PipelineAsync(id, DemoService.CdWorkflow, PipelineRunStatus.InProgress, null, h.Options.cfgProductionJob);
         h.State(id).ShouldBe(state);
         return id;
     }
 
     private static Task RunEventAsync(OrchestrationHarness h, Guid id, PipelineRunStatus status, PipelineConclusion? conclusion, int attempt = 1, string? workflow = null, Guid? remediation = null) =>
-        h.Sut.OnPipelineEventAsync(new PipelineEvent($"d-{Guid.NewGuid()}", 99, workflow ?? h.Options.cfgCdWorkflow, null, status, conclusion, Url,
+        h.Sut.OnPipelineEventAsync(new PipelineEvent($"d-{Guid.NewGuid()}", 99, workflow ?? DemoService.CdWorkflow, null, status, conclusion, Url,
             "main", remediation ?? h.Latest(id).Id, h.Clock.UtcNow, attempt), CancellationToken.None);
 
     private static string LastReason(OrchestrationHarness h) =>

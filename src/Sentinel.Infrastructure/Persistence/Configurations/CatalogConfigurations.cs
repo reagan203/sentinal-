@@ -12,8 +12,8 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         b.ToTable("Users");
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
-        b.Property(x => x.Name).HasMaxLength(200).IsRequired();
-        b.Property(x => x.Email).HasMaxLength(320).IsRequired();
+        b.Property(x => x.Name).HasMaxLength(FieldLimits.Name).IsRequired();
+        b.Property(x => x.Email).HasMaxLength(FieldLimits.Email).IsRequired();
         b.HasIndex(x => x.Email).IsUnique();
         b.Property(x => x.PasswordHash).IsRequired();
         b.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
@@ -28,7 +28,7 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         b.ToTable("Projects");
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
-        b.Property(x => x.Name).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Name).HasMaxLength(FieldLimits.Name).IsRequired();
         b.HasMany(x => x.Services).WithOne().HasForeignKey(s => s.ProjectId).OnDelete(DeleteBehavior.Cascade);
         b.HasMany(x => x.Repositories).WithOne().HasForeignKey(r => r.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
@@ -41,19 +41,19 @@ internal sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
         b.ToTable("Services");
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
-        b.Property(x => x.Name).HasMaxLength(100).IsRequired();
-        b.Property(x => x.Language).HasMaxLength(50).IsRequired();
+        b.Property(x => x.Name).HasMaxLength(FieldLimits.ServiceName).IsRequired();
+        b.Property(x => x.Language).HasMaxLength(FieldLimits.Language).IsRequired();
         b.HasIndex(x => new { x.ProjectId, x.Name }).IsUnique();
         b.HasOne<Repository>().WithMany().HasForeignKey(x => x.RepositoryId).OnDelete(DeleteBehavior.SetNull);
         b.OwnsOne(x => x.Delivery, d =>
         {
-            d.Property(x => x.CodePath).HasMaxLength(200);
+            d.Property(x => x.CodePath).HasMaxLength(FieldLimits.Folder);
             d.Property(x => x.PatchFolders).HasColumnType("text[]").HasDefaultValueSql("'{}'");
-            d.Property(x => x.SandboxImage).HasMaxLength(200);
-            d.Property(x => x.DatabaseConnectionName).HasMaxLength(60);
-            d.Property(x => x.CiWorkflow).HasMaxLength(100);
-            d.Property(x => x.CdWorkflow).HasMaxLength(100);
-            d.Property(x => x.RollbackWorkflow).HasMaxLength(100);
+            d.Property(x => x.SandboxImage).HasMaxLength(FieldLimits.SandboxImage);
+            d.Property(x => x.DatabaseConnectionName).HasMaxLength(FieldLimits.ConnectionName);
+            d.Property(x => x.CiWorkflow).HasMaxLength(FieldLimits.Workflow);
+            d.Property(x => x.CdWorkflow).HasMaxLength(FieldLimits.Workflow);
+            d.Property(x => x.RollbackWorkflow).HasMaxLength(FieldLimits.Workflow);
         });
         b.Navigation(x => x.Delivery).IsRequired();
         b.HasMany(x => x.Environments).WithOne().HasForeignKey(e => e.ServiceId).OnDelete(DeleteBehavior.Cascade);
@@ -68,8 +68,8 @@ internal sealed class ServiceEnvironmentConfiguration : IEntityTypeConfiguration
         b.ToTable("Environments", t => t.HasCheckConstraint("CK_Environments_Name", "\"Name\" IN ('staging', 'production')"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
-        b.Property(x => x.Name).HasMaxLength(20).IsRequired();
-        b.Property(x => x.BaseUrl).HasMaxLength(500).IsRequired();
+        b.Property(x => x.Name).HasMaxLength(FieldLimits.EnvironmentName).IsRequired();
+        b.Property(x => x.BaseUrl).HasMaxLength(FieldLimits.Url).IsRequired();
         b.HasIndex(x => new { x.ServiceId, x.Name }).IsUnique();
     }
 }
@@ -82,9 +82,9 @@ internal sealed class RepositoryConfiguration : IEntityTypeConfiguration<Reposit
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
         b.Property(x => x.Provider).HasMaxLength(20).IsRequired();
-        b.Property(x => x.Owner).HasMaxLength(100).IsRequired();
-        b.Property(x => x.Name).HasMaxLength(100).IsRequired();
-        b.Property(x => x.DefaultBranch).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Owner).HasMaxLength(FieldLimits.RepositoryPart).IsRequired();
+        b.Property(x => x.Name).HasMaxLength(FieldLimits.RepositoryPart).IsRequired();
+        b.Property(x => x.DefaultBranch).HasMaxLength(FieldLimits.RepositoryPart).IsRequired();
         b.HasIndex(x => new { x.Owner, x.Name });
     }
 }

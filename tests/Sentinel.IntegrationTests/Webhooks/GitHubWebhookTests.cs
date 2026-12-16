@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
@@ -217,6 +218,36 @@ public sealed class GitHubWebhookTests(PostgresFixture postgres)
     }
 
     [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Poll_ManyOpenRuns_NewestBatchOnlyAndNoneGitHubHasEnded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        await SeedRemediationAsync(cs, ct);
+        var limits = new PipelineOptions { PollBatchSize = 2 };
+        var (sut, _, _) = Processor(cs, AdapterMode.Real, limits);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            var now = DateTimeOffset.UtcNow;
+            PipelineRun Run(long id, DateTimeOffset? started) => new()
+            {
+                Id = Guid.NewGuid(), ExternalRunId = id, Workflow = "payments-ci", Status = PipelineRunStatus.InProgress,
+                StartedAt = started, Url = $"https://github.com/example-org/sentinel-demo/actions/runs/{id}", DeliveryId = $"d-{id}",
+            };
+            db.PipelineRuns.AddRange(Run(1, now), Run(2, now.AddDays(-20)), Run(3, null), Run(4, now - limits.PollGiveUpAfter - TimeSpan.FromHours(1)));
+            await db.SaveChangesAsync(ct);
+        }
+
+        var asked = new List<long>();
+        var gateway = Substitute.For<IPipelineGateway>();
+        gateway.GetRunAsync(Arg.Any<string?>(), Arg.Do<long>(asked.Add), Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException("offline"));
+
+        (await sut.PollAsync(gateway, ct)).ShouldBeTrue();
+
+        asked.ShouldBe([3, 2]);
+    }
+
+    [Fact]
     [Trait("Id", "PL-T37")]
     public async Task Poll_FakePipelineAdapter_DoesNothing()
     {
@@ -360,13 +391,14 @@ public sealed class GitHubWebhookTests(PostgresFixture postgres)
         (await CountAsync(cs, """SELECT count(*) FROM "WebhookDeliveries" WHERE "Status" = 'Ignored'""", ct)).ShouldBe(1);
     }
 
-    private static (PipelineEventProcessor Sut, IEventPublisher Events, RecordingOrchestrator Orchestrator) Processor(string cs, AdapterMode pipeline = AdapterMode.Fake)
+    private static (PipelineEventProcessor Sut, IEventPublisher Events, RecordingOrchestrator Orchestrator) Processor(
+        string cs, AdapterMode pipeline = AdapterMode.Fake, PipelineOptions? options = null)
     {
         var factory = PostgresFixture.CreateFactory(cs);
         var clock = new SystemClock();
         var events = new PersistingEventPublisher(factory, Options.Create(new EventOptions { ValidateSchema = true }), clock);
         var orchestrator = new RecordingOrchestrator();
-        var sut = new PipelineEventProcessor(factory, events, orchestrator, Options.Create(new PipelineOptions()),
+        var sut = new PipelineEventProcessor(factory, events, orchestrator, Options.Create(options ?? new PipelineOptions()),
             Options.Create(new SentinelAdapterOptions { Pipeline = pipeline }), clock, NullLogger<PipelineEventProcessor>.Instance);
         return (sut, events, orchestrator);
     }

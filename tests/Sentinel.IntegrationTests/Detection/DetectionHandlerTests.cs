@@ -75,6 +75,21 @@ public sealed class DetectionHandlerTests(PostgresFixture postgres)
         (await db.Incidents.CountAsync(ct)).ShouldBe(2);
     }
 
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task EvaluateAll_SeveralRulesOfOneService_ReadsEachSeriesOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededWithoutIncidentsAsync(ct);
+        await using var api = new SentinelApiFactory(cs);
+        var read = new System.Collections.Concurrent.ConcurrentBag<string>();
+
+        await Handler(api, new ManualClock(DateTimeOffset.UtcNow), new() { [MetricNames.RequestCount] = 500 }, read).EvaluateAllAsync(ct);
+
+        read.ShouldContain($"payments-api/{MetricNames.RequestCount}"); // every rule needs it to know there was traffic
+        read.GroupBy(series => series).ShouldAllBe(series => series.Count() == 1);
+    }
+
     private async Task<string> SeededWithoutIncidentsAsync(CancellationToken ct)
     {
         var cs = await postgres.CreateMigratedDatabaseAsync();
@@ -84,12 +99,14 @@ public sealed class DetectionHandlerTests(PostgresFixture postgres)
         return cs;
     }
 
-    private static DetectionHandler Handler(SentinelApiFactory api, IClock clock, Dictionary<string, double> metrics)
+    private static DetectionHandler Handler(SentinelApiFactory api, IClock clock, Dictionary<string, double> metrics,
+        System.Collections.Concurrent.ConcurrentBag<string>? read = null)
     {
         var telemetry = Substitute.For<ITelemetryQuery>();
         telemetry.GetMetricSeriesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(c =>
             {
+                read?.Add($"{c[0]}/{c[1]}");
                 var tsTo = (DateTimeOffset)c[3];
                 var metValue = metrics.GetValueOrDefault((string)c[1]);
                 return Task.FromResult<IReadOnlyList<MetricPoint>>([

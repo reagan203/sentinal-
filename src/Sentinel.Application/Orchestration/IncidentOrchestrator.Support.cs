@@ -10,8 +10,13 @@ public sealed partial class IncidentOrchestrator
 {
     private const int evtSummaryMax = 280;
     private const int evtTextMax = 500;
-    private const int agtModelMax = 100;
     private const int prTextMax = 4000;
+    private const int prTitleMax = 120;
+    // What a failed attempt tells the next one: enough to learn from, small enough for the prompt.
+    private const int fbkDiffMax = 3000;
+    private const int fbkLogMax = 2000;
+    private const int fbkTestsMax = 20;
+    private const int agtSummaryMax = 8000;
 
     private sealed record PendingEvent(string Type, object Payload);
 
@@ -109,7 +114,7 @@ public sealed partial class IncidentOrchestrator
     private static bool IsLatestCodePatch(Incident incData, Remediation remData) =>
         LatestCodePatch(incData)?.Id == remData.Id;
 
-    private static string FixBranch(Incident incData) => $"sentinel/fix-{incData.Key}";
+    private static string FixBranch(Incident incData) => FixBranches.For(incData.Key);
 
     private static string Clip(string? txtValue, int txtMax)
     {

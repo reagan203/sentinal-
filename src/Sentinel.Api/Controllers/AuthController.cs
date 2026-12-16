@@ -21,8 +21,8 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
 {
     public LoginRequestValidator()
     {
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(320);
-        RuleFor(x => x.Password).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(FieldLimits.Email);
+        RuleFor(x => x.Password).NotEmpty().MaximumLength(PasswordRules.MaxInputLength);
     }
 }
 
@@ -32,8 +32,8 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
 {
     public RegisterRequestValidator()
     {
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(320);
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(PasswordRules.MaxDisplayNameLength);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(FieldLimits.Email);
         RuleFor(x => x.Password).NewPassword();
     }
 }
@@ -44,7 +44,7 @@ public sealed class ChangePasswordRequestValidator : AbstractValidator<ChangePas
 {
     public ChangePasswordRequestValidator()
     {
-        RuleFor(x => x.CurrentPassword).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.CurrentPassword).NotEmpty().MaximumLength(PasswordRules.MaxInputLength);
         RuleFor(x => x.NewPassword).NewPassword()
             .NotEqual(x => x.CurrentPassword).WithMessage("The new password must differ from the current one.");
     }
@@ -54,6 +54,12 @@ public static class PasswordRules
 {
     public const int MinLength = 8;
     public const int MaxLength = 200;
+
+    /// <summary>Longest password a sign-in will hash: more than any real one, less than an attack.</summary>
+    public const int MaxInputLength = 500;
+
+    /// <summary>Shorter than the column, so a name fits the dashboard.</summary>
+    public const int MaxDisplayNameLength = 100;
 
     public static IRuleBuilderOptions<T, string> NewPassword<T>(this IRuleBuilder<T, string> rule) =>
         rule.NotEmpty().MinimumLength(MinLength).MaximumLength(MaxLength);
@@ -77,8 +83,8 @@ public sealed class CreateUserRequestValidator : AbstractValidator<CreateUserReq
 {
     public CreateUserRequestValidator()
     {
-        RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(320);
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(PasswordRules.MaxDisplayNameLength);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(FieldLimits.Email);
         RuleFor(x => x.Role).NotNull().IsInEnum();
     }
 }

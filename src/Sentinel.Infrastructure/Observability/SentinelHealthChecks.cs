@@ -39,12 +39,15 @@ public static class SentinelHealthChecks
     /// <summary>Per-check budget, so /health/ready answers inside the 5 s compose healthcheck timeout.</summary>
     public static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(3);
 
+    /// <summary>One call to a dependency; shorter than the check, so a slow one is reported instead of cancelled.</summary>
+    internal static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(2);
+
     /// <summary>Checks shared by the API and the worker.</summary>
     public static IHealthChecksBuilder AddSentinelHealthChecks(this IServiceCollection services, IConfiguration configuration, bool includeTelemetry)
     {
         services.AddOptions<HealthOptions>().Bind(configuration.GetSection(HealthOptions.SectionName));
         services.AddOptions<PrometheusOptions>().Bind(configuration.GetSection(PrometheusOptions.SectionName));
-        services.AddHttpClient(HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(2));
+        services.AddHttpClient(HttpClientName, c => c.Timeout = CallTimeout);
 
         var builder = services.AddHealthChecks()
             .AddCheck<PostgresHealthCheck>("postgres", HealthStatus.Unhealthy, [ReadyTag], CheckTimeout);
@@ -157,7 +160,7 @@ public sealed class DockerHealthCheck(IDockerClient docker) : IHealthCheck
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            timeout.CancelAfter(SentinelHealthChecks.CallTimeout);
             await docker.System.PingAsync(timeout.Token);
             return HealthCheckResult.Healthy("docker ping ok");
         }

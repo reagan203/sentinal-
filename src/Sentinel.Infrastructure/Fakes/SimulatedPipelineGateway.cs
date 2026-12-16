@@ -10,6 +10,8 @@ public sealed class SimulatedPipelineOptions
 {
     public const string SectionName = "Sentinel:Fakes:Pipeline";
 
+    /// <summary>Where the simulated links point.</summary>
+    public string WebBaseUrl { get; set; } = "https://github.com";
     public string Owner { get; set; } = "acme";
     public string Repo { get; set; } = "sentinel-demo";
     public TimeSpan QueuedFor { get; set; } = TimeSpan.FromSeconds(5);
@@ -32,6 +34,15 @@ public sealed class SimulatedPipelineOptions
 
     /// <summary>After a simulated failure, a person re-runs the job this much later. Zero: nobody does.</summary>
     public TimeSpan RerunAfter { get; set; } = TimeSpan.Zero;
+
+    /// <summary>A dispatched rollback takes this long.</summary>
+    public TimeSpan RollbackTakes { get; set; } = TimeSpan.FromSeconds(10);
+
+    public string PullRequestUrl(int number) => $"{RepositoryUrl}/pull/{number}";
+
+    public string RunUrl(long runId) => $"{RepositoryUrl}/actions/runs/{runId}";
+
+    private string RepositoryUrl => $"{WebBaseUrl.TrimEnd('/')}/{Owner}/{Repo}";
 }
 
 /// <summary>
@@ -67,7 +78,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
 
             var o = options.Value;
             var number = _nextPr++;
-            pr = new PullRequestInfo(number, $"https://github.com/{o.Owner}/{o.Repo}/pull/{number}", request.BranchName,
+            pr = new PullRequestInfo(number, o.PullRequestUrl(number), request.BranchName,
                 SnapshotRepositoryReader.GitBlobSha(request.BranchName + request.UnifiedDiff));
             _prs[request.BranchName] = pr;
             ciRun = _nextRun++;
@@ -133,7 +144,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
             : elapsed < o.QueuedFor + o.RunningFor
                 ? (PipelineRunStatus.InProgress, null)
                 : (PipelineRunStatus.Completed, PipelineConclusion.Success);
-        var url = $"https://github.com/{o.Owner}/{o.Repo}/actions/runs/{runId}";
+        var url = o.RunUrl(runId);
         var jobs = new[] { "build", "test" }
             .Select(j => new PipelineJobInfo(j, status, conclusion, url))
             .ToList();

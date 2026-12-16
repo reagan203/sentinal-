@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
@@ -46,36 +45,4 @@ public interface IDeploymentCatalog
     Task<DeploymentFacts?> GetAsync(Guid deploymentId, CancellationToken ct);
 
     Task<DeploymentFacts?> FindLatestForIncidentAsync(Guid incidentId, string environment, CancellationToken ct);
-}
-
-/// <summary>One service from Sentinel:Orchestration, for hosts without a database. The worker reads Services instead.</summary>
-public sealed class ConfiguredServiceDirectory(IOptions<OrchestrationOptions> cfgOpts) : IServiceDirectory
-{
-    public Task<ServiceContext> GetAsync(Guid serviceId, CancellationToken ct) =>
-        Task.FromResult(new ServiceContext(cfgOpts.Value.cfgServiceName, cfgOpts.Value.cfgRepositoryId, null, new ServiceDelivery
-        {
-            CodePath = cfgOpts.Value.cfgCodePath,
-            PatchFolders = [.. cfgOpts.Value.cfgPatchFolders.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
-            SandboxImage = cfgOpts.Value.cfgSandboxImage,
-            CiWorkflow = cfgOpts.Value.cfgCiWorkflow,
-            CdWorkflow = cfgOpts.Value.cfgCdWorkflow,
-            RollbackWorkflow = cfgOpts.Value.cfgRollbackWorkflow,
-        }));
-}
-
-public sealed class UnwiredIncidentLocator : IIncidentLocator
-{
-    public Task<Guid?> FindIncidentIdByRemediationAsync(Guid remediationId, CancellationToken ct) =>
-        throw new InvalidOperationException(
-            $"No {nameof(IIncidentLocator)} is registered. The platform must register one before AddSentinelOrchestration so approvals and pipeline events can reach their incident.");
-}
-
-public sealed class UnwiredDeploymentCatalog : IDeploymentCatalog
-{
-    public Task<DeploymentFacts?> GetAsync(Guid deploymentId, CancellationToken ct) => throw Unwired();
-
-    public Task<DeploymentFacts?> FindLatestForIncidentAsync(Guid incidentId, string environment, CancellationToken ct) => throw Unwired();
-
-    private static InvalidOperationException Unwired() => new(
-        $"No {nameof(IDeploymentCatalog)} is registered. The platform must register one before AddSentinelOrchestration so deployments can be verified.");
 }

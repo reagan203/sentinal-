@@ -433,6 +433,9 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ServiceId");
 
+                    b.HasIndex("StartedAt")
+                        .IsDescending();
+
                     b.HasIndex("State", "StartedAt");
 
                     b.ToTable("Incidents", null, t =>

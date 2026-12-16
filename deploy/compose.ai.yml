@@ -1,5 +1,5 @@
-# Real orchestrator overlay (PL-10 + Dev 2's AI-01..AI-03): the worker runs IncidentOrchestrator and the five agents
-# instead of PlaceholderOrchestrator. Use it on top of compose.sentinel.yml (and compose.github.yml when the App exists):
+# Chooses what answers the five agents. The worker always runs the orchestrator; without this file the agents replay
+# recorded responses. Use it on top of compose.sentinel.yml (and compose.github.yml when the App exists):
 #   docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml --env-file .env up -d --wait
 #
 # SENTINEL_LLM_ADAPTER=Fake (default) replays recorded responses, so no API key and no internet are needed.
@@ -11,7 +11,6 @@ name: sentinel
 services:
   sentinel-worker:
     environment:
-      Sentinel__Adapters__Orchestrator: Real
       Sentinel__Adapters__Llm: ${SENTINEL_LLM_ADAPTER:-Fake}
       Sentinel__Llm__Provider: ${SENTINEL_LLM_PROVIDER:-Gemini}
       Sentinel__Gemini__cfgApiKey: ${GEMINI_API_KEY:-}

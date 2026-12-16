@@ -3113,9 +3113,11 @@ components:
           type:
             - "string"
             - "null"
+          maxLength: 50
         reason:
           type: "string"
           minLength: 1
+          maxLength: 2000
     RemediationRollback:
       type: "object"
       required:

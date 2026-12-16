@@ -14,9 +14,9 @@ internal sealed class TelemetryLogConfiguration : IEntityTypeConfiguration<Telem
         b.ToTable("TelemetryLogs");
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UseSerialColumn();
-        b.Property(x => x.ServiceName).HasMaxLength(100).IsRequired();
-        b.Property(x => x.Environment).HasMaxLength(50).IsRequired();
-        b.Property(x => x.Severity).HasMaxLength(20).IsRequired();
+        b.Property(x => x.ServiceName).HasMaxLength(FieldLimits.ServiceName).IsRequired();
+        b.Property(x => x.Environment).HasMaxLength(FieldLimits.TelemetryEnvironment).IsRequired();
+        b.Property(x => x.Severity).HasMaxLength(FieldLimits.LogSeverity).IsRequired();
         b.Property(x => x.Body).HasColumnType("text").IsRequired();
         b.Property(x => x.TraceId).HasMaxLength(32);
         b.Property(x => x.SpanId).HasMaxLength(16);
@@ -39,8 +39,8 @@ internal sealed class TelemetrySpanConfiguration : IEntityTypeConfiguration<Tele
         b.Property(x => x.TraceId).HasMaxLength(32).IsRequired();
         b.Property(x => x.SpanId).HasMaxLength(16).IsRequired();
         b.Property(x => x.ParentSpanId).HasMaxLength(16);
-        b.Property(x => x.ServiceName).HasMaxLength(100).IsRequired();
-        b.Property(x => x.Name).HasMaxLength(300).IsRequired();
+        b.Property(x => x.ServiceName).HasMaxLength(FieldLimits.ServiceName).IsRequired();
+        b.Property(x => x.Name).HasMaxLength(FieldLimits.SpanName).IsRequired();
         b.Property(x => x.Status).HasMaxLength(10).IsRequired();
         b.Property(x => x.Attributes).Jsonb();
         b.HasIndex(x => x.TraceId);
@@ -62,9 +62,9 @@ internal sealed class DeploymentConfiguration : IEntityTypeConfiguration<Deploym
         b.ToTable("Deployments");
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
-        b.Property(x => x.Version).HasMaxLength(50).IsRequired();
-        b.Property(x => x.CommitSha).HasMaxLength(40).IsRequired();
-        b.Property(x => x.ImageTag).HasMaxLength(300).IsRequired();
+        b.Property(x => x.Version).HasMaxLength(FieldLimits.Version).IsRequired();
+        b.Property(x => x.CommitSha).HasMaxLength(FieldLimits.CommitSha).IsRequired();
+        b.Property(x => x.ImageTag).HasMaxLength(FieldLimits.ImageTag).IsRequired();
         b.Property(x => x.TriggeredBy).HasMaxLength(200).IsRequired();
         b.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<Deployment, DeploymentType>("Deployments", nameof(Deployment.Type));
@@ -94,14 +94,14 @@ internal sealed class PipelineRunConfiguration : IEntityTypeConfiguration<Pipeli
     {
         b.ToTable("PipelineRuns");
         b.HasKey(x => x.Id);
-        b.Property<string?>(RepositoryColumn).HasMaxLength(201);
+        b.Property<string?>(RepositoryColumn).HasMaxLength(FieldLimits.RepositoryFullName);
         b.Property<int>(AttemptColumn).HasDefaultValue(1);
         b.Property(x => x.Id).UuidKey();
-        b.Property(x => x.DeliveryId).HasMaxLength(100).IsRequired();
+        b.Property(x => x.DeliveryId).HasMaxLength(FieldLimits.DeliveryId).IsRequired();
         b.HasIndex(x => x.DeliveryId).IsUnique();
-        b.Property(x => x.Workflow).HasMaxLength(100).IsRequired();
-        b.Property(x => x.Job).HasMaxLength(100);
-        b.Property(x => x.Url).HasMaxLength(500).IsRequired();
+        b.Property(x => x.Workflow).HasMaxLength(FieldLimits.Workflow).IsRequired();
+        b.Property(x => x.Job).HasMaxLength(FieldLimits.Workflow);
+        b.Property(x => x.Url).HasMaxLength(FieldLimits.Url).IsRequired();
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<PipelineRun, PipelineRunStatus>("PipelineRuns", nameof(PipelineRun.Status));
         b.Property(x => x.Conclusion).HasConversion<string>().HasMaxLength(20);
@@ -124,7 +124,7 @@ internal sealed class DeploymentVerificationConfiguration : IEntityTypeConfigura
         b.Property(x => x.Post).Jsonb();
         b.Property(x => x.Result).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<DeploymentVerification, VerificationResultKind>("DeploymentVerifications", nameof(DeploymentVerification.Result));
-        b.Property(x => x.Reason).HasMaxLength(1000).IsRequired();
+        b.Property(x => x.Reason).HasMaxLength(FieldLimits.VerdictReason).IsRequired();
         b.HasOne<Deployment>().WithMany().HasForeignKey(x => x.DeploymentId).OnDelete(DeleteBehavior.Cascade);
         // PL-16: a verdict is stored once and never flips. Pending rows (if anyone stores them) are not constrained.
         b.HasIndex(x => x.DeploymentId).IsUnique().HasFilter("\"Result\" <> 'Pending'").HasDatabaseName("IX_DeploymentVerifications_DeploymentId_Verdict");
@@ -138,7 +138,7 @@ internal sealed class JobConfiguration : IEntityTypeConfiguration<Job>
         b.ToTable("Jobs");
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
-        b.Property(x => x.Kind).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Kind).HasMaxLength(FieldLimits.JobKind).IsRequired();
         b.Property(x => x.Payload).HasColumnType("jsonb");
         b.Property(x => x.NotBefore).HasDefaultValueSql("now()");
         b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
@@ -161,8 +161,8 @@ internal sealed class WebhookDeliveryConfiguration : IEntityTypeConfiguration<We
     {
         b.ToTable("WebhookDeliveries");
         b.HasKey(x => x.DeliveryId);
-        b.Property(x => x.DeliveryId).HasMaxLength(100);
-        b.Property(x => x.Event).HasMaxLength(50).IsRequired();
+        b.Property(x => x.DeliveryId).HasMaxLength(FieldLimits.DeliveryId);
+        b.Property(x => x.Event).HasMaxLength(FieldLimits.DeliveryEvent).IsRequired();
         b.Property(x => x.RawBody).Jsonb();
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<WebhookDelivery, WebhookDeliveryStatus>("WebhookDeliveries", nameof(WebhookDelivery.Status));

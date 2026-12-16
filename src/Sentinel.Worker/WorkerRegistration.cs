@@ -15,9 +15,12 @@ namespace Sentinel.Worker;
 
 public static class WorkerRegistration
 {
+    /// <summary>On top of the job grace period: time to release leases and close connections.</summary>
+    private static readonly TimeSpan ShutdownMargin = TimeSpan.FromSeconds(10);
+
     /// <summary>
-    /// Job runner, built-in handlers and the startup gate (PL-10). Register Dev 2's IOrchestrator and extra
-    /// IJobHandlers before or after this call; the placeholder orchestrator is only used when none is registered.
+    /// Job runner, built-in handlers, the orchestrator with its agents, and the startup gate (PL-10). Extra IJobHandlers
+    /// may be registered before or after this call.
     /// </summary>
     public static IServiceCollection AddSentinelWorker(this IServiceCollection services, IConfiguration configuration)
     {
@@ -60,7 +63,6 @@ public static class WorkerRegistration
         services.TryAddSingleton<IDeploymentCatalog, EfDeploymentCatalog>();
         services.TryAddSingleton<IRollbackProposer, EfRollbackProposer>();
         services.AddSentinelOrchestration(configuration);
-        services.TryAddSingleton<IOrchestrator, PlaceholderOrchestrator>();
         RecordingDeploymentVerifier.Wrap(services);
 
         services.AddSingleton<JobRunner>();
@@ -70,7 +72,7 @@ public static class WorkerRegistration
         services.Configure<HostOptions>(o =>
         {
             var grace = configuration.GetValue<TimeSpan?>($"{JobOptions.SectionName}:{nameof(JobOptions.ShutdownGrace)}") ?? new JobOptions().ShutdownGrace;
-            o.ShutdownTimeout = grace + TimeSpan.FromSeconds(10);
+            o.ShutdownTimeout = grace + ShutdownMargin;
         });
         return services;
     }

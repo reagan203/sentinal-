@@ -27,6 +27,15 @@ public sealed class AuthOptions
     public const string Issuer = "sentinel";
     public const string Audience = "sentinel-web";
 
+    /// <summary>HS256 needs a key as long as its hash.</summary>
+    public const int MinJwtKeyBytes = 32;
+
+    /// <summary>Shortest token a pipeline or the Collector may sign in with.</summary>
+    public const int MinSharedTokenLength = 16;
+
+    /// <summary>How far the clocks of two machines may be apart.</summary>
+    public static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
+
     /// <summary>HS256 key (env SENTINEL_JWT_KEY), at least 32 bytes.</summary>
     public string JwtKey { get; set; } = string.Empty;
 
@@ -255,8 +264,8 @@ public static class AuthSetup
                 o.JwtKey = configuration["SENTINEL_JWT_KEY"] ?? configuration["Sentinel:Auth:JwtKey"] ?? string.Empty;
                 o.PipelineToken = configuration["SENTINEL_PIPELINE_TOKEN"] ?? configuration["Sentinel:Auth:PipelineToken"] ?? string.Empty;
             })
-            .Validate(o => Encoding.UTF8.GetByteCount(o.JwtKey) >= 32, "SENTINEL_JWT_KEY must be at least 32 bytes.")
-            .Validate(o => o.PipelineToken.Length is 0 or >= 16, "SENTINEL_PIPELINE_TOKEN must be at least 16 characters.")
+            .Validate(o => Encoding.UTF8.GetByteCount(o.JwtKey) >= AuthOptions.MinJwtKeyBytes, $"SENTINEL_JWT_KEY must be at least {AuthOptions.MinJwtKeyBytes} bytes.")
+            .Validate(o => o.PipelineToken.Length is 0 or >= AuthOptions.MinSharedTokenLength, $"SENTINEL_PIPELINE_TOKEN must be at least {AuthOptions.MinSharedTokenLength} characters.")
             .ValidateOnStart();
         services.AddSingleton<JwtTokenIssuer>();
         services.AddSingleton<UserConnections>();
@@ -276,7 +285,7 @@ public static class AuthSetup
                     ValidAudience = AuthOptions.Audience,
                     IssuerSigningKey = auth.Value.SigningKey(),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
-                    ClockSkew = TimeSpan.FromSeconds(30),
+                    ClockSkew = AuthOptions.ClockSkew,
                     NameClaimType = "name",
                     RoleClaimType = "role",
                 };

@@ -14,6 +14,7 @@ public sealed partial class RemediationAgent : AgentBase
 {
     private const int rpoFileLimit = 12_000;
     private const int evtFeedbackLimit = 6;
+    private const int evtFeedbackChars = 4000;
 
     private readonly IRepositoryReader _rpoReader;
 
@@ -60,7 +61,7 @@ public sealed partial class RemediationAgent : AgentBase
             .Where(e => EvidenceSources.Feedback.Contains(e.Source))
             .OrderByDescending(e => e.ObservedAt)
             .Take(evtFeedbackLimit)
-            .Select(e => $"- [{e.Source}] {Truncate(e.Content, 4000)}")
+            .Select(e => $"- [{e.Source}] {Truncate(e.Content, evtFeedbackChars)}")
             .ToList();
 
         var llmPrompt = RenderPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] }, new Dictionary<string, string>

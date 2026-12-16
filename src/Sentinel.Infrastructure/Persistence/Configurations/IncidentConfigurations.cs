@@ -14,15 +14,17 @@ internal sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         b.Property(x => x.Id).UuidKey();
         b.Property(x => x.Key).HasMaxLength(30).IsRequired();
         b.HasIndex(x => x.Key).IsUnique();
-        b.Property(x => x.Title).HasMaxLength(300).IsRequired();
+        b.Property(x => x.Title).HasMaxLength(FieldLimits.IncidentTitle).IsRequired();
         b.Property(x => x.Severity).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<Incident, Severity>("Incidents", nameof(Incident.Severity));
         b.Property(x => x.State).HasConversion<string>().HasMaxLength(40);
         b.EnumAsText<Incident, IncidentState>("Incidents", nameof(Incident.State));
         b.Property(x => x.FailedDeliveryState).HasConversion<string>().HasMaxLength(40);
-        b.Property(x => x.Fingerprint).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Fingerprint).HasMaxLength(FieldLimits.Fingerprint).IsRequired();
         b.HasIndex(x => x.Fingerprint);
         b.HasIndex(x => new { x.State, x.StartedAt });
+        // PL-24: the unfiltered list (Overview, History) reads the newest page without sorting the table.
+        b.HasIndex(x => x.StartedAt).IsDescending();
 
         // Optimistic concurrency token (PL-04, deep-end O2 fencing). An explicit column, not xmin: the event publisher's
         // LastSequence bump (O3) is not a state change and must not make the orchestrator's own copy look stale.
@@ -94,7 +96,7 @@ internal sealed class AgentRunConfiguration : IEntityTypeConfiguration<AgentRun>
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).UuidKey();
         b.Property(x => x.Agent).HasMaxLength(100).IsRequired();
-        b.Property(x => x.Model).HasMaxLength(100).IsRequired();
+        b.Property(x => x.Model).HasMaxLength(FieldLimits.ModelName).IsRequired();
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<AgentRun, AgentRunStatus>("AgentRuns", nameof(AgentRun.Status));
         b.Property(x => x.Input).Jsonb();
@@ -145,10 +147,10 @@ internal sealed class RemediationConfiguration : IEntityTypeConfiguration<Remedi
         b.HasIndex(x => x.BranchName);
         // PL-15: merge commit of the fix PR, so payments-cd runs (head_sha = merge commit) link back. Shadow property:
         // no change to the shared Domain entity.
-        b.Property<string?>(MergeCommitShaColumn).HasMaxLength(40);
+        b.Property<string?>(MergeCommitShaColumn).HasMaxLength(FieldLimits.CommitSha);
         b.HasIndex(MergeCommitShaColumn);
         // PL-18: rollbacks are remediations of Kind Rollback; their target lives in shadow columns.
-        b.Property<string?>(RollbackEnvironmentColumn).HasMaxLength(20);
+        b.Property<string?>(RollbackEnvironmentColumn).HasMaxLength(FieldLimits.EnvironmentName);
         b.Property<Guid?>(RollbackTargetDeploymentIdColumn);
         b.HasOne<Deployment>().WithMany().HasForeignKey(RollbackTargetDeploymentIdColumn).OnDelete(DeleteBehavior.Restrict);
         b.Property<DateTimeOffset?>(RollbackDispatchedAtColumn);
@@ -181,7 +183,7 @@ internal sealed class ApprovalConfiguration : IEntityTypeConfiguration<Approval>
         b.Property(x => x.Id).UuidKey();
         b.Property(x => x.Decision).HasConversion<string>().HasMaxLength(20);
         b.EnumAsText<Approval, ApprovalDecision>("Approvals", nameof(Approval.Decision));
-        b.Property(x => x.Reason).HasMaxLength(2000);
+        b.Property(x => x.Reason).HasMaxLength(FieldLimits.DecisionText);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         // PL-18 (PL-T40): exactly one decision per remediation, even when two approvers race.
         b.HasIndex(x => x.RemediationId).IsUnique();

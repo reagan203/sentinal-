@@ -41,7 +41,7 @@ public sealed class IncidentOrchestratorTests
     [InlineData(IncidentState.Remediating)]
     public async Task CodeStep_ServiceWithoutRepository_EscalatesWithoutCallingTheAgent(IncidentState state)
     {
-        var h = new OrchestrationHarness(new OrchestrationOptions { cfgServiceName = "orders-api", cfgRepositoryId = "" });
+        var h = new OrchestrationHarness(services: new DemoService("orders-api", repositoryId: ""));
         var id = await h.NewIncidentAsync(state);
         await h.RunAsync(id);
 
@@ -84,7 +84,7 @@ public sealed class IncidentOrchestratorTests
         rem.ValidationRuns.ShouldHaveSingleItem().Outcome.ShouldBe(ValidationOutcome.Passed);
         h.Events.OfType(IncidentEventTypes.ApprovalRequired).ShouldHaveSingleItem();
         h.Events.OfType(IncidentEventTypes.RemediationGenerated).ShouldHaveSingleItem();
-        h.Sandbox.Requests.ShouldHaveSingleItem().RepositoryId.ShouldBe(h.Options.cfgRepositoryId);
+        h.Sandbox.Requests.ShouldHaveSingleItem().RepositoryId.ShouldBe(DemoService.RepositoryId);
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public sealed class IncidentOrchestratorTests
         var h = new OrchestrationHarness();
         var id = await h.AwaitingApprovalAsync();
         await h.ApproveAsync(id);
-        await h.PipelineAsync(id, h.Options.cfgCiWorkflow, PipelineRunStatus.InProgress, null);
+        await h.PipelineAsync(id, DemoService.CiWorkflow, PipelineRunStatus.InProgress, null);
         h.State(id).ShouldBe(IncidentState.CIRunning);
         await h.CiAsync(id, PipelineConclusion.Success);
         await h.CiAsync(id, PipelineConclusion.Success);
@@ -382,7 +382,7 @@ public sealed class IncidentOrchestratorTests
         var h = new OrchestrationHarness();
         var id = await h.AwaitingApprovalAsync();
         await h.ApproveAsync(id);
-        await h.PipelineAsync(id, h.Options.cfgCiWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Failure, "lint");
+        await h.PipelineAsync(id, DemoService.CiWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Failure, "lint");
         h.State(id).ShouldBe(IncidentState.PullRequestOpened);
     }
 
@@ -472,7 +472,7 @@ public sealed class IncidentOrchestratorTests
         await h.CiAsync(id, PipelineConclusion.Success);
         await h.DeployAsync(id, "staging");
         await h.RunAsync(id);
-        await h.PipelineAsync(id, h.Options.cfgCdWorkflow, PipelineRunStatus.InProgress, null, h.Options.cfgProductionJob);
+        await h.PipelineAsync(id, DemoService.CdWorkflow, PipelineRunStatus.InProgress, null, h.Options.cfgProductionJob);
         await h.DeployAsync(id, "production");
         h.Verifier.Then(VerificationResultKind.Failed);
         await h.RunAsync(id);

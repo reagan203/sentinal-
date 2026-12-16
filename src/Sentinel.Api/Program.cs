@@ -23,9 +23,9 @@ using Sentinel.Infrastructure.Observability;
 
 // Container healthcheck (PL-13): the chiseled image has no shell or curl, so the app probes itself.
 // `dotnet Sentinel.Api.dll healthcheck [url]` exits 0 when /health answers 200. Runs before any host is built.
-if (args.Length > 0 && string.Equals(args[0], "healthcheck", StringComparison.OrdinalIgnoreCase))
+if (HealthProbe.IsRequested(args))
 {
-    return await HealthProbe.RunAsync(args.Length > 1 ? args[1] : "http://localhost:8080/health");
+    return await HealthProbe.RunAsync(args, "http://localhost:8080/health");
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -60,7 +60,7 @@ if (adapters.Events == AdapterMode.Real)
 
 builder.Services.AddOptions<IngestOptions>()
     .Bind(builder.Configuration.GetSection(IngestOptions.SectionName))
-    .Validate(o => o.CollectorToken.Length == 0 || o.CollectorToken.Length >= 16, "Sentinel:Ingest:CollectorToken must be at least 16 characters.")
+    .Validate(o => o.CollectorToken.Length is 0 or >= AuthOptions.MinSharedTokenLength, $"Sentinel:Ingest:CollectorToken must be at least {AuthOptions.MinSharedTokenLength} characters.")
     .ValidateOnStart();
 builder.Services.AddSentinelAuth(builder.Configuration);
 builder.AddSentinelHardening(); // PL-19: rate limits, body limits, CORS

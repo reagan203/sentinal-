@@ -5,6 +5,7 @@ using Npgsql;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.GitHub;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Persistence.Configurations;
@@ -31,6 +32,9 @@ public sealed class ApprovalCommands(
     IClock clock)
 {
     public const int MinRejectReasonLength = 10;
+
+    /// <summary>A branch has one pull request; a few rows are read in case an older one is unreadable.</summary>
+    private const int PullRequestsPerBranch = 5;
     public static readonly TimeSpan IdempotencyWindow = TimeSpan.FromMinutes(10);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -66,8 +70,8 @@ public sealed class ApprovalCommands(
         {
             var branchJson = JsonSerializer.Serialize(new { branch });
             var stored = await db.IdempotencyKeys.AsNoTracking()
-                .Where(k => k.Operation == "OpenPullRequest" && EF.Functions.JsonContains(k.Result, branchJson))
-                .OrderByDescending(k => k.CreatedAt).Select(k => k.Result).Take(5).ToListAsync(ct);
+                .Where(k => k.Operation == GitHubPipelineGateway.OpenPullRequestOperation && EF.Functions.JsonContains(k.Result, branchJson))
+                .OrderByDescending(k => k.CreatedAt).Select(k => k.Result).Take(PullRequestsPerBranch).ToListAsync(ct);
             pr = stored.Select(ParsePullRequest).FirstOrDefault(p => p is not null && p.Branch == branch);
         }
 
@@ -209,7 +213,7 @@ public sealed class ApprovalCommands(
             await gateway.DispatchWorkflowAsync(repository?.ToString(), workflow, new Dictionary<string, string>
             {
                 ["image_tag"] = tag,
-                ["environment"] = row.Environment ?? "production",
+                ["environment"] = row.Environment ?? EnvironmentNames.Production,
                 ["incident_key"] = row.Key,
                 ["idempotency_key"] = $"{GitHubPayloadParser.RollbackKeyPrefix}{rollbackId}",
             }, ct);
@@ -296,7 +300,7 @@ public sealed class ApprovalCommands(
             Type = IncidentEventTypes.ApprovalRecorded,
             Payload = JsonSerializer.Serialize(new
             {
-                approvalId = approval.Id, decision = decision.ToString(), userId, reason = reason is { Length: > 500 } ? reason[..500] : reason,
+                approvalId = approval.Id, decision = decision.ToString(), userId, reason = reason?.Truncate(FieldLimits.EventText),
             }),
         }, ct);
         return ToDto(approval);

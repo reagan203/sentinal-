@@ -71,13 +71,13 @@ public sealed partial class PipelineEventProcessor(
                 }
             }
 
-            if (GitHubPayloadParser.ParseMerged(deliveryId, delivery.Event, doc.RootElement, options.Value.FixBranchPrefix, delivery.ReceivedAt) is { } merged
+            if (GitHubPayloadParser.ParseMerged(deliveryId, delivery.Event, doc.RootElement, FixBranches.Prefix, delivery.ReceivedAt) is { } merged
                 && await RecordMergeAsync(merged, ct))
             {
                 status = WebhookDeliveryStatus.Processed;
             }
 
-            if (GitHubPayloadParser.ParseAbandoned(deliveryId, delivery.Event, doc.RootElement, options.Value.FixBranchPrefix, delivery.ReceivedAt) is { } abandoned
+            if (GitHubPayloadParser.ParseAbandoned(deliveryId, delivery.Event, doc.RootElement, FixBranches.Prefix, delivery.ReceivedAt) is { } abandoned
                 && await ReportAbandonedAsync(abandoned, ct))
             {
                 status = WebhookDeliveryStatus.Processed;
@@ -207,7 +207,7 @@ public sealed partial class PipelineEventProcessor(
     }
 
     internal static bool IsRedelivery(string storedDelivery, PipelineRunStatus storedStatus, PipelineConclusion? storedConclusion, PipelineObservation o) =>
-        string.Equals(storedDelivery, Truncate(o.DeliveryId, 100), StringComparison.Ordinal) && storedStatus == o.Status && storedConclusion == o.Conclusion;
+        string.Equals(storedDelivery, o.DeliveryId.Truncate(FieldLimits.DeliveryId), StringComparison.Ordinal) && storedStatus == o.Status && storedConclusion == o.Conclusion;
 
     private async Task NotifyAsync(PipelineObservation o, Guid rowId, Guid? remediationId, Guid? incidentId, CancellationToken ct)
     {
@@ -220,7 +220,7 @@ public sealed partial class PipelineEventProcessor(
                 job = o.Job,
                 status = o.Status.ToString(),
                 conclusion = o.Conclusion?.ToString(),
-                url = o.Url.Length > 500 ? o.Url[..500] : o.Url,
+                url = o.Url.Truncate(FieldLimits.Url),
             });
             await events.PublishAsync(new IncidentEvent { IncidentId = incident, Type = IncidentEventTypes.PipelineStageChanged, Payload = payload }, ct);
         }
@@ -245,14 +245,15 @@ public sealed partial class PipelineEventProcessor(
             return false;
         }
 
+        var limits = options.Value;
+        var oldest = clock.UtcNow - limits.PollGiveUpAfter;
         List<(long RunId, string? Repository)> runs;
         await using (var db = await contexts.CreateDbContextAsync(ct))
         {
-            runs = (await db.Set<PipelineRun>()
-                    .Where(r => r.Status != PipelineRunStatus.Completed && r.ExternalRunId > 0)
+            runs = (await Unfinished(db, oldest)
                     .GroupBy(r => r.ExternalRunId)
                     .Select(g => new { RunId = g.Key, Repository = g.Max(r => EF.Property<string?>(r, PipelineRunConfiguration.RepositoryColumn)) })
-                    .OrderBy(r => r.RunId).Take(20).ToListAsync(ct))
+                    .OrderByDescending(r => r.RunId).Take(limits.PollBatchSize).ToListAsync(ct))
                 .ConvertAll(r => (r.RunId, r.Repository));
         }
 
@@ -278,8 +279,12 @@ public sealed partial class PipelineEventProcessor(
         }
 
         await using var check = await contexts.CreateDbContextAsync(ct);
-        return await check.Set<PipelineRun>().AnyAsync(r => r.Status != PipelineRunStatus.Completed && r.ExternalRunId > 0, ct);
+        return await Unfinished(check, oldest).AnyAsync(ct);
     }
+
+    /// <summary>Tracked runs GitHub may still change. One that never started is always worth another look.</summary>
+    private static IQueryable<PipelineRun> Unfinished(SentinelDbContext db, DateTimeOffset oldest) => db.Set<PipelineRun>().AsNoTracking()
+        .Where(r => r.Status != PipelineRunStatus.Completed && r.ExternalRunId > 0 && (r.StartedAt == null || r.StartedAt > oldest));
 
     /// <summary>Makes sure one pipeline.poll chain exists while polling is active. Serialised across processes.</summary>
     public async Task EnsurePollScheduledAsync(CancellationToken ct)
@@ -415,7 +420,7 @@ public sealed partial class PipelineEventProcessor(
         """;
 
     private static void BindRepository(NpgsqlCommand cmd, string? repository) =>
-        cmd.Parameters.Add(new NpgsqlParameter("repository", NpgsqlDbType.Varchar) { Value = (object?)(repository is null ? null : Truncate(repository, 201)) ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("repository", NpgsqlDbType.Varchar) { Value = (object?)repository?.Truncate(FieldLimits.RepositoryFullName) ?? DBNull.Value });
 
     /// <summary>
     /// By another row of the same run (poll results carry nothing else, and a rollback's jobs run on the same commit as the
@@ -462,17 +467,16 @@ public sealed partial class PipelineEventProcessor(
         cmd.Parameters.AddWithValue("attempt", o.Attempt);
         cmd.Parameters.Add(new NpgsqlParameter("remediation", NpgsqlDbType.Uuid) { Value = (object?)remediationId ?? DBNull.Value });
         cmd.Parameters.AddWithValue("run", o.RunId);
-        cmd.Parameters.AddWithValue("delivery", Truncate(o.DeliveryId, 100));
-        cmd.Parameters.AddWithValue("workflow", Truncate(o.Workflow, 100));
-        cmd.Parameters.Add(new NpgsqlParameter("job", NpgsqlDbType.Varchar) { Value = (object?)(o.Job is null ? null : Truncate(o.Job, 100)) ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("delivery", o.DeliveryId.Truncate(FieldLimits.DeliveryId));
+        cmd.Parameters.AddWithValue("workflow", o.Workflow.Truncate(FieldLimits.Workflow));
+        cmd.Parameters.Add(new NpgsqlParameter("job", NpgsqlDbType.Varchar) { Value = (object?)o.Job?.Truncate(FieldLimits.Workflow) ?? DBNull.Value });
         cmd.Parameters.AddWithValue("status", o.Status.ToString());
         cmd.Parameters.Add(new NpgsqlParameter("conclusion", NpgsqlDbType.Varchar) { Value = (object?)o.Conclusion?.ToString() ?? DBNull.Value });
-        cmd.Parameters.AddWithValue("url", Truncate(o.Url, 500));
+        cmd.Parameters.AddWithValue("url", o.Url.Truncate(FieldLimits.Url));
         cmd.Parameters.Add(new NpgsqlParameter("started", NpgsqlDbType.TimestampTz) { Value = (object?)startedAt?.ToUniversalTime() ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("completed", NpgsqlDbType.TimestampTz) { Value = (object?)completedAt?.ToUniversalTime() ?? DBNull.Value });
     }
 
-    private static string Truncate(string value, int max) => value.Length > max ? value[..max] : value;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pipeline {Workflow} run {RunId} job {Job} -> {Status} ({Conclusion})")]
     private static partial void LogChanged(ILogger logger, long runId, string workflow, string job, string status, string conclusion);

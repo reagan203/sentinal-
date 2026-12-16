@@ -132,7 +132,7 @@ public sealed class OrchestrationHarness
 
     private readonly IServiceDirectory? _services;
 
-    /// <param name="services">Replaces the directory that answers from the options.</param>
+    /// <param name="services">Replaces <see cref="DemoService"/>.</param>
     public OrchestrationHarness(OrchestrationOptions? options = null, IServiceDirectory? services = null)
     {
         _services = services;
@@ -170,7 +170,7 @@ public sealed class OrchestrationHarness
     public IncidentOrchestrator Build(IEnumerable<IIncidentAgent>? agents = null) => Sut = new IncidentOrchestrator(
         Store, Events, Jobs, agents ?? [Investigation, Diagnosis, CodeAnalysis, Remediation],
         Sandbox, Gateway, Verifier, Directory, Directory,
-        _services ?? new ConfiguredServiceDirectory(Microsoft.Extensions.Options.Options.Create(Options)),
+        _services ?? new DemoService(),
         Meter,
         Clock, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<IncidentOrchestrator>.Instance, Rollbacks);
 
@@ -220,7 +220,7 @@ public sealed class OrchestrationHarness
             "https://github.com/acme/payments/actions/runs/99", "sentinel/fix", remediationId ?? Latest(id).Id, Clock.UtcNow), CancellationToken.None);
 
     public Task CiAsync(Guid id, PipelineConclusion conclusion) =>
-        PipelineAsync(id, Options.cfgCiWorkflow, PipelineRunStatus.Completed, conclusion);
+        PipelineAsync(id, DemoService.CiWorkflow, PipelineRunStatus.Completed, conclusion);
 
     public async Task<DeploymentFacts> DeployAsync(Guid id, string environment, DeploymentType type = DeploymentType.Fix)
     {
@@ -236,7 +236,7 @@ public sealed class OrchestrationHarness
         await CiAsync(id, PipelineConclusion.Success);
         await DeployAsync(id, "staging");
         await RunAsync(id);
-        await PipelineAsync(id, Options.cfgCdWorkflow, PipelineRunStatus.InProgress, null, Options.cfgProductionJob);
+        await PipelineAsync(id, DemoService.CdWorkflow, PipelineRunStatus.InProgress, null, Options.cfgProductionJob);
         await DeployAsync(id, "production");
         await RunAsync(id);
         return id;
