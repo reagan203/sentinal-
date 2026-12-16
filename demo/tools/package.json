@@ -1,0 +1,10 @@
+{
+  "name": "sentinel-demo-tools",
+  "private": true,
+  "type": "module",
+  "description": "Sentinel demo load, leak toggle and k6 stop tools (UI-14). No runtime dependencies.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
+    "check": "node --check load.js && node --check lib/load-config.js"
+  }
+}
