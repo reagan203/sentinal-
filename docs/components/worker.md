@@ -10,7 +10,7 @@
 | `src/Sentinel.Infrastructure/Jobs/JobContext.cs` | `IJobHandler`, `JobContext`, `AmbientJob` |
 | `src/Sentinel.Worker/JobRunner.cs` | The loop: N slots, heartbeat, fencing, retries, graceful shutdown |
 | `src/Sentinel.Worker/StartupGate.cs` | Waits for a migrated database before the first claim (R4) |
-| `src/Sentinel.Worker/Jobs/*` | `incident.run`, `telemetry.prune`, `dev.sleep` (Development only), placeholder orchestrator |
+| `src/Sentinel.Worker/Jobs/*` | `incident.run`, `telemetry.prune`, `dev.sleep` (Development only) |
 | `src/Sentinel.Api/Controllers/DevJobsController.cs` | `POST /api/v1/dev/jobs` (Development only) |
 | `scripts/kill-worker-test.ps1` | Kills a worker mid-job and shows another worker finishing it |
 
@@ -74,7 +74,7 @@ stateDiagram-v2
 A timer is a job with a future `NotBefore`. Never use `Task.Delay` to wait minutes. A restart loses nothing,
 because the row is in Postgres.
 
-**For Dev 2's orchestrator:** call `IJobScheduler.EnqueueAsync(JobKinds.IncidentRun, incidentId, payload, notBefore, ct)`
+The orchestrator calls `IJobScheduler.EnqueueAsync(JobKinds.IncidentRun, incidentId, payload, notBefore, ct)`
 from inside the running `incident.run` job. Because only one active job may exist per incident, a plain insert
 would just return the running job's own id. The scheduler detects this case (same incident as the job running on
 this async flow, `AmbientJob`) and records the call as a **continuation**:
@@ -106,7 +106,7 @@ services.TryAddEnumerable(ServiceDescriptor.Scoped<IJobHandler, MyHandler>());
 
 | Kind | What it does |
 |---|---|
-| `incident.run` | `IOrchestrator.StartInvestigationAsync(incidentId)`. Until Dev 2 registers the real orchestrator (AI-02), `PlaceholderOrchestrator` logs the call. Register yours before or after `AddSentinelWorker`: the placeholder is added with `TryAdd`. |
+| `incident.run` | `IOrchestrator.StartInvestigationAsync(incidentId)`. `IncidentOrchestrator` is always registered; `Sentinel:Adapters:Llm` decides whether its agents replay recorded responses (`Fake`) or call a model (`Real`). |
 | `telemetry.prune` | Deletes `TelemetryLogs` / `TelemetrySpans` older than 6 h in batches of 5,000 with a 200 ms pause between batches (R3), then schedules itself 10 minutes later. One chain is seeded at worker start, under an advisory lock. |
 | `dev.sleep` | Development only: sleeps `payload.seconds`. Used by the kill script. |
 

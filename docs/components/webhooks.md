@@ -91,9 +91,11 @@ A failed, cancelled or timed-out deployment or rollback run moves the incident t
 - `pipeline.poll` runs every `Sentinel:Pipeline:PollInterval` (5 s) while any tracked run is not completed. It
   stops scheduling itself when everything is completed.
 - The chain starts when an open run is first recorded, and again at worker start.
-- For each open run (at most 20 per tick) it calls `IPipelineGateway.GetRunAsync`. It feeds the run and its jobs
+- For each open run (the newest `Sentinel:Pipeline:PollBatchSize` per tick, 20 by default) it calls `IPipelineGateway.GetRunAsync`. It feeds the run and its jobs
   through the same processor with synthetic delivery ids `poll:{runId}:{attempt}:{job|-}:{status}:{conclusion}`. Webhooks
   and polling therefore converge: whichever arrives first moves the row, and the other is a no-op.
+- A run that started longer ago than `Sentinel:Pipeline:PollGiveUpAfter` is no longer asked about. The default is 35
+  days, GitHub's own limit for a run, so a slow production approval is never cut off.
 - It is active only when `Sentinel:Pipeline:PollingEnabled = true` (the default) and
   `Sentinel:Adapters:Pipeline = Real`. The simulated gateway knows nothing about real run ids.
 

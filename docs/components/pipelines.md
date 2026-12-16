@@ -110,11 +110,11 @@ The gate is real since PL-16. `src/Sentinel.Api/Controllers/DeploymentsControlle
 - The worker stores the Passed or Failed verdict it acts on as well (`RecordingDeploymentVerifier`), so a release is
   verified, and can be rolled back to, without anyone opening the Deployments screen.
 
-**Fake verifier until Dev 2's AI-12 lands.** `Sentinel:Adapters:Verifier = Fake` registers
+**Real and simulated verifier.** With `Sentinel:Adapters:Verifier = Real` both the API and the worker compare the
+telemetry before and after the deployment (`DeploymentVerifier`). With `Fake` they use
 `SimulatedDeploymentVerifier`. It reads the deployment from the database and answers Pending for
 `Sentinel:FakeVerifier:PendingSeconds` (default 20) after the report, then `Sentinel:FakeVerifier:Result`
-(`Passed`, `Failed` or `Inconclusive`, default Passed). Reasons start with `[simulated]`. When Dev 2 registers the
-real verifier, set `Verifier = Real`.
+(`Passed`, `Failed` or `Inconclusive`, default Passed). Reasons start with `[simulated]`.
 
 ```powershell
 $env:Sentinel__FakeVerifier__Result = "Failed"; dotnet run --project src/Sentinel.Api
