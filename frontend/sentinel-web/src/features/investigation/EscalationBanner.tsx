@@ -1,19 +1,18 @@
 import { TriangleAlert } from 'lucide-react'
 import { formatDateTime } from '@/lib/format'
 import { stateLabel } from '@/lib/incident-state'
+import { splitLinks } from '@/lib/links'
 import type { Escalation } from './timeline'
 
-const GITHUB_URL = /(https:\/\/github\.com\/[\w./-]*\w)/
-
-/** A failed deployment's reason names its run in GitHub: the place to re-run it. */
+/** A failed deployment's reason names its run, on GitHub or the company's own server: the place to re-run it. */
 function withLinks(text: string) {
-  return text.split(GITHUB_URL).map((part, index) =>
-    index % 2 === 1 ? (
-      <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
-        {part}
+  return splitLinks(text).map((part, index) =>
+    part.href ? (
+      <a key={index} href={part.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+        {part.text}
       </a>
     ) : (
-      part
+      part.text
     ),
   )
 }

@@ -2,7 +2,8 @@ import { ExternalLink } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import QueryPanel from '../../components/QueryPanel'
-import { isWaitingForApproval, safeHttpsUrl, stageStatus, type Stage } from './pipeline'
+import { safeHttpsUrl } from '@/lib/links'
+import { isWaitingForApproval, stageStatus, type Stage } from './pipeline'
 
 interface PipelineBodyProps {
   incidentKnown: boolean

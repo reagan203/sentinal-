@@ -472,6 +472,15 @@ describe('escalation', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('PL-24: links a run on the company\'s own server, but never an http address', async () => {
+    const { send } = await renderLive()
+    const run = 'https://git.acme.example/payments/actions/runs/7'
+    await send(escalated(1, `Failed, see ${run}. Mirror: http://git.acme.example/7`))
+    const links = within(screen.getByRole('alert')).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([run])
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
   it('removes the banner once the incident is closed', async () => {
     const { send } = await renderLive()
     await send(escalated(1))
