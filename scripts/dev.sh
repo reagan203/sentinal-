@@ -21,10 +21,10 @@ wait_stack() {
   until compose ps --format '{{.Service}} {{.Health}}' postgres | grep -q healthy; do
     [ $SECONDS -lt $deadline ] || { echo "Timed out waiting for postgres" >&2; exit 1; }; sleep 2
   done; echo "postgres healthy"
-  until curl -fsS http://localhost:13133 >/dev/null 2>&1; do
+  until curl -fsS "http://127.0.0.1:${COLLECTOR_HEALTH_PORT:-13133}" >/dev/null 2>&1; do
     [ $SECONDS -lt $deadline ] || { echo "Timed out waiting for otel-collector" >&2; exit 1; }; sleep 2
   done; echo "otel-collector healthy"
-  until curl -fsS http://localhost:9090/-/ready >/dev/null 2>&1; do
+  until curl -fsS "http://127.0.0.1:${PROMETHEUS_PORT:-9090}/-/ready" >/dev/null 2>&1; do
     [ $SECONDS -lt $deadline ] || { echo "Timed out waiting for prometheus" >&2; exit 1; }; sleep 2
   done; echo "prometheus healthy"
 }

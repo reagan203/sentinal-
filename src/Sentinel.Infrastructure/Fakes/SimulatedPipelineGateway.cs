@@ -30,7 +30,9 @@ public sealed class SimulatedPipelineOptions
 
 /// <summary>
 /// Simulated GitHub: PRs start at #57 and are idempotent per branch; every run walks
-/// Queued -> InProgress -> Completed(Success) on timed stages measured with IClock. With an
+/// Queued -> InProgress -> Completed(Success) on timed stages measured with IClock. Run ids start at the clock's Unix
+/// milliseconds: PipelineRuns and Deployments are keyed by run id and outlive this process, so a fixed start would
+/// reuse stored ids after a restart and every event of the new runs would be dropped as already seen. With an
 /// <see cref="IPipelineSimulation"/> (the worker), a new PR or dispatch also starts the simulated delivery.
 /// </summary>
 public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPipelineOptions> options, IPipelineSimulation? simulation = null)
@@ -41,7 +43,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
     private readonly ConcurrentDictionary<string, long> _dispatches = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private int _nextPr = 57;
-    private long _nextRun = 1188233;
+    private long _nextRun = clock.UtcNow.ToUnixTimeMilliseconds();
 
     public IReadOnlyList<(string Workflow, IReadOnlyDictionary<string, string> Inputs)> Dispatched => _dispatched.ToList();
     private readonly ConcurrentQueue<(string, IReadOnlyDictionary<string, string>)> _dispatched = new();

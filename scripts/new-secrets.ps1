@@ -27,6 +27,7 @@ $seedPassword = 'Sn-' + (New-Secret 12) + '!1'
     "SENTINEL_PIPELINE_TOKEN=$(New-Secret 32)"
     "SENTINEL_SEED_PASSWORD=$seedPassword"
     "SENTINEL_GITHUB_WEBHOOK_SECRET=$(New-Secret 32)"
+    "PAYMENTS_ADMIN_TOKEN=$(New-Secret 24)"
 ) | Write-Output
 Write-Host ''
 Write-Host 'Paste these into .env. Also update: the GitHub App webhook secret (if you changed it) and the' -ForegroundColor Yellow

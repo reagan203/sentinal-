@@ -3,7 +3,7 @@
   Prints per-job durations of the last N payments-cd runs (PL-19, NFR-P5 revised by deep-end S8: <= 4 min).
 .DESCRIPTION
   "Pipeline" = first job start to last job end, minus the time production waited for its reviewer. Needs gh logged
-  in with read access to the repo. Set SENTINEL_REPO to use another repo than reagan203/sentinal-.
+  in with read access to the repo. Set SENTINEL_REPO to use another repo than the origin remote.
 .EXAMPLE
   .\scripts\measure-pipeline.ps1 -Last 3
 #>
@@ -13,7 +13,8 @@ param(
     [int]$BudgetSeconds = 240
 )
 $ErrorActionPreference = 'Stop'
-$Repo = if ($env:SENTINEL_REPO) { $env:SENTINEL_REPO } else { 'reagan203/sentinal-' }
+. (Join-Path $PSScriptRoot 'lib/repo.ps1')
+$Repo = Get-SentinelRepo
 
 function Get-Seconds($from, $to) {
     if (-not $from -or -not $to) { return $null }

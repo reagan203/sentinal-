@@ -26,7 +26,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
-$Repo = if ($env:SENTINEL_REPO) { $env:SENTINEL_REPO } else { 'reagan203/sentinal-' }
+. (Join-Path $PSScriptRoot 'lib/repo.ps1')
+$Repo = Get-SentinelRepo
 $EnvPath = if ([IO.Path]::IsPathRooted($EnvFile)) { $EnvFile } else { Join-Path $Root $EnvFile }
 if (-not (Test-Path $EnvPath)) { throw "No $EnvPath. Run .\scripts\up-all.ps1 once first." }
 foreach ($line in Get-Content $EnvPath) {
@@ -34,7 +35,12 @@ foreach ($line in Get-Content $EnvPath) {
     $name, $value = $line -split '=', 2
     if (-not [Environment]::GetEnvironmentVariable($name.Trim(), 'Process')) { [Environment]::SetEnvironmentVariable($name.Trim(), $value.Trim(), 'Process') }
 }
-$ApiUrl = if ($env:SENTINEL_URL) { $env:SENTINEL_URL } else { 'http://localhost:8080' }
+function Get-Port([string]$Name, [int]$Default) { $v = [Environment]::GetEnvironmentVariable($Name, 'Process'); if ($v) { $v } else { $Default } }
+$ApiUrl = if ($env:SENTINEL_URL) { $env:SENTINEL_URL } else { "http://127.0.0.1:$(Get-Port SENTINEL_API_PORT 8080)" }
+$WebUrl = "http://127.0.0.1:$(Get-Port SENTINEL_WEB_PORT 5173)"
+$PrometheusUrl = "http://127.0.0.1:$(Get-Port PROMETHEUS_PORT 9090)"
+$CollectorUrl = "http://127.0.0.1:$(Get-Port COLLECTOR_HEALTH_PORT 13133)"
+$Payments = @(@{ Name = 'staging'; Port = (Get-Port PAYMENTS_STAGING_PORT 5101) }, @{ Name = 'production'; Port = (Get-Port PAYMENTS_PRODUCTION_PORT 5201) })
 $Sentinel = @('compose', '-f', (Join-Path $Root 'deploy/compose.sentinel.yml'), '--env-file', $EnvPath)
 $total = [Diagnostics.Stopwatch]::StartNew()
 $timings = [ordered]@{}
@@ -61,11 +67,17 @@ function Test-WorkerReady {
 
 Step 'a) load off, bug toggle off' {
     $tools = Join-Path $Root 'demo/tools'
-    foreach ($script in 'k6-stop.ps1', 'bug-toggle.ps1') {
-        $path = Join-Path $tools $script
-        if (-not (Test-Path $path)) { Write-Host "   $script not found (Dev 3); skipped"; continue }
-        if ($script -eq 'bug-toggle.ps1') { & $path off } else { & $path }
-    }
+    & (Join-Path $tools 'k6-stop.ps1')
+    # Stops new leaks at once; step d then recreates the containers, which gives them a fresh pool.
+    if ($env:PAYMENTS_ADMIN_TOKEN) {
+        $previous = $env:BASE_URL
+        foreach ($p in $Payments) {
+            $env:BASE_URL = "http://127.0.0.1:$($p.Port)"
+            & (Join-Path $tools 'bug-toggle.ps1') off
+            if ($LASTEXITCODE -ne 0) { Write-Host "   no leak toggle on $($p.Name); step d recreates it" }
+        }
+        $env:BASE_URL = $previous
+    } else { Write-Host '   PAYMENTS_ADMIN_TOKEN not set; step d turns the leak off by recreating the containers' }
     Get-Process k6 -ErrorAction SilentlyContinue | Stop-Process -Force
     $env:PAYMENTS_LEAK_CONNECTIONS = 'false'
 }
@@ -109,7 +121,7 @@ Step 'd) staging and production on the last good version' {
         Write-Host "   no verified production deployment yet; using PAYMENTS_GOOD_TAG $tag"
     } else { throw 'No verified production deployment and no PAYMENTS_GOOD_TAG in .env' }
     foreach ($envName in 'staging', 'production') {
-        & (Join-Path $Root 'deploy/deploy.ps1') $envName $tag $version -Pull missing
+        & (Join-Path $Root 'deploy/deploy.ps1') $envName $tag $version -Pull missing -Recreate
         & (Join-Path $Root 'deploy/smoke.ps1') $envName
     }
 }
@@ -132,8 +144,8 @@ Step 'e) restart worker, wait for API and worker' {
 
 Step 'f) flatten Prometheus (EXT)' {
     try {
-        Invoke-WebRequest -Method Post -UseBasicParsing -TimeoutSec 5 -Uri 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]={service_name="payments-api"}' | Out-Null
-        Invoke-WebRequest -Method Post -UseBasicParsing -TimeoutSec 10 -Uri 'http://localhost:9090/api/v1/admin/tsdb/clean_tombstones' | Out-Null
+        Invoke-WebRequest -Method Post -UseBasicParsing -TimeoutSec 5 -Uri ($PrometheusUrl + '/api/v1/admin/tsdb/delete_series?match[]={service_name="payments-api"}') | Out-Null
+        Invoke-WebRequest -Method Post -UseBasicParsing -TimeoutSec 10 -Uri "$PrometheusUrl/api/v1/admin/tsdb/clean_tombstones" | Out-Null
     } catch { Write-Host '   admin API not enabled or Prometheus down; chart keeps the old series' }
 }
 
@@ -147,13 +159,13 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = '', [switch]$Optional
 Check 'API' (Test-Http "$ApiUrl/health/ready") "$ApiUrl/health/ready"
 $worker = if ($Local) { $true } else { Test-WorkerReady }
 Check 'Worker' $worker $(if ($Local) { 'dotnet run (not checked)' } else { '/health/ready: postgres, job loop' })
-Check 'Web' (Test-Http 'http://localhost:5173') 'http://localhost:5173' -Optional
-$targets = try { (Invoke-RestMethod 'http://localhost:9090/api/v1/targets?state=active' -TimeoutSec 3).data.activeTargets } catch { @() }
+Check 'Web' (Test-Http $WebUrl) $WebUrl -Optional
+$targets = try { (Invoke-RestMethod "$PrometheusUrl/api/v1/targets?state=active" -TimeoutSec 3).data.activeTargets } catch { @() }
 $down = @($targets | Where-Object { $_.health -ne 'up' })
 Check 'Prometheus targets' ($targets.Count -gt 0 -and $down.Count -eq 0) "$($targets.Count) active, $($down.Count) down"
-Check 'Collector' (Test-Http 'http://localhost:13133') ':13133'
-foreach ($e in @(@{ Name = 'staging'; Port = 5101 }, @{ Name = 'production'; Port = 5201 })) {
-    $v = try { $r = Invoke-RestMethod "http://localhost:$($e.Port)/version" -TimeoutSec 3; if ($r -is [string]) { $r.Trim() } else { $r.version } } catch { $null }
+Check 'Collector' (Test-Http $CollectorUrl) $CollectorUrl
+foreach ($e in $Payments) {
+    $v = try { $r = Invoke-RestMethod "http://127.0.0.1:$($e.Port)/version" -TimeoutSec 3; if ($r -is [string]) { $r.Trim() } else { $r.version } } catch { $null }
     $expected = if ($production) { $production.productionVersion } else { $env:PAYMENTS_GOOD_VERSION }
     Check $e.Name ($v -and (-not $expected -or $v -eq $expected)) "version $v (expected $expected)"
 }
@@ -167,7 +179,9 @@ Check 'GitHub App' ([bool]$env:SENTINEL_GITHUB_APP_ID -and [bool]$keyPath -and (
 Check 'Webhook path' $true $(if ($env:SENTINEL_WEBHOOK_TUNNEL) { "tunnel $($env:SENTINEL_WEBHOOK_TUNNEL) + polling" } else { 'polling fallback (5 s)' })
 if ($env:LLM_HEALTH_URL) { Check 'LLM provider' (Test-Http $env:LLM_HEALTH_URL 5) $env:LLM_HEALTH_URL }
 else { Check 'LLM provider' $false 'set LLM_HEALTH_URL to Dev 2''s health endpoint' -Optional }
+$ErrorActionPreference = 'Continue'
 docker image inspect sentinel-sandbox-payments:current *> $null
+$ErrorActionPreference = 'Stop'
 Check 'Sandbox image' ($LASTEXITCODE -eq 0) 'sentinel-sandbox-payments:current' -Optional
 
 Write-Host ''

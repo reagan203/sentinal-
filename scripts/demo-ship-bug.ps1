@@ -19,7 +19,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
-$Repo = if ($env:SENTINEL_REPO) { $env:SENTINEL_REPO } else { 'reagan203/sentinal-' }
+. (Join-Path $PSScriptRoot 'lib/repo.ps1')
+$Repo = Get-SentinelRepo
 $patchPath = Join-Path $Root $Patch
 if (-not (Test-Path $patchPath)) { throw "$Patch not found. Dev 3 owns it (demo/tools); it must apply cleanly on current main." }
 

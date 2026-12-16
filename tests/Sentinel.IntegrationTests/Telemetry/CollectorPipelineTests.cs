@@ -26,6 +26,9 @@ public sealed class CollectorPipelineTests(PostgresFixture postgres)
     private const string CollectorImage = "otel/opentelemetry-collector-contrib:0.166.0";
     private const string PrometheusImage = "prom/prometheus:v3.16.0";
 
+    // Not "localhost": it resolves to ::1 first, and Docker Desktop's IPv6 port mapping can accept nothing for 21 s.
+    private const string Loopback = "127.0.0.1";
+
     [Fact]
     [Trait("Id", "PL-T06")]
     [Trait("Category", "Integration")]
@@ -53,7 +56,7 @@ public sealed class CollectorPipelineTests(PostgresFixture postgres)
             """;
         using var http = new HttpClient();
         var sent = Stopwatch.StartNew();
-        using var response = await http.PostAsync($"http://localhost:{collector.GetMappedPublicPort(4318)}/v1/logs",
+        using var response = await http.PostAsync($"http://{Loopback}:{collector.GetMappedPublicPort(4318)}/v1/logs",
             new StringContent(body, Encoding.UTF8, "application/json"), ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
@@ -98,13 +101,13 @@ public sealed class CollectorPipelineTests(PostgresFixture postgres)
             .AddMeter(meter.Name)
             .AddOtlpExporter((exporter, reader) =>
             {
-                exporter.Endpoint = new Uri($"http://localhost:{collector.GetMappedPublicPort(4318)}/v1/metrics");
+                exporter.Endpoint = new Uri($"http://{Loopback}:{collector.GetMappedPublicPort(4318)}/v1/metrics");
                 exporter.Protocol = OtlpExportProtocol.HttpProtobuf;
                 reader.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = 1000;
             })
             .Build();
 
-        using var http = new HttpClient { BaseAddress = new Uri($"http://localhost:{prometheus.GetMappedPublicPort(9090)}") };
+        using var http = new HttpClient { BaseAddress = new Uri($"http://{Loopback}:{prometheus.GetMappedPublicPort(9090)}") };
         string[] queries =
         [
             """http_server_request_duration_seconds_count{service_name="payments-api"}""",

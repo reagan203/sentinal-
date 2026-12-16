@@ -44,8 +44,8 @@ function Wait-Stack {
     $deadline = (Get-Date).AddSeconds(120)
     $checks = [ordered]@{
         'postgres'       = { (docker @Compose ps --format '{{.Service}} {{.Health}}' postgres) -match 'healthy' }
-        'otel-collector' = { Test-Url 'http://localhost:13133' }
-        'prometheus'     = { Test-Url 'http://localhost:9090/-/ready' }
+        'otel-collector' = { Test-Url "http://127.0.0.1:$(if ($env:COLLECTOR_HEALTH_PORT) { $env:COLLECTOR_HEALTH_PORT } else { 13133 })" }
+        'prometheus'     = { Test-Url "http://127.0.0.1:$(if ($env:PROMETHEUS_PORT) { $env:PROMETHEUS_PORT } else { 9090 })/-/ready" }
     }
     foreach ($name in $checks.Keys) {
         while (-not (& $checks[$name])) {

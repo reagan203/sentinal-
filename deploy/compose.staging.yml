@@ -6,7 +6,7 @@ services:
   payments-api:
     image: ghcr.io/${GH_OWNER:?set GH_OWNER}/payments-api:${PAYMENTS_TAG:?set PAYMENTS_TAG}
     ports:
-      - "5101:8080"
+      - "${PAYMENTS_STAGING_PORT:-5101}:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Payments: "Host=payments-db;Port=5432;Database=payments;Username=payments;Password=${PAYMENTS_DB_PASSWORD:-payments-staging}"
@@ -16,13 +16,17 @@ services:
       OTEL_METRIC_EXPORT_INTERVAL: "5000"            # deep-end T1: 5 s, matches the Prometheus scrape
       OTEL_RESOURCE_ATTRIBUTES: "deployment.environment=staging,service.version=${PAYMENTS_VERSION:?set PAYMENTS_VERSION}"
       APP_VERSION: ${PAYMENTS_VERSION}
-      # Dev 3's connection-leak bug toggle. Name to be confirmed with Dev 3 (demo/tools).
-      PAYMENTS_LEAK_CONNECTIONS: ${PAYMENTS_LEAK_CONNECTIONS:-false}
+      APP_COMMIT: ${PAYMENTS_COMMIT:-}
+      # The demo's connection leak (demo/PaymentsApi LeakSwitch). Empty = the release's own default, so the release
+      # shipped by scripts/demo-ship-bug.ps1 really leaks; true or false overrides it (demo-reset sets false).
+      PAYMENTS_LEAK_CONNECTIONS: ${PAYMENTS_LEAK_CONNECTIONS:-}
+      PAYMENTS_LEAK_RATE: ${PAYMENTS_LEAK_RATE:-}
+      # Enables PUT /admin/leak for demo/tools/bug-toggle. Empty keeps the endpoint off (404).
+      PAYMENTS_ADMIN_TOKEN: ${PAYMENTS_ADMIN_TOKEN:-}
     depends_on:
       payments-db:
         condition: service_healthy
     healthcheck:
-      # Assumes the PaymentsApi image has curl; if Dev 3 ships a chiseled image, switch to a self-probe like Sentinel's.
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
       interval: 2s  # PL-19: tight healthchecks keep `up --wait` short
       timeout: 3s
@@ -37,6 +41,9 @@ services:
 
   payments-db:
     image: postgres:16-alpine
+    # Above the app's pool of 100 plus its health pool: the leak must exhaust the app's pool (a 15 s wait, the incident
+    # Sentinel diagnoses), never Postgres itself ("too many clients", an instant and different failure).
+    command: ["postgres", "-c", "max_connections=${PAYMENTS_DB_MAX_CONNECTIONS:-200}"]
     environment:
       POSTGRES_DB: payments
       POSTGRES_USER: payments
