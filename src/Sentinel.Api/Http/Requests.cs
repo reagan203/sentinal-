@@ -1,5 +1,9 @@
+using System.Text.RegularExpressions;
 using FluentValidation;
+using Sentinel.Contracts;
 using Sentinel.Domain;
+using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Sandbox;
 
 namespace Sentinel.Api.Http;
 
@@ -29,7 +33,51 @@ public sealed class CreateProjectRequestValidator : AbstractValidator<CreateProj
 
 public sealed record EnvironmentInput(string Name, string BaseUrl, bool RequiresApproval);
 
-public sealed record CreateServiceRequest(string Name, string Language, IReadOnlyList<EnvironmentInput>? Environments);
+public sealed record CreateServiceRequest(string Name, string Language, IReadOnlyList<EnvironmentInput>? Environments, Guid? RepositoryId, ServiceDeliveryInput? Delivery);
+
+/// <summary>Everything is optional; a field that is left out keeps its value.</summary>
+public sealed record UpdateServiceRequest(string? Language, IReadOnlyList<EnvironmentInput>? Environments, Guid? RepositoryId, ServiceDeliveryInput? Delivery);
+
+/// <summary>
+/// How Sentinel fixes and ships the service (PL-24). Sent as a whole: a field that is left out or empty is cleared, and
+/// Sentinel then only diagnoses the service until the rest is filled in again.
+/// </summary>
+public sealed record ServiceDeliveryInput(string? CodePath, IReadOnlyList<string>? PatchFolders, string? SandboxImage, string? DatabaseConnectionName,
+    string? CiWorkflow, string? CdWorkflow, string? RollbackWorkflow)
+{
+    public ServiceDelivery ToEntity() => new()
+    {
+        CodePath = Clean(CodePath), PatchFolders = [.. (PatchFolders ?? []).Select(f => f.Trim())], SandboxImage = Clean(SandboxImage),
+        DatabaseConnectionName = Clean(DatabaseConnectionName), CiWorkflow = Clean(CiWorkflow), CdWorkflow = Clean(CdWorkflow), RollbackWorkflow = Clean(RollbackWorkflow),
+    };
+
+    internal static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
+
+public sealed partial class ServiceDeliveryInputValidator : AbstractValidator<ServiceDeliveryInput>
+{
+    public ServiceDeliveryInputValidator()
+    {
+        const string folder = "must be a folder inside the repository, such as demo/PaymentsApi: no leading slash, no '..', no hidden folders.";
+        When(x => ServiceDeliveryInput.Clean(x.CodePath) is not null, () => RuleFor(x => x.CodePath)
+            .Must(p => p!.Trim() == CodeProject.Root || CodeProject.IsFolder(p.Trim())).WithMessage("codePath " + folder + " Use . for the repository root."));
+        RuleFor(x => x.PatchFolders).Must(f => f is null || f.Count <= 10).WithMessage("At most 10 patch folders.");
+        RuleForEach(x => x.PatchFolders).Must(f => CodeProject.IsFolder(f?.Trim())).WithMessage("A patch folder " + folder);
+        When(x => ServiceDeliveryInput.Clean(x.SandboxImage) is not null, () => RuleFor(x => x.SandboxImage)
+            .Must(i => SandboxOptions.IsSandboxImage(i!.Trim())).WithMessage($"sandboxImage must be a local image named {SandboxOptions.ImagePrefix}*, built with scripts/build-sandbox-image."));
+        When(x => ServiceDeliveryInput.Clean(x.DatabaseConnectionName) is not null, () => RuleFor(x => x.DatabaseConnectionName)
+            .Must(n => DockerSandboxRunner.IsConnectionName(n!.Trim())).WithMessage("databaseConnectionName must be a ConnectionStrings name: a letter, then letters, digits or _."));
+        When(x => ServiceDeliveryInput.Clean(x.RollbackWorkflow) is not null, () => RuleFor(x => x.RollbackWorkflow)
+            .Must(w => w!.Length <= 100 && WorkflowFilePattern().IsMatch(w.Trim())).WithMessage("rollbackWorkflow must be a workflow file name, such as rollback.yml."));
+        RuleFor(x => x.CiWorkflow).MaximumLength(100);
+        RuleFor(x => x.CdWorkflow).MaximumLength(100);
+        RuleFor(x => x).Must(x => ServiceDeliveryInput.Clean(x.CiWorkflow) is not { } ci || !string.Equals(ci, ServiceDeliveryInput.Clean(x.CdWorkflow), StringComparison.OrdinalIgnoreCase))
+            .WithName("cdWorkflow").WithMessage("The CI and the deployment workflow must be different workflows.");
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.ya?ml\z")]
+    private static partial Regex WorkflowFilePattern();
+}
 
 public sealed class CreateServiceRequestValidator : AbstractValidator<CreateServiceRequest>
 {
@@ -37,14 +85,38 @@ public sealed class CreateServiceRequestValidator : AbstractValidator<CreateServ
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Language).NotEmpty().MaximumLength(50);
-        RuleForEach(x => x.Environments).ChildRules(env =>
-        {
-            env.RuleFor(e => e.Name).Must(n => n is "staging" or "production").WithMessage("Environment name must be staging or production.");
-            env.RuleFor(e => e.BaseUrl).Must(u => Uri.TryCreate(u, UriKind.Absolute, out _)).WithMessage("BaseUrl must be an absolute URL.");
-        });
-        RuleFor(x => x.Environments).Must(e => e is null || e.Select(x => x.Name).Distinct().Count() == e.Count)
-            .WithMessage("Environment names must be unique.");
+        RuleFor(x => x.Delivery!).SetValidator(new ServiceDeliveryInputValidator()).When(x => x.Delivery is not null);
+        RuleForEach(x => x.Environments).SetValidator(new EnvironmentInputValidator());
+        RuleFor(x => x.Environments).Must(EnvironmentInputValidator.UniqueNames).WithMessage(EnvironmentInputValidator.UniqueNamesMessage);
     }
+}
+
+public sealed class UpdateServiceRequestValidator : AbstractValidator<UpdateServiceRequest>
+{
+    public UpdateServiceRequestValidator()
+    {
+        RuleFor(x => x).Must(x => x.Language is not null || x.Environments is not null || x.RepositoryId is not null || x.Delivery is not null)
+            .WithName("body").WithMessage("Nothing to change.");
+        RuleFor(x => x.Language).NotEmpty().MaximumLength(50).When(x => x.Language is not null);
+        RuleFor(x => x.Delivery!).SetValidator(new ServiceDeliveryInputValidator()).When(x => x.Delivery is not null);
+        RuleForEach(x => x.Environments).SetValidator(new EnvironmentInputValidator());
+        RuleFor(x => x.Environments).Must(EnvironmentInputValidator.UniqueNames).WithMessage(EnvironmentInputValidator.UniqueNamesMessage);
+    }
+}
+
+public sealed class EnvironmentInputValidator : AbstractValidator<EnvironmentInput>
+{
+    public const string UniqueNamesMessage = "Environment names must be unique.";
+
+    public EnvironmentInputValidator()
+    {
+        RuleFor(e => e.Name).Must(n => n is "staging" or "production").WithMessage("Environment name must be staging or production.");
+        RuleFor(e => e.BaseUrl).MaximumLength(500)
+            .Must(u => Uri.TryCreate(u, UriKind.Absolute, out var url) && url.Scheme is "http" or "https").WithMessage("BaseUrl must be an absolute http or https URL.");
+    }
+
+    public static bool UniqueNames(IReadOnlyList<EnvironmentInput>? environments) =>
+        environments is null || environments.Select(x => x.Name).Distinct().Count() == environments.Count;
 }
 
 public sealed record ConnectRepositoryRequest(string Owner, string Name, string? DefaultBranch, long? InstallationId);

@@ -15,7 +15,14 @@ public sealed record ProjectDetailDto(Guid Id, string Name, DateTimeOffset Creat
 
 public sealed record EnvironmentDto(Guid Id, Guid ServiceId, string Name, string BaseUrl, bool RequiresApproval);
 
-public sealed record ServiceDto(Guid Id, Guid ProjectId, string Name, string Language, DateTimeOffset CreatedAt, IReadOnlyList<EnvironmentDto> Environments);
+/// <param name="RepositoryId">The repository chosen for the service; null means the project's only one.</param>
+/// <param name="Delivery">How fixes are written, tested and shipped, and what is still missing for that.</param>
+public sealed record ServiceDto(Guid Id, Guid ProjectId, string Name, string Language, DateTimeOffset CreatedAt, Guid? RepositoryId, IReadOnlyList<EnvironmentDto> Environments,
+    ServiceDeliveryDto Delivery);
+
+/// <param name="Missing">Plain-word names of the settings without which Sentinel only diagnoses the service. Empty: it can be fixed.</param>
+public sealed record ServiceDeliveryDto(string? CodePath, IReadOnlyList<string> PatchFolders, string? SandboxImage, string? DatabaseConnectionName,
+    string? CiWorkflow, string? CdWorkflow, string? RollbackWorkflow, IReadOnlyList<string> Missing);
 
 public sealed record RepositoryDto(Guid Id, Guid ProjectId, string Provider, string Owner, string Name, string DefaultBranch, long? InstallationId);
 
@@ -23,6 +30,8 @@ public sealed record DetectionRuleDto(Guid Id, Guid ServiceId, DetectionRuleKind
 
 public enum HealthStatus
 {
+    /// <summary>No telemetry in the last minute, or the telemetry store is unreachable: not known to be healthy.</summary>
+    Unknown,
     Healthy,
     Degraded,
     Critical,

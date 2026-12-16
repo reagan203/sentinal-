@@ -10,8 +10,11 @@ public sealed class PipelineOptions
 {
     public const string SectionName = "Sentinel:Pipeline";
 
-    /// <summary>Workflows Sentinel tracks; events for any other workflow are stored and ignored.</summary>
-    public string[] Workflows { get; set; } = ["payments-ci", "payments-cd", "payments-rollback"];
+    /// <summary>
+    /// Workflows to track besides the ones named on a service (Services.Delivery_*) and the rollbacks Sentinel starts.
+    /// Events for any other workflow are stored and ignored.
+    /// </summary>
+    public string[] Workflows { get; set; } = [];
 
     /// <summary>Poll GitHub every <see cref="PollInterval"/> while a tracked run is not completed (O7).</summary>
     public bool PollingEnabled { get; set; } = true;
@@ -49,6 +52,9 @@ public static class PipelineJobKinds
 /// <param name="HeadBranch">Head branch.</param>
 /// <param name="HeadSha">Head commit sha.</param>
 /// <param name="OccurredAt">When GitHub reported it.</param>
+/// <param name="Repository">"owner/name" the run belongs to; null when the source does not say.</param>
+/// <param name="Attempt">GitHub's run_attempt: 2 and up after "Re-run jobs".</param>
+/// <param name="RollbackId">The rollback that started the run, read from the idempotency key in its run-name.</param>
 public sealed record PipelineObservation(
     string DeliveryId,
     long RunId,
@@ -59,14 +65,23 @@ public sealed record PipelineObservation(
     string Url,
     string? HeadBranch,
     string? HeadSha,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    string? Repository = null,
+    int Attempt = 1,
+    Guid? RollbackId = null);
 
 /// <summary>A merged fix PR (pull_request closed + merged on a sentinel/fix-* branch).</summary>
-public sealed record PullRequestMerged(string DeliveryId, int Number, string Url, string HeadBranch, string MergeCommitSha, DateTimeOffset OccurredAt);
+public sealed record PullRequestMerged(string DeliveryId, int Number, string Url, string HeadBranch, string MergeCommitSha, DateTimeOffset OccurredAt, string? Repository = null);
+
+/// <summary>A fix PR closed without merging: nothing of it will be deployed.</summary>
+public sealed record PullRequestAbandoned(string DeliveryId, int Number, string Url, string HeadBranch, DateTimeOffset OccurredAt, string? Repository = null);
 
 /// <summary>Parses the three GitHub events Sentinel uses. Unknown events and malformed payloads yield nothing.</summary>
-public static class GitHubPayloadParser
+public static partial class GitHubPayloadParser
 {
+    /// <summary>Prefix of the idempotency key every rollback is dispatched with; rollback workflows put it in run-name.</summary>
+    public const string RollbackKeyPrefix = "rollback:";
+
     public static IReadOnlyList<PipelineObservation> ParseRun(string deliveryId, string evt, JsonElement root, DateTimeOffset receivedAt)
     {
         switch (evt)
@@ -76,7 +91,8 @@ public static class GitHubPayloadParser
                 [
                     new PipelineObservation(deliveryId, Long(run, "id"), Str(run, "name") ?? "", null,
                         MapStatus(Str(run, "status")), MapConclusion(Str(run, "conclusion")), Str(run, "html_url") ?? "",
-                        Str(run, "head_branch"), Str(run, "head_sha"), Time(run, "updated_at") ?? receivedAt),
+                        Str(run, "head_branch"), Str(run, "head_sha"), Time(run, "updated_at") ?? receivedAt,
+                        Repository(root), Attempt(run), RollbackId(Str(run, "display_title"))),
                 ];
             case "workflow_job" when root.TryGetProperty("workflow_job", out var job):
                 var status = Str(job, "status");
@@ -86,7 +102,7 @@ public static class GitHubPayloadParser
                         MapStatus(status),
                         status == "waiting" ? PipelineConclusion.ActionRequired : MapConclusion(Str(job, "conclusion")),
                         Str(job, "html_url") ?? "", Str(job, "head_branch"), Str(job, "head_sha"),
-                        Time(job, "completed_at") ?? Time(job, "started_at") ?? receivedAt),
+                        Time(job, "completed_at") ?? Time(job, "started_at") ?? receivedAt, Repository(root), Attempt(job)),
                 ];
             default:
                 return [];
@@ -109,8 +125,33 @@ public static class GitHubPayloadParser
         }
 
         return new PullRequestMerged(deliveryId, pr.TryGetProperty("number", out var n) && n.TryGetInt32(out var num) ? num : 0,
-            Str(pr, "html_url") ?? "", head, sha, Time(pr, "merged_at") ?? receivedAt);
+            Str(pr, "html_url") ?? "", head, sha, Time(pr, "merged_at") ?? receivedAt, Repository(root));
     }
+
+    public static PullRequestAbandoned? ParseAbandoned(string deliveryId, string evt, JsonElement root, string fixBranchPrefix, DateTimeOffset receivedAt)
+    {
+        if (evt != "pull_request" || Str(root, "action") != "closed" || !root.TryGetProperty("pull_request", out var pr)
+            || !pr.TryGetProperty("merged", out var merged) || merged.ValueKind != JsonValueKind.False)
+        {
+            return null;
+        }
+
+        var head = pr.TryGetProperty("head", out var h) ? Str(h, "ref") : null;
+        return head is null || !head.StartsWith(fixBranchPrefix, StringComparison.Ordinal)
+            ? null
+            : new PullRequestAbandoned(deliveryId, pr.TryGetProperty("number", out var n) && n.TryGetInt32(out var num) ? num : 0,
+                Str(pr, "html_url") ?? "", head, Time(pr, "closed_at") ?? receivedAt, Repository(root));
+    }
+
+    private static string? Repository(JsonElement root) => root.TryGetProperty("repository", out var repository) ? Str(repository, "full_name") : null;
+
+    private static int Attempt(JsonElement run) => Long(run, "run_attempt") is > 0 and <= int.MaxValue and var attempt ? (int)attempt : 1;
+
+    private static Guid? RollbackId(string? runName) =>
+        runName is not null && RollbackKey().Match(runName) is { Success: true } match && Guid.TryParse(match.Groups[1].Value, out var id) ? id : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex("rollback:([0-9a-fA-F-]{36})(?![0-9a-fA-F-])")]
+    private static partial System.Text.RegularExpressions.Regex RollbackKey();
 
     /// <summary>GitHub status → ours. requested, queued, waiting and pending are all "not started yet".</summary>
     public static PipelineRunStatus MapStatus(string? status) => status switch

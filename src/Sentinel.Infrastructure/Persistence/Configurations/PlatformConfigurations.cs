@@ -84,10 +84,18 @@ internal sealed class DeploymentConfiguration : IEntityTypeConfiguration<Deploym
 
 internal sealed class PipelineRunConfiguration : IEntityTypeConfiguration<PipelineRun>
 {
+    /// <summary>PL-24: "owner/name" of the run, so polling asks the right repository. Shadow property.</summary>
+    public const string RepositoryColumn = "Repository";
+
+    /// <summary>PL-24: GitHub's run_attempt; "Re-run jobs" keeps the run id and raises it. Shadow property.</summary>
+    public const string AttemptColumn = "Attempt";
+
     public void Configure(EntityTypeBuilder<PipelineRun> b)
     {
         b.ToTable("PipelineRuns");
         b.HasKey(x => x.Id);
+        b.Property<string?>(RepositoryColumn).HasMaxLength(201);
+        b.Property<int>(AttemptColumn).HasDefaultValue(1);
         b.Property(x => x.Id).UuidKey();
         b.Property(x => x.DeliveryId).HasMaxLength(100).IsRequired();
         b.HasIndex(x => x.DeliveryId).IsUnique();

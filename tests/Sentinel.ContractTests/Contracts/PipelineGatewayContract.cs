@@ -67,7 +67,7 @@ public abstract class PipelineGatewayContract
         var guard = 0;
         do
         {
-            run = await sut.GetRunAsync(runId, CancellationToken.None);
+            run = await sut.GetRunAsync(null, runId, CancellationToken.None);
             if (seen.Count == 0 || seen[^1] != run.Status)
             {
                 seen.Add(run.Status);

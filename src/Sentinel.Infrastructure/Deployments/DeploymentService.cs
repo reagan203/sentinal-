@@ -30,7 +30,7 @@ public sealed partial class DeploymentService(
 {
     public const string PipelineActor = "github-actions";
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static JsonSerializerOptions Json => DeploymentVerdicts.Json;
 
     /// <summary>
     /// Records a deployment. Idempotent on (pipelineRunId, environment): a repeat returns the first deployment with
@@ -174,20 +174,8 @@ public sealed partial class DeploymentService(
             return new VerificationDto(deploymentId, result.Result, GoldenSignalsDto.From(result.Baseline), GoldenSignalsDto.From(result.Post), result.Reason, now);
         }
 
-        var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO "DeploymentVerifications" ("Id", "DeploymentId", "Baseline", "Post", "Result", "Reason", "CheckedAt")
-            VALUES ({Guid.NewGuid()}, {deploymentId}, CAST({JsonSerializer.Serialize(result.Baseline, Json)} AS jsonb),
-                    CAST({JsonSerializer.Serialize(result.Post, Json)} AS jsonb), {result.Result.ToString()}, {Truncate(result.Reason, 1000)}, {now})
-            ON CONFLICT ("DeploymentId") WHERE "Result" <> 'Pending' DO NOTHING
-            """, ct);
-
+        await DeploymentVerdicts.StoreAsync(db, deploymentId, result, now, ct);
         var verdict = await ReadVerdictAsync(db, deploymentId, ct) ?? throw new InvalidOperationException("Verdict was not stored.");
-        if (inserted > 0)
-        {
-            PlatformMetrics.GateVerdict(verdict.Result.ToString()); // once per deployment, like the stored verdict
-        }
-
         LogVerdict(logger, deploymentId, verdict.Result);
         return verdict;
     }

@@ -17,6 +17,25 @@ public sealed class ServicesController(CatalogQueries catalog, ServiceTelemetryQ
     [ProblemResponse(404)]
     public async Task<ServiceDto> Get(Guid id, CancellationToken ct) => await catalog.GetServiceAsync(id, ct);
 
+    /// <summary>Changes the language, repository, environments or delivery settings. The name is fixed: telemetry is matched on it.</summary>
+    [HttpPatch("{id:guid}")]
+    [ProducesResponseType<ServiceDto>(StatusCodes.Status200OK)]
+    [ProblemResponse(400)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(404)]
+    [ProblemResponse(409)]
+    public async Task<IActionResult> Update(Guid id, UpdateServiceRequest request, [FromServices] IValidator<UpdateServiceRequest> validator, CancellationToken ct)
+    {
+        if (await this.ValidateAsync(validator, request, ct) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var environments = (request.Environments ?? []).Select(e => (e.Name, e.BaseUrl, e.RequiresApproval)).ToList();
+        return Ok(await catalog.UpdateServiceAsync(id, request.Language, request.RepositoryId, environments, request.Delivery?.ToEntity(), ct));
+    }
+
     [HttpGet("{id:guid}/health")]
     [ProducesResponseType<ServiceHealthDto>(StatusCodes.Status200OK)]
     [ProblemResponse(401)]

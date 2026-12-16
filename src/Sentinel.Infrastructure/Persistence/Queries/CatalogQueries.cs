@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
@@ -42,31 +43,85 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
         return new(project.Id, project.Name, project.CreatedAt);
     }
 
-    public async Task<ServiceDto> CreateServiceAsync(Guid projectId, string name, string language,
-        IReadOnlyList<(string Name, string BaseUrl, bool RequiresApproval)> environments, CancellationToken ct)
+    /// <summary>
+    /// Registers a service with the default detection rules, so it is watched from the start. The name must be free in
+    /// every project: telemetry is matched on service.name alone, so two services with one name would share their data.
+    /// </summary>
+    public async Task<ServiceDto> CreateServiceAsync(Guid projectId, string name, string language, Guid? repositoryId,
+        IReadOnlyList<(string Name, string BaseUrl, bool RequiresApproval)> environments, ServiceDelivery? delivery, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         await EnsureProjectAsync(db, projectId, ct);
-        if (await db.Services.AnyAsync(s => s.ProjectId == projectId && s.Name == name, ct))
+        var trimmed = name.Trim();
+        if (await db.Services.AnyAsync(s => s.Name == trimmed, ct))
         {
-            throw new ConflictException($"Service '{name}' already exists in project {projectId}.");
+            throw new ConflictException($"A service named '{trimmed}' is already registered.");
         }
 
-        var service = new Service { Id = Guid.NewGuid(), ProjectId = projectId, Name = name.Trim(), Language = language.Trim(), CreatedAt = clock.UtcNow };
+        await EnsureRepositoryInProjectAsync(db, projectId, repositoryId, ct);
+        var service = new Service
+        {
+            Id = Guid.NewGuid(), ProjectId = projectId, Name = trimmed, Language = language.Trim(), RepositoryId = repositoryId, CreatedAt = clock.UtcNow,
+            Delivery = delivery ?? new ServiceDelivery(),
+        };
         foreach (var env in environments)
         {
             service.Environments.Add(new ServiceEnvironment { Id = Guid.NewGuid(), ServiceId = service.Id, Name = env.Name, BaseUrl = env.BaseUrl, RequiresApproval = env.RequiresApproval });
         }
 
+        service.DetectionRules.AddRange(DetectionRuleDefaults.For(service.Id));
         db.Services.Add(service);
-        await db.SaveChangesAsync(ct);
+        await SaveUniqueAsync(db, $"A service named '{trimmed}' is already registered.", ct);
         return ToDto(service);
+    }
+
+    /// <summary>
+    /// Changes what may change after registration. The name is fixed: telemetry, deployments and fingerprints use it.
+    /// Environments in the list are added or updated by name; the others stay, because deployments refer to them.
+    /// Delivery settings are replaced as a whole.
+    /// </summary>
+    public async Task<ServiceDto> UpdateServiceAsync(Guid id, string? language, Guid? repositoryId,
+        IReadOnlyList<(string Name, string BaseUrl, bool RequiresApproval)> environments, ServiceDelivery? delivery, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var service = await db.Services.Include(s => s.Environments).SingleOrDefaultAsync(s => s.Id == id, ct) ?? throw new NotFoundException("Service", id);
+        await EnsureRepositoryInProjectAsync(db, service.ProjectId, repositoryId, ct);
+        service.Language = language?.Trim() ?? service.Language;
+        service.RepositoryId = repositoryId ?? service.RepositoryId;
+        if (delivery is not null)
+        {
+            var current = service.Delivery;
+            (current.CodePath, current.PatchFolders, current.SandboxImage, current.DatabaseConnectionName) =
+                (delivery.CodePath, delivery.PatchFolders, delivery.SandboxImage, delivery.DatabaseConnectionName);
+            (current.CiWorkflow, current.CdWorkflow, current.RollbackWorkflow) = (delivery.CiWorkflow, delivery.CdWorkflow, delivery.RollbackWorkflow);
+        }
+
+        foreach (var env in environments)
+        {
+            if (service.Environments.SingleOrDefault(e => e.Name == env.Name) is { } existing)
+            {
+                (existing.BaseUrl, existing.RequiresApproval) = (env.BaseUrl, env.RequiresApproval);
+            }
+            else
+            {
+                db.Environments.Add(new ServiceEnvironment { Id = Guid.NewGuid(), ServiceId = id, Name = env.Name, BaseUrl = env.BaseUrl, RequiresApproval = env.RequiresApproval });
+            }
+        }
+
+        await SaveUniqueAsync(db, "The service's environments were changed at the same time; try again.", ct);
+        return await GetServiceAsync(id, ct);
     }
 
     public async Task<RepositoryDto> ConnectRepositoryAsync(Guid projectId, string owner, string name, string? defaultBranch, long? installationId, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         await EnsureProjectAsync(db, projectId, ct);
+        var (ownerKey, nameKey) = (owner.Trim().ToLowerInvariant(), name.Trim().ToLowerInvariant()); // GitHub names ignore case
+        if (await db.Repositories.AnyAsync(r => r.ProjectId == projectId && r.Owner.ToLower() == ownerKey && r.Name.ToLower() == nameKey, ct))
+        {
+            throw new ConflictException($"{owner.Trim()}/{name.Trim()} is already connected to this project.");
+        }
+
         var repository = new Repository
         {
             Id = Guid.NewGuid(), ProjectId = projectId, Provider = "github", Owner = owner.Trim(), Name = name.Trim(),
@@ -82,6 +137,16 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
         await using var db = await contexts.CreateDbContextAsync(ct);
         var repository = await db.Repositories.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw new NotFoundException("Repository", id);
         return ToDto(repository);
+    }
+
+    /// <summary>Disconnects a repository. Services that used it fall back to the project's only remaining one.</summary>
+    public async Task DisconnectRepositoryAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        if (await db.Repositories.Where(r => r.Id == id).ExecuteDeleteAsync(ct) == 0)
+        {
+            throw new NotFoundException("Repository", id);
+        }
     }
 
     public async Task<ServiceDto> GetServiceAsync(Guid id, CancellationToken ct)
@@ -132,7 +197,7 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
                 CommitSha = last == null ? null : last.CommitSha, DeployedAt = last == null ? (DateTimeOffset?)null : last.FinishedAt ?? last.StartedAt })
             .ToListAsync(ct);
         return rows.Select(r => (new EnvironmentStatusDto(r.Id, r.ServiceId, r.ServiceName, r.Name, r.BaseUrl, r.RequiresApproval, r.Version,
-            r.CommitSha, r.DeployedAt, HealthStatus.Healthy), r.ServiceName)).ToList();
+            r.CommitSha, r.DeployedAt, HealthStatus.Unknown), r.ServiceName)).ToList();
     }
 
     private static async Task EnsureProjectAsync(SentinelDbContext db, Guid projectId, CancellationToken ct)
@@ -143,10 +208,47 @@ public sealed class CatalogQueries(IDbContextFactory<SentinelDbContext> contexts
         }
     }
 
+    private static async Task EnsureRepositoryInProjectAsync(SentinelDbContext db, Guid projectId, Guid? repositoryId, CancellationToken ct)
+    {
+        if (repositoryId is { } id && !await db.Repositories.AnyAsync(r => r.Id == id && r.ProjectId == projectId, ct))
+        {
+            throw new NotFoundException("Repository", id);
+        }
+    }
+
+    private static async Task SaveUniqueAsync(SentinelDbContext db, string conflict, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw new ConflictException(conflict);
+        }
+    }
+
     private static ServiceDto ToDto(Service s) =>
-        new(s.Id, s.ProjectId, s.Name, s.Language, s.CreatedAt,
+        new(s.Id, s.ProjectId, s.Name, s.Language, s.CreatedAt, s.RepositoryId,
             s.Environments.OrderByDescending(e => e.Name == "staging").ThenBy(e => e.Name)
-                .Select(e => new EnvironmentDto(e.Id, e.ServiceId, e.Name, e.BaseUrl, e.RequiresApproval)).ToList());
+                .Select(e => new EnvironmentDto(e.Id, e.ServiceId, e.Name, e.BaseUrl, e.RequiresApproval)).ToList(),
+            new ServiceDeliveryDto(s.Delivery.CodePath, s.Delivery.PatchFolders, s.Delivery.SandboxImage, s.Delivery.DatabaseConnectionName,
+                s.Delivery.CiWorkflow, s.Delivery.CdWorkflow, s.Delivery.RollbackWorkflow, s.Delivery.Missing()));
+
+    /// <summary>
+    /// The repository with a service's code: the chosen one, or the project's only one. Null when there is none or the
+    /// choice is unclear; callers then ask a human instead of guessing.
+    /// </summary>
+    public static async Task<Guid?> ResolveRepositoryAsync(SentinelDbContext db, Guid projectId, Guid? chosen, CancellationToken ct)
+    {
+        if (chosen is not null)
+        {
+            return chosen;
+        }
+
+        var candidates = await db.Repositories.AsNoTracking().Where(r => r.ProjectId == projectId).OrderBy(r => r.Id).Select(r => r.Id).Take(2).ToListAsync(ct);
+        return candidates.Count == 1 ? candidates[0] : null;
+    }
 
     private static RepositoryDto ToDto(Repository r) => new(r.Id, r.ProjectId, r.Provider, r.Owner, r.Name, r.DefaultBranch, r.InstallationId);
 }

@@ -77,9 +77,9 @@ public sealed class FakePipelineGateway : IPipelineGateway
         return Task.FromResult(new PullRequestInfo(17, "https://github.com/acme/payments/pull/17", request.BranchName, "abc1234"));
     }
 
-    public Task DispatchWorkflowAsync(string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct) => Task.CompletedTask;
+    public Task DispatchWorkflowAsync(string? repository, string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct) => Task.CompletedTask;
 
-    public Task<PipelineRunInfo> GetRunAsync(long runId, CancellationToken ct) => throw new NotSupportedException();
+    public Task<PipelineRunInfo> GetRunAsync(string? repository, long runId, CancellationToken ct) => throw new NotSupportedException();
 }
 
 public sealed class ScriptedVerifier : IDeploymentVerifier
@@ -130,8 +130,12 @@ public sealed class OrchestrationHarness
 {
     public const string Patch = ReplayLlmProvider.ReplayPatch;
 
-    public OrchestrationHarness(OrchestrationOptions? options = null)
+    private readonly IServiceDirectory? _services;
+
+    /// <param name="services">Replaces the directory that answers from the options.</param>
+    public OrchestrationHarness(OrchestrationOptions? options = null, IServiceDirectory? services = null)
     {
+        _services = services;
         Directory = new InMemoryDirectory(Store);
         Options = options ?? new OrchestrationOptions();
         Investigation = new ScriptedAgent(AgentNames.Investigation) { Default = ctx => Evidence(ctx) };
@@ -166,7 +170,7 @@ public sealed class OrchestrationHarness
     public IncidentOrchestrator Build(IEnumerable<IIncidentAgent>? agents = null) => Sut = new IncidentOrchestrator(
         Store, Events, Jobs, agents ?? [Investigation, Diagnosis, CodeAnalysis, Remediation],
         Sandbox, Gateway, Verifier, Directory, Directory,
-        new ConfiguredServiceDirectory(Microsoft.Extensions.Options.Options.Create(Options)),
+        _services ?? new ConfiguredServiceDirectory(Microsoft.Extensions.Options.Options.Create(Options)),
         Meter,
         Clock, Microsoft.Extensions.Options.Options.Create(Options), NullLogger<IncidentOrchestrator>.Instance, Rollbacks);
 

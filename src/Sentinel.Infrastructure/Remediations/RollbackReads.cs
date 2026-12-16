@@ -36,7 +36,8 @@ internal static class RollbackReads
             r.Status switch
             {
                 RemediationStatus.Proposed => RollbackStatus.Proposed,
-                RemediationStatus.Rejected or RemediationStatus.Superseded => RollbackStatus.Failed,
+                RemediationStatus.Rejected => RollbackStatus.Rejected,
+                RemediationStatus.Superseded => RollbackStatus.Failed,
                 _ when r.DispatchedAt is null => RollbackStatus.Approved,
                 _ when r.Arrived => RollbackStatus.Completed,
                 _ => RollbackStatus.Dispatched,

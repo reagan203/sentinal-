@@ -2,7 +2,7 @@ namespace Sentinel.Domain;
 
 /// <summary>
 /// The 25 incident lifecycle states from SRS section 6. Happy path first, then branches and failure paths.
-/// Only the 37 transitions listed in SRS 6.1 and 6.2 are legal; anything else throws <see cref="InvalidTransitionException"/>.
+/// Only the transitions in <see cref="IncidentTransitions"/> (SRS 6.1 and 6.2) are legal; anything else throws <see cref="InvalidTransitionException"/>.
 /// </summary>
 public enum IncidentState
 {

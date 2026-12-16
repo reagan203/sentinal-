@@ -14,10 +14,10 @@ public static class SandboxRegistration
     public static IServiceCollection AddSentinelPatchWorkspace(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSandboxOptions(configuration);
-        services.AddOptions<SandboxOptions>()
-            .Validate(o => !string.IsNullOrWhiteSpace(o.RepositoryUrl), "Sentinel:Sandbox:RepositoryUrl is required when Sentinel:Adapters:Workspace = Real.")
-            .ValidateOnStart();
+        services.EnsurePersistence(configuration);
+        services.AddOptions<GitHub.GitHubOptions>().Configure(o => GitHub.GitHubOptions.Configure(o, configuration));
         services.TryAddSingleton<IGitAccessTokenSource, AnonymousGitAccess>();
+        services.TryAddSingleton<ICloneUrlSource, RepositoryCloneUrls>();
         services.TryAddSingleton<GitPatchWorkspace>();
         services.TryAddSingleton<IPatchWorkspace>(sp => sp.GetRequiredService<GitPatchWorkspace>());
         return services;
@@ -51,8 +51,8 @@ public static class SandboxRegistration
         services.AddSingleton<SandboxOptionsMarker>();
         services.AddOptions<SandboxOptions>()
             .Bind(configuration.GetSection(SandboxOptions.SectionName))
-            .Validate(o => o.Image.StartsWith(SandboxOptions.ImagePrefix, StringComparison.Ordinal) && !o.Image.Contains('/'),
-                $"Sentinel:Sandbox:Image must be a local image named {SandboxOptions.ImagePrefix}*.")
+            .Validate(o => Uri.TryCreate(o.CloneBaseUrl, UriKind.Absolute, out var clone) && clone.Scheme == "https" && clone.UserInfo.Length == 0,
+                "Sentinel:Sandbox:CloneBaseUrl must be an https URL without credentials.")
             .Validate(o => string.IsNullOrWhiteSpace(o.DockerEndpoint)
                     || (Uri.TryCreate(o.DockerEndpoint, UriKind.Absolute, out var u) && u.Scheme is "unix" or "npipe" or "tcp"),
                 "Sentinel:Sandbox:DockerEndpoint must be a unix://, npipe:// or tcp:// URI.")

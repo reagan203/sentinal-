@@ -168,8 +168,8 @@ public sealed partial class IncidentOrchestrator
     [LoggerMessage(Level = LogLevel.Warning, Message = "Orchestrator: incident {Key} recovery not confirmed ({Result}: {Reason}); waiting for a human rollback decision")]
     private static partial void LogRecoveryNotConfirmed(ILogger logger, string key, string result, string reason);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Orchestrator: incident {Key} pipeline {Workflow} ended {Conclusion} in {State}; the state machine has no automatic exit, a human must act")]
-    private static partial void LogDeliveryStalled(ILogger logger, string key, string workflow, string conclusion, string state);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Orchestrator: incident {Key} pipeline {Workflow} ended {Conclusion} in {State}; handing over to a human")]
+    private static partial void LogDeliveryFailed(ILogger logger, string key, string workflow, string conclusion, string state);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Orchestrator: agent {Agent} threw")]
     private static partial void LogAgentError(ILogger logger, Exception ex, string agent);

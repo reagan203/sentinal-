@@ -26,6 +26,12 @@ public sealed class SimulatedPipelineOptions
 
     /// <summary>The gate gives up (CD fails) when staging is still not verified after this long.</summary>
     public TimeSpan GateTimeout { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>"staging" or "production": the first deployment of every fix to it fails. Empty: nothing fails.</summary>
+    public string FailDeploymentTo { get; set; } = string.Empty;
+
+    /// <summary>After a simulated failure, a person re-runs the job this much later. Zero: nobody does.</summary>
+    public TimeSpan RerunAfter { get; set; } = TimeSpan.Zero;
 }
 
 /// <summary>
@@ -76,7 +82,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
         return pr;
     }
 
-    public async Task DispatchWorkflowAsync(string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
+    public async Task DispatchWorkflowAsync(string? repository, string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
     {
         var key = inputs.TryGetValue("idempotency_key", out var k) ? $"{workflow}:{k}" : $"{workflow}:{Guid.NewGuid():N}";
         long id;
@@ -113,7 +119,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
     /// <summary>Run ids created so far (PR CI runs and dispatched workflows).</summary>
     public IReadOnlyCollection<long> RunIds => _runs.Keys.ToList();
 
-    public Task<PipelineRunInfo> GetRunAsync(long runId, CancellationToken ct)
+    public Task<PipelineRunInfo> GetRunAsync(string? repository, long runId, CancellationToken ct)
     {
         if (!_runs.TryGetValue(runId, out var run))
         {

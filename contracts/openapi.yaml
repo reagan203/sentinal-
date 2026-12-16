@@ -19,7 +19,7 @@ tags:
   - name: "auth"
     description: "Sign-in, sign-up, the current user and their password."
   - name: "users"
-    description: "Accounts and roles (Approver only)."
+    description: "Accounts, roles, access and password resets (Approver only)."
   - name: "projects"
     description: "Projects, services registration and repositories."
   - name: "services"
@@ -42,8 +42,8 @@ paths:
       operationId: "login"
       tags:
         - "auth"
-      summary: "Issue a JWT for a seeded user"
-      description: "Issue a JWT for a seeded user."
+      summary: "Sign in"
+      description: "Issues a JWT. 403 when the password is right but an Approver turned the account off."
       requestBody:
         required: true
         content:
@@ -62,6 +62,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /auth/me:
@@ -115,7 +117,7 @@ paths:
       tags:
         - "auth"
       summary: "Change your own password"
-      description: "Any role. A wrong current password is a 400 field error, because the session itself is still valid."
+      description: "Any role. Ends every session of the user and answers with a new one for the caller. A wrong current password is a 400 field error, because the session itself is still valid."
       requestBody:
         required: true
         content:
@@ -123,8 +125,12 @@ paths:
             schema:
               $ref: "#/components/schemas/ChangePasswordRequest"
       responses:
-        "204":
-          description: "No Content"
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -132,6 +138,33 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /users:
+    post:
+      operationId: "createUser"
+      tags:
+        - "users"
+      summary: "Add a user"
+      description: "Approver only. Creates an account with a one-time password, shown once in this answer, that must be replaced at the first sign-in."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: "Created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemporaryPassword"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
     get:
       operationId: "listUsers"
       tags:
@@ -159,8 +192,8 @@ paths:
       operationId: "updateUser"
       tags:
         - "users"
-      summary: "Change a user's role"
-      description: "Approver only. 409 for your own role, so there is always an Approver left."
+      summary: "Change a user's role or access"
+      description: "Approver only. Changes the role, or turns the account off or on; a change ends the user's sessions. 409 for your own account, so there is always an Approver left."
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -178,6 +211,30 @@ paths:
                 $ref: "#/components/schemas/User"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /users/{id}/reset-password:
+    post:
+      operationId: "resetUserPassword"
+      tags:
+        - "users"
+      summary: "Reset a forgotten password"
+      description: "Approver only. Sets a one-time password, shown once in this answer, and ends the user's sessions. 409 for your own account."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemporaryPassword"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -258,7 +315,7 @@ paths:
       tags:
         - "projects"
       summary: "Register a monitored service"
-      description: "Register a monitored service."
+      description: "The service starts with the default detection rules. 409 when the name is taken in any project, because telemetry is matched on it."
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -282,6 +339,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /projects/{id}/repositories:
     post:
       operationId: "connectRepository"
@@ -312,7 +371,40 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /services/{id}:
+    patch:
+      operationId: "updateService"
+      tags:
+        - "services"
+      summary: "Change a service"
+      description: "Changes the language, the repository, the environments or how fixes are shipped. Environments are added or updated by name and never removed. The name is fixed, because telemetry is matched on it."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateServiceRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Service"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
     get:
       operationId: "getService"
       tags:
@@ -431,6 +523,23 @@ paths:
                 $ref: "#/components/schemas/Repository"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: "disconnectRepository"
+      tags:
+        - "projects"
+      summary: "Disconnect a repository"
+      description: "Removes the repository from Sentinel. Nothing changes on GitHub."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: "No Content"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /services/{id}/detection-rules:
@@ -728,9 +837,15 @@ paths:
       tags:
         - "incidents"
       summary: "Close the incident"
-      description: "Close the incident."
+      description: "Allowed from Detected, Resolved, Escalated and NeedsHumanInvestigation. The reason is stored on the timeline."
       parameters:
         - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloseIncidentRequest"
       responses:
         "200":
           description: "OK"
@@ -738,6 +853,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IncidentDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -925,6 +1042,13 @@ paths:
       description: "Approve (Approver role, validation Passed)."
       parameters:
         - $ref: "#/components/parameters/Id"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          description: "Repeating a key within 10 minutes answers with the first decision instead of 409."
+          schema:
+            type: "string"
+            maxLength: 100
       requestBody:
         required: false
         content:
@@ -938,6 +1062,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Approval"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1157,6 +1283,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Rollback"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /rollbacks/{id}/reject:
+    post:
+      operationId: "rejectRollback"
+      tags:
+        - "deployments"
+      summary: "Turn down a proposed rollback"
+      description: "Nothing is dispatched. A new rollback can be proposed afterwards."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rollback"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1472,7 +1630,9 @@ components:
         - "PoolUsage"
     HealthStatus:
       type: "string"
+      description: "Unknown: no telemetry in the last minute, or the telemetry store is unreachable. The readings are then 0."
       enum:
+        - "Unknown"
         - "Healthy"
         - "Degraded"
         - "Critical"
@@ -1483,6 +1643,8 @@ components:
         - "name"
         - "email"
         - "role"
+        - "disabled"
+        - "mustChangePassword"
       properties:
         id:
           type: "string"
@@ -1494,11 +1656,19 @@ components:
           format: "email"
         role:
           $ref: "#/components/schemas/UserRole"
+        disabled:
+          type: "boolean"
+          description: "True when an Approver turned the account off."
+        mustChangePassword:
+          type: "boolean"
+          description: "True while the password is a temporary one; everything but /auth answers 403 until it is replaced."
       example:
         id: "15e00000-0000-4000-8000-000000000001"
         name: "Asha Approver"
         email: "approver@acme.test"
         role: "Approver"
+        disabled: false
+        mustChangePassword: false
     LoginRequest:
       type: "object"
       required:
@@ -1556,13 +1726,46 @@ components:
         newPassword: "change-me-again"
     UpdateUserRequest:
       type: "object"
-      required:
-        - "role"
+      minProperties: 1
       properties:
         role:
           $ref: "#/components/schemas/UserRole"
+        disabled:
+          type: "boolean"
       example:
         role: "Approver"
+    CreateUserRequest:
+      type: "object"
+      required:
+        - "name"
+        - "email"
+        - "role"
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 100
+        email:
+          type: "string"
+          format: "email"
+          maxLength: 320
+        role:
+          $ref: "#/components/schemas/UserRole"
+      example:
+        name: "Nia New"
+        email: "nia@acme.test"
+        role: "Viewer"
+    TemporaryPassword:
+      type: "object"
+      required:
+        - "user"
+        - "temporaryPassword"
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        temporaryPassword:
+          type: "string"
+          description: "Shown once; only its hash is stored."
     LoginResponse:
       type: "object"
       required:
@@ -1682,7 +1885,9 @@ components:
         - "name"
         - "language"
         - "createdAt"
+        - "repositoryId"
         - "environments"
+        - "delivery"
       properties:
         id:
           type: "string"
@@ -1697,16 +1902,25 @@ components:
         createdAt:
           type: "string"
           format: "date-time"
+        repositoryId:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+          description: "The repository with this service's code. Null means the project's only repository."
         environments:
           type: "array"
           items:
             $ref: "#/components/schemas/Environment"
+        delivery:
+          $ref: "#/components/schemas/ServiceDelivery"
       example:
         id: "5e6d0a2b-0000-4000-8000-000000000101"
         projectId: "5e6d0a2b-0000-4000-8000-000000000001"
         name: "payments-api"
         language: "C#"
         createdAt: "2026-11-28T09:00:00Z"
+        repositoryId: null
         environments:
           - id: "5e6d0a2b-0000-4000-8000-000000000201"
             serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
@@ -1718,6 +1932,120 @@ components:
             name: "production"
             baseUrl: "http://localhost:5201"
             requiresApproval: true
+        delivery:
+          codePath: "demo/PaymentsApi"
+          patchFolders: ["src", "tests"]
+          sandboxImage: "sentinel-sandbox-payments:current"
+          databaseConnectionName: "Payments"
+          ciWorkflow: "payments-ci"
+          cdWorkflow: "payments-cd"
+          rollbackWorkflow: "rollback.yml"
+          missing: []
+    ServiceDelivery:
+      type: "object"
+      description: "How Sentinel writes, tests and ships a fix for this service. While something is missing it only diagnoses the service."
+      required:
+        - "codePath"
+        - "patchFolders"
+        - "sandboxImage"
+        - "databaseConnectionName"
+        - "ciWorkflow"
+        - "cdWorkflow"
+        - "rollbackWorkflow"
+        - "missing"
+      properties:
+        codePath:
+          type:
+            - "string"
+            - "null"
+          description: "Folder in the repository with the service's code. \".\" is the root."
+        patchFolders:
+          type: "array"
+          description: "Folders below codePath a fix may change."
+          items:
+            type: "string"
+        sandboxImage:
+          type:
+            - "string"
+            - "null"
+          description: "Local image that builds and tests the service."
+        databaseConnectionName:
+          type:
+            - "string"
+            - "null"
+          description: "Connection string name of the throwaway test database. Null when the tests need none."
+        ciWorkflow:
+          type:
+            - "string"
+            - "null"
+          description: "Name of the workflow that tests the fix pull request."
+        cdWorkflow:
+          type:
+            - "string"
+            - "null"
+          description: "Name of the workflow that deploys staging, then production."
+        rollbackWorkflow:
+          type:
+            - "string"
+            - "null"
+          description: "File name of the workflow Sentinel starts for an approved rollback. Null: rollbacks cannot be proposed."
+        missing:
+          type: "array"
+          description: "What still has to be set before Sentinel can fix this service, in plain words. Empty when it can."
+          items:
+            type: "string"
+    ServiceDeliveryInput:
+      type: "object"
+      description: "Sent as a whole: a field that is left out or empty is cleared."
+      properties:
+        codePath:
+          type:
+            - "string"
+            - "null"
+          maxLength: 200
+          pattern: "^\\s*(\\.|[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)?\\s*$"
+          description: "A folder inside the repository, or \".\" for its root."
+        patchFolders:
+          type: "array"
+          maxItems: 10
+          description: "Folders below codePath a fix may change."
+          items:
+            type: "string"
+            maxLength: 200
+            pattern: "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$"
+        sandboxImage:
+          type:
+            - "string"
+            - "null"
+          maxLength: 200
+          pattern: "^\\s*(sentinel-sandbox-[a-z0-9][a-z0-9._-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?)?\\s*$"
+          description: "A local image built with scripts/build-sandbox-image, named sentinel-sandbox-*."
+        databaseConnectionName:
+          type:
+            - "string"
+            - "null"
+          maxLength: 60
+          pattern: "^\\s*([A-Za-z][A-Za-z0-9_]*)?\\s*$"
+          description: "Connection string name of the throwaway test database."
+        ciWorkflow:
+          type:
+            - "string"
+            - "null"
+          maxLength: 100
+          description: "Workflow name."
+        cdWorkflow:
+          type:
+            - "string"
+            - "null"
+          maxLength: 100
+          description: "Workflow name; not the same as ciWorkflow."
+        rollbackWorkflow:
+          type:
+            - "string"
+            - "null"
+          maxLength: 100
+          pattern: "^\\s*([A-Za-z0-9_][A-Za-z0-9_.-]*\\.ya?ml)?\\s*$"
+          description: "Workflow file name."
     CreateServiceRequest:
       type: "object"
       required:
@@ -1731,10 +2059,19 @@ components:
           maxLength: 100
         language:
           type: "string"
+          minLength: 1
+          maxLength: 50
+        repositoryId:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
         environments:
           type: "array"
           items:
             $ref: "#/components/schemas/EnvironmentInput"
+        delivery:
+          $ref: "#/components/schemas/ServiceDeliveryInput"
       example:
         name: "payments-api"
         language: "C#"
@@ -1745,6 +2082,23 @@ components:
           - name: "production"
             baseUrl: "http://localhost:5201"
             requiresApproval: true
+    UpdateServiceRequest:
+      type: "object"
+      minProperties: 1
+      properties:
+        language:
+          type: "string"
+          minLength: 1
+          maxLength: 50
+        repositoryId:
+          type: "string"
+          format: "uuid"
+        environments:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/EnvironmentInput"
+        delivery:
+          $ref: "#/components/schemas/ServiceDeliveryInput"
     ServiceHealth:
       type: "object"
       required:
@@ -2395,6 +2749,15 @@ components:
           format: "int32"
         report:
           type: "object"
+          properties:
+            skipped:
+              type: "integer"
+              format: "int32"
+            failedTests:
+              type: "array"
+              items:
+                type: "string"
+              description: "Fully qualified names of the tests that failed."
           additionalProperties: true
         logs:
           type: "string"
@@ -2404,6 +2767,16 @@ components:
         executedAt:
           type: "string"
           format: "date-time"
+    CloseIncidentRequest:
+      type: "object"
+      properties:
+        reason:
+          type:
+            - "string"
+            - "null"
+          maxLength: 500
+      example:
+        reason: "False alarm: a planned load test."
     ApproveRequest:
       type: "object"
       required: []
@@ -2420,7 +2793,8 @@ components:
       properties:
         reason:
           type: "string"
-          minLength: 1
+          description: "At least 10 characters, not counting spaces around it."
+          minLength: 10
           maxLength: 2000
     Approval:
       type: "object"
@@ -2761,6 +3135,7 @@ components:
           enum:
             - "Proposed"
             - "Approved"
+            - "Rejected"
             - "Dispatched"
             - "Completed"
             - "Failed"
@@ -2799,6 +3174,7 @@ components:
           enum:
             - "Proposed"
             - "Approved"
+            - "Rejected"
             - "Dispatched"
             - "Completed"
             - "Failed"

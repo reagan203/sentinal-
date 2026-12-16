@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Microsoft.Extensions.DependencyInjection;
+using Sentinel.Contracts;
 using Sentinel.Domain;
+using Sentinel.Infrastructure.Persistence.Queries;
 using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Fakes;
 using Sentinel.Infrastructure.Persistence;
@@ -285,6 +288,182 @@ public sealed class ReadApiTests(PostgresFixture postgres)
 
         using var missing = await http.PostAsJsonAsync($"/api/v1/projects/{Guid.NewGuid()}/repositories", new { owner = "a", name = "b" }, ct);
         missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task ServiceLifecycle_WatchedFromTheStartEditableAndUnique()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = new SentinelApiFactory(await postgres.CreateMigratedDatabaseAsync());
+        using var http = api.CreateClientAs(UserRole.Approver);
+        async Task<JsonElement> Read(HttpResponseMessage r, HttpStatusCode expected)
+        {
+            r.StatusCode.ShouldBe(expected, await r.Content.ReadAsStringAsync(ct));
+            return await r.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+
+        var project = (await Read(await http.PostAsJsonAsync("/api/v1/projects", new { name = "Beta" }, ct), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var other = (await Read(await http.PostAsJsonAsync("/api/v1/projects", new { name = "Gamma" }, ct), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var repo = (await Read(await http.PostAsJsonAsync($"/api/v1/projects/{project}/repositories", new { owner = "acme", name = "orders" }, ct), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await Read(await http.PostAsJsonAsync($"/api/v1/projects/{project}/repositories", new { owner = "Acme", name = "Orders " }, ct), HttpStatusCode.Conflict);
+
+        var staging = new { name = "staging", baseUrl = "http://localhost:6101", requiresApproval = false };
+        var service = await Read(await http.PostAsJsonAsync($"/api/v1/projects/{project}/services", new { name = "orders-api ", language = "C#", environments = new[] { staging } }, ct), HttpStatusCode.Created);
+        var id = service.GetProperty("id").GetGuid();
+        service.GetProperty("repositoryId").ValueKind.ShouldBe(JsonValueKind.Null);
+        await Read(await http.PostAsJsonAsync($"/api/v1/projects/{other}/services", new { name = " orders-api", language = "C#" }, ct), HttpStatusCode.Conflict);
+
+        var rules = await GetJson(http, $"/api/v1/services/{id}/detection-rules", ct);
+        rules.EnumerateArray().Select(r => r.GetProperty("kind").GetString()).ShouldBe(["ErrorRate", "LatencyP95", "PoolUsage"], ignoreOrder: true);
+        rules.EnumerateArray().ShouldAllBe(r => r.GetProperty("enabled").GetBoolean());
+
+        // It has sent nothing yet, which is not the same as healthy.
+        (await GetJson(http, $"/api/v1/services/{id}/health", ct)).GetProperty("status").GetString().ShouldBe("Unknown");
+        (await GetJson(http, "/api/v1/environments", ct))[0].GetProperty("health").GetString().ShouldBe("Unknown");
+
+        var updated = await Read(await http.PatchAsJsonAsync($"/api/v1/services/{id}", new
+        {
+            repositoryId = repo,
+            environments = new[] { new { name = "staging", baseUrl = "http://localhost:7101", requiresApproval = true }, new { name = "production", baseUrl = "https://orders.test", requiresApproval = true } },
+        }, ct), HttpStatusCode.OK);
+        updated.GetProperty("language").GetString().ShouldBe("C#");
+        updated.GetProperty("repositoryId").GetGuid().ShouldBe(repo);
+        updated.GetProperty("environments").EnumerateArray().Select(e => (e.GetProperty("name").GetString(), e.GetProperty("baseUrl").GetString()))
+            .ShouldBe([("staging", "http://localhost:7101"), ("production", "https://orders.test")]);
+        await Read(await http.PatchAsJsonAsync($"/api/v1/services/{id}", new { }, ct), HttpStatusCode.BadRequest);
+        await Read(await http.PatchAsJsonAsync($"/api/v1/services/{id}", new { repositoryId = Guid.NewGuid() }, ct), HttpStatusCode.NotFound);
+        await Read(await http.PatchAsJsonAsync($"/api/v1/services/{id}", new { environments = new[] { new { name = "staging", baseUrl = "file:///etc", requiresApproval = false } } }, ct), HttpStatusCode.BadRequest);
+
+        (await http.DeleteAsync($"/api/v1/repositories/{repo}", ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await http.DeleteAsync($"/api/v1/repositories/{repo}", ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await GetJson(http, $"/api/v1/services/{id}", ct)).GetProperty("repositoryId").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task ServiceDelivery_SetChangedAndCleared_SaysWhatIsMissing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClientAs(UserRole.Approver);
+        async Task<JsonElement> Read(HttpResponseMessage r, HttpStatusCode expected)
+        {
+            r.StatusCode.ShouldBe(expected, await r.Content.ReadAsStringAsync(ct));
+            return await r.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+
+        static string?[] Missing(JsonElement service) => [.. service.GetProperty("delivery").GetProperty("missing").EnumerateArray().Select(m => m.GetString())];
+
+        var project = (await Read(await http.PostAsJsonAsync("/api/v1/projects", new { name = "Beta" }, ct), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var created = await Read(await http.PostAsJsonAsync($"/api/v1/projects/{project}/services", new { name = "orders-api", language = "Go" }, ct), HttpStatusCode.Created);
+        var url = $"/api/v1/services/{created.GetProperty("id").GetGuid()}";
+        Missing(created).ShouldBe(["code folder", "folders a fix may change", "sandbox image", "CI workflow", "deployment workflow"]);
+
+        var delivery = new
+        {
+            codePath = " services/orders ", patchFolders = new[] { "app", "specs" }, sandboxImage = "sentinel-sandbox-orders:current",
+            ciWorkflow = "orders-ci", cdWorkflow = "orders-cd", rollbackWorkflow = "orders-rollback.yml",
+        };
+        var set = await Read(await http.PatchAsJsonAsync(url, new { delivery }, ct), HttpStatusCode.OK);
+        Missing(set).ShouldBeEmpty();
+        set.GetProperty("delivery").GetProperty("codePath").GetString().ShouldBe("services/orders");
+        set.GetProperty("delivery").GetProperty("databaseConnectionName").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        // Another change leaves it alone; the orchestrator sees what was stored.
+        Missing(await Read(await http.PatchAsJsonAsync(url, new { language = "C#" }, ct), HttpStatusCode.OK)).ShouldBeEmpty();
+        var directory = new Sentinel.Worker.Orchestration.EfServiceDirectory(api.Services.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<SentinelDbContext>>());
+        var seen = await directory.GetAsync(created.GetProperty("id").GetGuid(), ct);
+        seen.Project!.AllowedRoots.ShouldBe(["services/orders/app/", "services/orders/specs/"]);
+        seen.Delivery!.CdWorkflow.ShouldBe("orders-cd");
+
+        Missing(await Read(await http.PatchAsJsonAsync(url, new { delivery = new { delivery.codePath, delivery.patchFolders, sandboxImage = "", delivery.ciWorkflow, delivery.cdWorkflow } }, ct), HttpStatusCode.OK))
+            .ShouldBe(["sandbox image"]);
+    }
+
+    [Theory]
+    [InlineData("{\"codePath\":\"../other\"}", "codePath")]
+    [InlineData("{\"codePath\":\"/etc\"}", "codePath")]
+    [InlineData("{\"patchFolders\":[\"src\",\".github\"]}", "patchFolders")]
+    [InlineData("{\"patchFolders\":[\".\"]}", "patchFolders")]
+    [InlineData("{\"patchFolders\":[null]}", "patchFolders")]
+    [InlineData("{\"sandboxImage\":\"docker.io/library/alpine\"}", "sandboxImage")]
+    [InlineData("{\"databaseConnectionName\":\"A B\"}", "databaseConnectionName")]
+    [InlineData("{\"rollbackWorkflow\":\"payments-rollback\"}", "rollbackWorkflow")]
+    [InlineData("{\"rollbackWorkflow\":\"../x.yml\"}", "rollbackWorkflow")]
+    [InlineData("{\"ciWorkflow\":\"one\",\"cdWorkflow\":\"One\"}", "cdWorkflow")]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task ServiceDelivery_UnsafeOrUnusableValue_400NamesTheField(string delivery, string field)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        await SeedAsync(cs, ct);
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClientAs(UserRole.Approver);
+
+        using var body = new StringContent($"{{\"delivery\":{delivery}}}", System.Text.Encoding.UTF8, "application/json");
+        var response = await http.PatchAsync($"/api/v1/services/{DemoSeeder.ServiceId}", body, ct);
+
+        var text = await response.Content.ReadAsStringAsync(ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, text);
+        text.ShouldContain(field, Case.Insensitive);
+        (await GetJson(http, $"/api/v1/services/{DemoSeeder.ServiceId}", ct)).GetProperty("delivery").GetProperty("missing").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task ServiceDirectory_EachServiceGetsItsOwnNameAndRepository()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        await SeedAsync(cs, ct);
+        await using var api = new SentinelApiFactory(cs);
+        var catalog = api.Services.GetRequiredService<CatalogQueries>();
+        var directory = new Sentinel.Worker.Orchestration.EfServiceDirectory(api.Services.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<SentinelDbContext>>());
+        var payments = await directory.GetAsync(DemoSeeder.ServiceId, ct);
+        (payments.ServiceName, payments.RepositoryId).ShouldBe(("payments-api", DemoSeeder.RepositoryId.ToString()));
+        payments.Environments.ShouldNotBeNull().ShouldBe(["staging", "production"], ignoreOrder: true);
+
+        var project = await catalog.CreateProjectAsync("Orders", ct);
+        var service = await catalog.CreateServiceAsync(project.Id, "orders-api", "C#", null, [], null, ct);
+        var orders = await directory.GetAsync(service.Id, ct);
+        (orders.ServiceName, orders.RepositoryId).ShouldBe(("orders-api", "")); // none connected: never the demo repository
+        orders.Environments.ShouldNotBeNull().ShouldBeEmpty();
+        var first = await catalog.ConnectRepositoryAsync(project.Id, "acme", "orders", null, null, ct);
+        (await directory.GetAsync(service.Id, ct)).RepositoryId.ShouldBe(first.Id.ToString());
+        var second = await catalog.ConnectRepositoryAsync(project.Id, "acme", "shared", null, null, ct);
+        (await directory.GetAsync(service.Id, ct)).RepositoryId.ShouldBeEmpty(); // two and no choice: do not guess
+        await catalog.UpdateServiceAsync(service.Id, null, second.Id, [], null, ct);
+        (await directory.GetAsync(service.Id, ct)).RepositoryId.ShouldBe(second.Id.ToString());
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task Health_TelemetryStoreDown_UnknownNeverHealthy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = new SentinelApiFactory(await SharedSeededAsync(ct));
+        var contexts = api.Services.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<SentinelDbContext>>();
+        var health = await new ServiceTelemetryQueries(contexts, new UnreachableTelemetry(), new ManualClock()).HealthAsync(DemoSeeder.ServiceId, "production", ct);
+        health.Status.ShouldBe(HealthStatus.Unknown);
+    }
+
+    private sealed class UnreachableTelemetry : ITelemetryQuery
+    {
+        public Task<IReadOnlyList<MetricPoint>> GetMetricSeriesAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
+            throw new TelemetryUnavailableException("Prometheus is down.");
+
+        public Task<IReadOnlyList<LogRecord>> SearchLogsAsync(string service, string? text, DateTimeOffset from, DateTimeOffset to, int limit, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<TraceSummary>> GetSlowTracesAsync(string service, DateTimeOffset from, DateTimeOffset to, int limit, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private string? _shared;

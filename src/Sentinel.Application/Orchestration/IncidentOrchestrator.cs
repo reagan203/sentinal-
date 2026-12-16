@@ -23,6 +23,7 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
     private readonly OrchestrationOptions _cfgOpts;
     private readonly ILogger<IncidentOrchestrator> _orchLogger;
     private readonly IRollbackProposer? _rbProposer;
+    private readonly IRepositoryReader? _rpoReader;
 
     public IncidentOrchestrator(
         IIncidentStore incStore,
@@ -39,8 +40,10 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
         IClock tsClock,
         IOptions<OrchestrationOptions> cfgOpts,
         ILogger<IncidentOrchestrator> orchLogger,
-        IRollbackProposer? rbProposer = null)
+        IRollbackProposer? rbProposer = null,
+        IRepositoryReader? rpoReader = null)
     {
+        _rpoReader = rpoReader;
         _rbProposer = rbProposer;
         _incStore = incStore;
         _evtPublisher = evtPublisher;
@@ -143,8 +146,7 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
 
         if (remData.Kind == RemediationKind.Rollback)
         {
-            if (IsWorkflow(evtPipeline, _cfgOpts.cfgRollbackWorkflow))
-                await ApplyRollbackRunAsync(incData, evtPipeline, ct);
+            await ApplyRollbackRunAsync(incData, evtPipeline, ct);
             return;
         }
 
@@ -154,9 +156,16 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
             return;
         }
 
-        if (IsWorkflow(evtPipeline, _cfgOpts.cfgCiWorkflow))
+        if (IsWorkflow(evtPipeline, PipelineWorkflows.PullRequest))
+        {
+            await ApplyPullRequestAsync(incData, evtPipeline, ct);
+            return;
+        }
+
+        var svcDelivery = (await _svcDirectory.GetAsync(incData.ServiceId, ct)).Delivery;
+        if (IsWorkflow(evtPipeline, svcDelivery?.CiWorkflow))
             await ApplyCiRunAsync(incData, evtPipeline, ct);
-        else if (IsWorkflow(evtPipeline, _cfgOpts.cfgCdWorkflow))
+        else if (IsWorkflow(evtPipeline, svcDelivery?.CdWorkflow))
             await ApplyCdRunAsync(incData, evtPipeline, ct);
     }
 
@@ -197,6 +206,6 @@ public sealed partial class IncidentOrchestrator : IOrchestrator
         return (incData, remData);
     }
 
-    private bool IsWorkflow(PipelineEvent evtPipeline, string cfgWorkflow) =>
-        string.Equals(evtPipeline.Workflow, cfgWorkflow, StringComparison.OrdinalIgnoreCase);
+    private static bool IsWorkflow(PipelineEvent evtPipeline, string? cfgWorkflow) =>
+        cfgWorkflow is not null && string.Equals(evtPipeline.Workflow, cfgWorkflow, StringComparison.OrdinalIgnoreCase);
 }

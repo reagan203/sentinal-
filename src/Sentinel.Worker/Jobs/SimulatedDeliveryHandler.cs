@@ -19,10 +19,11 @@ namespace Sentinel.Worker.Jobs;
 
 /// <summary>
 /// Fake mode's GitHub (Pipeline=Fake): after <see cref="SimulatedPipelineGateway"/> opens a fix PR, this job chain
-/// produces what the real repo would, through the same code the webhooks and cd.yml reach: payments-ci runs on the
-/// branch, the PR merges, payments-cd deploys staging and reports it (POST /deployments), the verify-staging gate
+/// produces what the real repo would, through the same code the webhooks and cd.yml reach: the service's CI workflow runs
+/// on the branch, the PR merges, its deployment workflow deploys staging and reports it (POST /deployments), the verify-staging gate
 /// waits for the verifier, the production job waits for its reviewer, then deploys and reports production. A
-/// dispatched rollback.yml reports the rollback deployment. Every wait is a job with NotBefore (no Task.Delay).
+/// dispatched rollback reports the rollback deployment. Sentinel:Fakes:Pipeline:FailDeploymentTo makes a deployment fail
+/// first, and RerunAfter re-runs it. Every wait is a job with NotBefore (no Task.Delay).
 /// </summary>
 public sealed partial class SimulatedDeliveryHandler(
     PipelineEventProcessor processor,
@@ -66,6 +67,12 @@ public sealed partial class SimulatedDeliveryHandler(
                     return;
                 }
 
+                if (!await LoadServiceAsync(state, ct))
+                {
+                    LogNoWorkflows(logger, Text(state, "incidentKey"));
+                    return;
+                }
+
                 await CiAsync(state, PipelineRunStatus.Queued, null, now, ct);
                 Next(context, state, Steps.CiRunning, now + o.QueuedFor);
                 return;
@@ -92,12 +99,17 @@ public sealed partial class SimulatedDeliveryHandler(
                 }
 
                 state["mergeSha"] = mergeSha;
-                state["cdRunId"] = gateway.StartRun(orchestration.Value.cfgCdWorkflow);
+                state["cdRunId"] = gateway.StartRun(Text(state, "cdWorkflow"));
                 Next(context, state, Steps.CdStaging, now + o.QueuedFor);
                 return;
 
             case Steps.CdStaging:
                 await CdAsync(state, null, PipelineRunStatus.InProgress, null, now, ct);
+                if (await FailsAsync(context, state, orchestration.Value.cfgStagingEnvironment, orchestration.Value.cfgStagingEnvironment, now, ct))
+                {
+                    return;
+                }
+
                 var staging = await ReportAsync(state, orchestration.Value.cfgStagingEnvironment, ct);
                 await CdAsync(state, orchestration.Value.cfgStagingEnvironment, PipelineRunStatus.Completed, PipelineConclusion.Success, now, ct);
                 state["stagingDeploymentId"] = staging.ToString();
@@ -130,7 +142,13 @@ public sealed partial class SimulatedDeliveryHandler(
 
             case Steps.CdProduction:
                 var job = orchestration.Value.cfgProductionJob;
+                await CdAsync(state, null, PipelineRunStatus.InProgress, null, now, ct); // news only when this is a re-run
                 await CdAsync(state, job, PipelineRunStatus.InProgress, null, now, ct);
+                if (await FailsAsync(context, state, orchestration.Value.cfgProductionEnvironment, job, now, ct))
+                {
+                    return;
+                }
+
                 await ReportAsync(state, orchestration.Value.cfgProductionEnvironment, ct);
                 await CdAsync(state, job, PipelineRunStatus.Completed, PipelineConclusion.Success, now, ct);
                 await CdAsync(state, null, PipelineRunStatus.Completed, PipelineConclusion.Success, now, ct);
@@ -153,7 +171,7 @@ public sealed partial class SimulatedDeliveryHandler(
         ["prUrl"] = pr.Url, ["headSha"] = pr.HeadSha, ["ciRunId"] = ciRunId,
     });
 
-    /// <summary>The single step after rollback.yml was dispatched.</summary>
+    /// <summary>The single step after a rollback was dispatched.</summary>
     public static JsonElement RollbackPayload(IReadOnlyDictionary<string, string> inputs, long runId) => Payload(new JsonObject
     {
         ["step"] = Steps.Rollback, ["runId"] = runId,
@@ -161,18 +179,53 @@ public sealed partial class SimulatedDeliveryHandler(
         ["idempotencyKey"] = inputs.GetValueOrDefault("idempotency_key"),
     });
 
+    /// <summary>The first deployment to <see cref="SimulatedPipelineOptions.FailDeploymentTo"/> fails; a later re-run is attempt 2.</summary>
+    private async Task<bool> FailsAsync(JobContext context, JsonObject state, string environment, string job, DateTimeOffset now, CancellationToken ct)
+    {
+        if (Attempt(state) > 1 || !string.Equals(simulation.Value.FailDeploymentTo, environment, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        await CdAsync(state, job, PipelineRunStatus.Completed, PipelineConclusion.Failure, now, ct);
+        await CdAsync(state, null, PipelineRunStatus.Completed, PipelineConclusion.Failure, now, ct);
+        LogDeploymentFailed(logger, Text(state, "incidentKey"), environment);
+        if (simulation.Value.RerunAfter > TimeSpan.Zero)
+        {
+            state["attempt"] = 2;
+            Next(context, state, Text(state, "step"), now + simulation.Value.RerunAfter);
+        }
+
+        return true;
+    }
+
+    private static int Attempt(JsonObject state) => state["attempt"]?.GetValue<int>() ?? 1;
+
+    /// <summary>Puts the service's name and workflows into the chain. False when the service has no workflows set.</summary>
+    private async Task<bool> LoadServiceAsync(JsonObject state, CancellationToken ct)
+    {
+        var branch = Text(state, "branch");
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var service = await db.Remediations.AsNoTracking().Where(r => r.BranchName == branch)
+            .Join(db.Incidents, r => r.IncidentId, i => i.Id, (r, i) => i.ServiceId)
+            .Join(db.Services, id => id, s => s.Id, (id, s) => new { s.Name, s.Delivery.CiWorkflow, s.Delivery.CdWorkflow })
+            .FirstAsync(ct);
+        (state["service"], state["ciWorkflow"], state["cdWorkflow"]) = (service.Name, service.CiWorkflow, service.CdWorkflow);
+        return service.CiWorkflow is not null && service.CdWorkflow is not null;
+    }
+
     private async Task CiAsync(JsonObject state, PipelineRunStatus status, PipelineConclusion? conclusion, DateTimeOffset at, CancellationToken ct)
     {
         var run = state["ciRunId"]!.GetValue<long>();
-        await processor.ApplyAsync(new PipelineObservation($"sim:{run}:-:{status}:{conclusion}", run, orchestration.Value.cfgCiWorkflow, null,
+        await processor.ApplyAsync(new PipelineObservation($"sim:{run}:-:{status}:{conclusion}", run, Text(state, "ciWorkflow"), null,
             status, conclusion, RunUrl(run), Text(state, "branch"), Text(state, "headSha"), at), ct);
     }
 
     private async Task CdAsync(JsonObject state, string? job, PipelineRunStatus status, PipelineConclusion? conclusion, DateTimeOffset at, CancellationToken ct)
     {
         var run = state["cdRunId"]!.GetValue<long>();
-        await processor.ApplyAsync(new PipelineObservation($"sim:{run}:{job ?? "-"}:{status}:{conclusion}", run, orchestration.Value.cfgCdWorkflow, job,
-            status, conclusion, RunUrl(run), "main", Text(state, "mergeSha"), at), ct);
+        await processor.ApplyAsync(new PipelineObservation($"sim:{run}:{Attempt(state)}:{job ?? "-"}:{status}:{conclusion}", run, Text(state, "cdWorkflow"), job,
+            status, conclusion, RunUrl(run), "main", Text(state, "mergeSha"), at, null, Attempt(state)), ct);
     }
 
     /// <summary>What cd.yml posts after a deploy and its smoke test: same version and image in both environments.</summary>
@@ -194,7 +247,7 @@ public sealed partial class SimulatedDeliveryHandler(
         }
 
         var version = Text(state, "version");
-        var image = $"ghcr.io/{simulation.Value.Owner}/payments-api:{version}-{mergeSha[..7]}";
+        var image = $"ghcr.io/{simulation.Value.Owner}/{Text(state, "service")}:{version}-{mergeSha[..7]}";
         var recorded = await deployments.RecordAsync(new DeploymentReport(fix.ServiceId.ToString(), environment, version, mergeSha, image,
             DeploymentType.Fix, state["cdRunId"]!.GetValue<long>(), fix.Id), DeploymentService.PipelineActor, ct);
         return recorded.Deployment.Id;
@@ -205,7 +258,7 @@ public sealed partial class SimulatedDeliveryHandler(
     {
         var key = state["idempotencyKey"]?.GetValue<string>();
         var tag = state["imageTag"]?.GetValue<string>();
-        if (key is null || !key.StartsWith("rollback:", StringComparison.Ordinal) || !Guid.TryParse(key["rollback:".Length..], out var rollbackId) || string.IsNullOrEmpty(tag))
+        if (key is null || !key.StartsWith(GitHubPayloadParser.RollbackKeyPrefix, StringComparison.Ordinal) || !Guid.TryParse(key[GitHubPayloadParser.RollbackKeyPrefix.Length..], out var rollbackId) || string.IsNullOrEmpty(tag))
         {
             LogRollbackSkipped(logger, key ?? "-");
             return;
@@ -213,7 +266,9 @@ public sealed partial class SimulatedDeliveryHandler(
 
         var environment = Text(state, "environment");
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var target = await db.Deployments.AsNoTracking()
+        var serviceId = await db.Remediations.AsNoTracking().Where(r => r.Id == rollbackId)
+            .Join(db.Incidents, r => r.IncidentId, i => i.Id, (r, i) => (Guid?)i.ServiceId).FirstOrDefaultAsync(ct);
+        var target = await db.Deployments.AsNoTracking().Where(d => d.ServiceId == serviceId)
             .Join(db.Environments, d => d.EnvironmentId, e => e.Id, (d, e) => new { d, e.Name })
             .Where(x => x.Name == environment && (x.d.ImageTag == tag || x.d.ImageTag.EndsWith(":" + tag)))
             .OrderByDescending(x => x.d.StartedAt).Select(x => x.d).FirstOrDefaultAsync(ct);
@@ -274,6 +329,12 @@ public sealed partial class SimulatedDeliveryHandler(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Simulated pipeline: no remediation owns branch {Branch}; stopping")]
     private static partial void LogNoRemediation(ILogger logger, string branch);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Simulated pipeline: the service of {IncidentKey} names no CI and deployment workflow; stopping")]
+    private static partial void LogNoWorkflows(ILogger logger, string incidentKey);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Simulated pipeline: {IncidentKey} deployment to {Environment} failed, as configured")]
+    private static partial void LogDeploymentFailed(ILogger logger, string incidentKey, string environment);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Simulated pipeline: verify-staging gate for {IncidentKey} ended {Result}; production not deployed")]
     private static partial void LogGateFailed(ILogger logger, string incidentKey, string result);
 
@@ -287,9 +348,6 @@ public sealed partial class SimulatedDeliveryHandler(
 /// <summary>Starts <see cref="SimulatedDeliveryHandler"/> chains. Registered in the worker only when Pipeline=Fake.</summary>
 public sealed class JobPipelineSimulation(IJobScheduler jobs, IClock clock) : IPipelineSimulation
 {
-    /// <summary>rollback.yml is the only dispatched workflow Sentinel uses.</summary>
-    private const string RollbackWorkflow = "rollback.yml";
-
     // A second later: the orchestrator stores the fix branch right after OpenPullRequestAsync returns.
     public Task PullRequestOpenedAsync(PullRequestInfo pr, string incidentKey, long ciRunId, CancellationToken ct) =>
         jobs.EnqueueAsync(SimulatedDeliveryHandler.JobKind, null, SimulatedDeliveryHandler.PullRequestPayload(pr, incidentKey, ciRunId),
@@ -297,7 +355,8 @@ public sealed class JobPipelineSimulation(IJobScheduler jobs, IClock clock) : IP
 
     public async Task WorkflowDispatchedAsync(string workflow, IReadOnlyDictionary<string, string> inputs, long runId, CancellationToken ct)
     {
-        if (string.Equals(workflow, RollbackWorkflow, StringComparison.OrdinalIgnoreCase))
+        // Rollbacks are the only workflows Sentinel dispatches; their key says so, whatever the file is called.
+        if (inputs.GetValueOrDefault("idempotency_key")?.StartsWith(GitHubPayloadParser.RollbackKeyPrefix, StringComparison.Ordinal) == true)
         {
             await jobs.EnqueueAsync(SimulatedDeliveryHandler.JobKind, null, SimulatedDeliveryHandler.RollbackPayload(inputs, runId),
                 clock.UtcNow + TimeSpan.FromSeconds(10), ct);

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Sentinel sandbox image (PL-17, deep-end S1/S2). Built ONLY by scripts/build-sandbox-image.ps1 (or .sh), never by the
 # worker. The build context is prepared by that script:
-#   restore/   the restore inputs of demo/PaymentsApi (*.sln, *.slnx, *.csproj, Directory.*.props, global.json,
+#   restore/   the restore inputs of the service's folder (*.sln, *.slnx, *.csproj, Directory.*.props, global.json,
 #              packages.lock.json): no source code
 #   sandbox/   NuGet.Config (local folder source only) and run-tests.sh
 # Packages are restored here, at image build. That is the only time the sandbox ever has network.

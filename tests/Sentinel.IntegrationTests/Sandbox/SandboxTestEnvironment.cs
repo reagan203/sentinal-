@@ -16,6 +16,7 @@ namespace Sentinel.IntegrationTests.Sandbox;
 internal static class SandboxTestEnvironment
 {
     public const string Image = "sentinel-sandbox-fixture:test";
+    public static readonly CodeProject Project = new("demo/PaymentsApi", ["src", "tests"], Image, "Payments");
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static Prepared? _prepared;
     private static string? _unavailable;
@@ -69,14 +70,13 @@ internal static class SandboxTestEnvironment
 
     public static SandboxOptions Options(Prepared env) => new()
     {
-        Image = Image,
         RepositoryUrl = env.RepoPath,
         RepoCacheDir = Path.Combine(Path.GetTempPath(), "sentinel-test-repo-cache", Guid.NewGuid().ToString("N")[..8]),
         WorktreeRoot = Path.Combine(Path.GetTempPath(), "sentinel-test-worktrees"),
     };
 
     public static GitPatchWorkspace CreateWorkspace(SandboxOptions options) =>
-        new(Microsoft.Extensions.Options.Options.Create(options), new AnonymousGitAccess(), NullLogger<GitPatchWorkspace>.Instance);
+        new(Microsoft.Extensions.Options.Options.Create(options), new FixedCloneUrl(options.RepositoryUrl!), new AnonymousGitAccess(), NullLogger<GitPatchWorkspace>.Instance);
 
     public static DockerSandboxRunner CreateRunner(Prepared env, IDockerClient docker)
     {
@@ -86,7 +86,27 @@ internal static class SandboxTestEnvironment
     }
 
     public static SandboxRequest Request(Prepared env, string diff) =>
-        new("fixture", env.BaseSha, diff, null, TimeSpan.FromSeconds(180));
+        new("fixture", env.BaseSha, diff, null, TimeSpan.FromSeconds(180), Project);
+
+    /// <summary>The same code committed below another folder, with the diff moved along: a service that is not PaymentsApi.</summary>
+    public static async Task<Prepared> MovedToAsync(Prepared env, string folder)
+    {
+        var repo = Path.Combine(Path.GetTempPath(), "sentinel-sbx-repo-" + Guid.NewGuid().ToString("N")[..8]);
+        CopyTree(Path.Combine(env.RepoPath, "demo", "PaymentsApi"), Path.Combine(repo, folder));
+        await GitAsync(repo, "init", "-q", "-b", "main");
+        await GitAsync(repo, "-c", "core.autocrlf=false", "add", "-A");
+        await GitAsync(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@sentinel.test", "commit", "-q", "-m", "another service");
+        var (_, sha) = await RunAsync("git", repo, TimeSpan.FromSeconds(30), "rev-parse", "HEAD");
+        return env with
+        {
+            RepoPath = repo, BaseSha = sha.Trim(), GoodDiff = env.GoodDiff.Replace("demo/PaymentsApi/", folder + "/"), WrongDiff = env.WrongDiff.Replace("demo/PaymentsApi/", folder + "/"),
+        };
+    }
+
+    private sealed class FixedCloneUrl(string url) : ICloneUrlSource
+    {
+        public Task<string> ResolveAsync(string repoId, CancellationToken ct) => Task.FromResult(url);
+    }
 
     /// <summary>Same layout as scripts/build-sandbox-image.ps1: restore inputs only, plus the fixed sandbox files.</summary>
     private static async Task BuildImageAsync(string root)

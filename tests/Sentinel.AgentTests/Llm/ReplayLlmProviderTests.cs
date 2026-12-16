@@ -1,3 +1,4 @@
+using Sentinel.AgentTests.Fakes;
 using Sentinel.Agents.Llm;
 using Sentinel.Contracts;
 
@@ -76,7 +77,7 @@ public sealed class ReplayLlmProviderTests
     [Trait("Id", "AI-T05c")]
     public void ReplayPatch_PassesPatchPolicy()
     {
-        var verdict = Sentinel.Application.Patches.PatchPolicy.Evaluate(ReplayLlmProvider.ReplayPatch);
+        var verdict = Sentinel.Application.Patches.PatchPolicy.Evaluate(ReplayLlmProvider.ReplayPatch, IncidentFactory.Payments.AllowedRoots);
         verdict.Reasons.ShouldBeEmpty();
         verdict.IsAllowed.ShouldBeTrue();
     }

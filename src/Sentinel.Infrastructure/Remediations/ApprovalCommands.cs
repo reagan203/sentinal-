@@ -8,6 +8,8 @@ using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Persistence.Configurations;
+using Sentinel.Infrastructure.Persistence.Queries;
+using Sentinel.Infrastructure.Pipeline;
 
 namespace Sentinel.Infrastructure.Remediations;
 
@@ -85,8 +87,13 @@ public sealed class ApprovalCommands(
     public async Task<RollbackDto> ProposeRollbackAsync(Guid serviceId, RollbackRequest request, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var service = await db.Services.AsNoTracking().Where(s => s.Id == serviceId).Select(s => new { s.Id, s.Name }).FirstOrDefaultAsync(ct)
+        var service = await db.Services.AsNoTracking().Where(s => s.Id == serviceId).Select(s => new { s.Id, s.Name, s.Delivery.RollbackWorkflow }).FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Service", serviceId);
+        if (service.RollbackWorkflow is null)
+        {
+            throw new InvalidStateException($"{service.Name} has no rollback workflow; set one on the Services page first.", null);
+        }
+
         var environment = await db.Environments.AsNoTracking().FirstOrDefaultAsync(e => e.ServiceId == serviceId && e.Name == request.Environment, ct)
             ?? throw new NotFoundException("Environment", $"{service.Name}/{request.Environment}");
 
@@ -103,6 +110,13 @@ public sealed class ApprovalCommands(
             ?? throw new InvalidStateException(string.IsNullOrWhiteSpace(request.TargetVersion)
                 ? $"No verified version to roll back to in {environment.Name} (current {current ?? "none"})."
                 : $"Version {request.TargetVersion} has no Passed verification in {environment.Name}, or it is the current version.", current);
+
+        if (await db.Remediations.AnyAsync(r => r.Kind == RemediationKind.Rollback && r.Status == RemediationStatus.Proposed
+                && EF.Property<string?>(r, RemediationConfiguration.RollbackEnvironmentColumn) == environment.Name
+                && db.Incidents.Any(i => i.Id == r.IncidentId && i.ServiceId == serviceId && i.State != IncidentState.Closed), ct))
+        {
+            throw new InvalidStateException($"A rollback of {environment.Name} is already waiting for a decision; approve or reject it first.", nameof(RemediationStatus.Proposed));
+        }
 
         var incidentId = await db.Incidents.AsNoTracking()
             .Where(i => i.ServiceId == serviceId && i.State != IncidentState.Closed && i.State != IncidentState.Resolved)
@@ -141,6 +155,13 @@ public sealed class ApprovalCommands(
         return await GetRollbackAsync(rollbackId, ct);
     }
 
+    /// <summary>Turns a proposed rollback down, once. Nothing is dispatched; a new one can be proposed afterwards.</summary>
+    public async Task<RollbackDto> RejectRollbackAsync(Guid rollbackId, Guid userId, string reason, CancellationToken ct)
+    {
+        await DecideAsync(rollbackId, userId, ApprovalDecision.Rejected, reason.Trim(), ct, RemediationKind.Rollback);
+        return await GetRollbackAsync(rollbackId, ct);
+    }
+
     public async Task<RollbackDto> GetRollbackAsync(Guid rollbackId, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
@@ -159,8 +180,10 @@ public sealed class ApprovalCommands(
             where r.Id == rollbackId && r.Kind == RemediationKind.Rollback && r.Status == RemediationStatus.Approved
             join i in db.Incidents on r.IncidentId equals i.Id
             join d in db.Deployments on EF.Property<Guid?>(r, RemediationConfiguration.RollbackTargetDeploymentIdColumn) equals (Guid?)d.Id
+            join s in db.Services on i.ServiceId equals s.Id
             select new
             {
+                s.ProjectId, s.RepositoryId, s.Delivery.RollbackWorkflow, ServiceName = s.Name,
                 r.IncidentId, i.Key, TargetId = d.Id, d.Version, d.ImageTag,
                 Environment = EF.Property<string?>(r, RemediationConfiguration.RollbackEnvironmentColumn),
                 DispatchedAt = EF.Property<DateTimeOffset?>(r, RemediationConfiguration.RollbackDispatchedAtColumn),
@@ -170,6 +193,8 @@ public sealed class ApprovalCommands(
             return;
         }
 
+        var workflow = row.RollbackWorkflow ?? throw new InvalidOperationException($"{row.ServiceName} has no rollback workflow.");
+        var repository = await CatalogQueries.ResolveRepositoryAsync(db, row.ProjectId, row.RepositoryId, ct);
         var claimed = await db.Remediations
             .Where(r => r.Id == rollbackId && EF.Property<DateTimeOffset?>(r, RemediationConfiguration.RollbackDispatchedAtColumn) == null)
             .ExecuteUpdateAsync(u => u.SetProperty(r => EF.Property<DateTimeOffset?>(r, RemediationConfiguration.RollbackDispatchedAtColumn), clock.UtcNow), ct);
@@ -181,12 +206,12 @@ public sealed class ApprovalCommands(
         var tag = row.ImageTag.Contains(':', StringComparison.Ordinal) ? row.ImageTag[(row.ImageTag.LastIndexOf(':') + 1)..] : row.ImageTag;
         try
         {
-            await gateway.DispatchWorkflowAsync("rollback.yml", new Dictionary<string, string>
+            await gateway.DispatchWorkflowAsync(repository?.ToString(), workflow, new Dictionary<string, string>
             {
                 ["image_tag"] = tag,
                 ["environment"] = row.Environment ?? "production",
                 ["incident_key"] = row.Key,
-                ["idempotency_key"] = $"rollback:{rollbackId}",
+                ["idempotency_key"] = $"{GitHubPayloadParser.RollbackKeyPrefix}{rollbackId}",
             }, ct);
         }
         catch
@@ -247,7 +272,8 @@ public sealed class ApprovalCommands(
 
             // A code patch's status belongs to the orchestrator: it checks Validated + a passed run, then moves the
             // status and the incident together (OnApprovalAsync). Setting it here made it refuse every approval.
-            // A rollback has no orchestrator step: its status is the dispatch gate (DispatchRollbackAsync).
+            // A rollback's status belongs here: it is the dispatch gate (DispatchRollbackAsync). The orchestrator only moves
+            // the incident to RollingBack afterwards.
             if (kind == RemediationKind.Rollback)
             {
                 var newStatus = decision == ApprovalDecision.Approved ? RemediationStatus.Approved : RemediationStatus.Rejected;

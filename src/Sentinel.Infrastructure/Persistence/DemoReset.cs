@@ -33,7 +33,8 @@ public static class DemoReset
     {
         var entityTypes = db.Model.GetEntityTypes().Where(e => e.GetTableName() is not null && e.GetSchema() is null or "public").ToList();
         var keep = entityTypes.Where(e => Kept.Contains(e.ClrType)).Select(e => e.GetTableName()!).Distinct().ToArray();
-        var truncate = entityTypes.Where(e => !Kept.Contains(e.ClrType)).Select(e => e.GetTableName()!).Distinct().Order(StringComparer.Ordinal).ToArray();
+        // Except(keep): an owned type (Service.Delivery) counts as an entity type of its own but lives in its owner's table.
+        var truncate = entityTypes.Where(e => !Kept.Contains(e.ClrType)).Select(e => e.GetTableName()!).Except(keep).Order(StringComparer.Ordinal).ToArray();
 
         var strategy = db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async token =>

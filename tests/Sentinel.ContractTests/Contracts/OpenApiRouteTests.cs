@@ -19,10 +19,10 @@ public sealed class OpenApiRouteTests
 
     [Fact]
     [Trait("Id", "CT-14")]
-    public void OpenApiSpec_Always_Lists46Routes()
+    public void OpenApiSpec_Always_Lists51Routes()
     {
         var routes = SpecRoutes();
-        routes.Count.ShouldBe(46);
-        routes.Distinct().Count().ShouldBe(46);
+        routes.Count.ShouldBe(51);
+        routes.Distinct().Count().ShouldBe(51);
     }
 }

@@ -44,6 +44,18 @@ internal sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
         b.Property(x => x.Name).HasMaxLength(100).IsRequired();
         b.Property(x => x.Language).HasMaxLength(50).IsRequired();
         b.HasIndex(x => new { x.ProjectId, x.Name }).IsUnique();
+        b.HasOne<Repository>().WithMany().HasForeignKey(x => x.RepositoryId).OnDelete(DeleteBehavior.SetNull);
+        b.OwnsOne(x => x.Delivery, d =>
+        {
+            d.Property(x => x.CodePath).HasMaxLength(200);
+            d.Property(x => x.PatchFolders).HasColumnType("text[]").HasDefaultValueSql("'{}'");
+            d.Property(x => x.SandboxImage).HasMaxLength(200);
+            d.Property(x => x.DatabaseConnectionName).HasMaxLength(60);
+            d.Property(x => x.CiWorkflow).HasMaxLength(100);
+            d.Property(x => x.CdWorkflow).HasMaxLength(100);
+            d.Property(x => x.RollbackWorkflow).HasMaxLength(100);
+        });
+        b.Navigation(x => x.Delivery).IsRequired();
         b.HasMany(x => x.Environments).WithOne().HasForeignKey(e => e.ServiceId).OnDelete(DeleteBehavior.Cascade);
         b.HasMany(x => x.DetectionRules).WithOne().HasForeignKey(r => r.ServiceId).OnDelete(DeleteBehavior.Cascade);
     }

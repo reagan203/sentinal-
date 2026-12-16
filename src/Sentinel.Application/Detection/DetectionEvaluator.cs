@@ -19,7 +19,9 @@ public static class DetectionEvaluator
         _ => throw new ArgumentOutOfRangeException(nameof(detKind), detKind, null),
     };
 
-    public static string Fingerprint(string svcName, DetectionRuleKind detKind) => $"{svcName}:detect:{detKind}";
+    public static string FingerprintPrefix(string svcName) => $"{svcName}:detect:";
+
+    public static string Fingerprint(string svcName, DetectionRuleKind detKind) => $"{FingerprintPrefix(svcName)}{detKind}";
 
     public static DetectionBreach? Evaluate(
         DetectionRule detRule, string svcName, IReadOnlyList<MetricPoint> metValues, IReadOnlyList<MetricPoint> metCounts, DateTimeOffset tsNow)

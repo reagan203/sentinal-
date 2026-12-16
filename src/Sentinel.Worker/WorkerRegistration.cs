@@ -56,10 +56,12 @@ public static class WorkerRegistration
         }
 
         services.TryAddSingleton<IIncidentLocator, EfIncidentLocator>();
+        services.TryAddSingleton<IServiceDirectory, EfServiceDirectory>();
         services.TryAddSingleton<IDeploymentCatalog, EfDeploymentCatalog>();
         services.TryAddSingleton<IRollbackProposer, EfRollbackProposer>();
         services.AddSentinelOrchestration(configuration);
         services.TryAddSingleton<IOrchestrator, PlaceholderOrchestrator>();
+        RecordingDeploymentVerifier.Wrap(services);
 
         services.AddSingleton<JobRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<JobRunner>());

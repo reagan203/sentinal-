@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using NSubstitute;
 using Sentinel.Api.Auth;
 using Sentinel.Contracts;
 using Sentinel.Domain;
@@ -211,12 +212,67 @@ public sealed class WriteApiTests(PostgresFixture postgres)
         notClosable.StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
         await SetStateAsync(cs, seed.Incident, IncidentState.Resolved, ct);
+        var tooLong = await client.PostAsJsonAsync($"/api/v1/incidents/{seed.Key}/close", new { reason = new string('x', 501) }, ct);
+        tooLong.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var closed = await client.PostAsync($"/api/v1/incidents/{seed.Key}/close", null, ct);
         closed.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await JsonAsync(closed, ct)).GetProperty("state").GetString().ShouldBe("Closed");
         var events = api.Services.GetRequiredService<RecordingEventPublisher>().Events;
         events.ShouldContain(e => e.Type == IncidentEventTypes.IncidentDetected);
         events.ShouldContain(e => e.Type == IncidentEventTypes.IncidentStateChanged && e.IncidentId == seed.Incident);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Close_DetectedFalseAlarm_ClosedWithReasonOnTheTimeline()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var seed = await SeedAsync(cs, IncidentState.Detected, null, ct);
+        await using var api = new SentinelApiFactory(cs);
+        using var client = Approver(api, seed.User);
+
+        var closed = await client.PostAsJsonAsync($"/api/v1/incidents/{seed.Key}/close", new { reason = " Planned load test. " }, ct);
+
+        closed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await JsonAsync(closed, ct)).GetProperty("state").GetString().ShouldBe("Closed");
+        var payload = JsonDocument.Parse(api.Services.GetRequiredService<RecordingEventPublisher>().Events
+            .Single(e => e.Type == IncidentEventTypes.IncidentStateChanged && e.IncidentId == seed.Incident).Payload).RootElement;
+        payload.GetProperty("from").GetString().ShouldBe("Detected");
+        payload.GetProperty("reason").GetString().ShouldBe("Planned load test.");
+        payload.GetProperty("userId").GetGuid().ShouldBe(seed.User.Id);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task RejectRollback_Proposed_RejectedOnceNothingDispatchedAndANewOneCanBeProposed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var seed = await SeedAsync(cs, IncidentState.VerifyingRecovery, ValidationOutcome.Passed, ct);
+        await AddDeploymentAsync(cs, seed, "1.4.0", Now.AddHours(-3), VerificationResultKind.Passed, ct);
+        await AddDeploymentAsync(cs, seed, "1.4.2", Now.AddHours(-1), VerificationResultKind.Passed, ct);
+        await using var api = new SentinelApiFactory(cs);
+        using var client = Approver(api, seed.User);
+        var propose = $"/api/v1/services/{seed.Service}/rollback";
+        var proposal = new { environment = "production", reason = "checkout errors after 1.4.2" };
+        var id = (await JsonAsync(await client.PostAsJsonAsync(propose, proposal, ct), ct)).GetProperty("id").GetGuid();
+
+        var duplicate = await client.PostAsJsonAsync(propose, proposal, ct);
+        var shortReason = await client.PostAsJsonAsync($"/api/v1/rollbacks/{id}/reject", new { reason = "no" }, ct);
+        var rejected = await client.PostAsJsonAsync($"/api/v1/rollbacks/{id}/reject", new { reason = "The errors came from the provider." }, ct);
+        var approveAfter = await client.PostAsync($"/api/v1/rollbacks/{id}/approve", null, ct);
+        var again = await client.PostAsJsonAsync(propose, proposal, ct);
+
+        duplicate.StatusCode.ShouldBe(HttpStatusCode.Conflict); // one open proposal per environment
+        shortReason.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await JsonAsync(rejected, ct)).GetProperty("status").GetString().ShouldBe("Rejected");
+        approveAfter.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        again.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var gateway = new SimulatedPipelineGateway(new SystemClock(), Options.Create(new SimulatedPipelineOptions()));
+        await api.Services.GetRequiredService<ApprovalCommands>().DispatchRollbackAsync(id, gateway, ct);
+        gateway.Dispatched.ShouldBeEmpty();
     }
 
     [Fact]
@@ -314,6 +370,51 @@ public sealed class WriteApiTests(PostgresFixture postgres)
         var triggered = api.Services.GetRequiredService<RecordingEventPublisher>().Events.Where(e => e.Type == IncidentEventTypes.RollbackTriggered).ToList();
         triggered.Count.ShouldBe(1);
         JsonDocument.Parse(triggered[0].Payload).RootElement.GetProperty("deploymentId").GetGuid().ShouldBe(verified);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Rollback_ServiceWithItsOwnWorkflow_DispatchedInItsRepository_WithoutOne409()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var seed = await SeedAsync(cs, IncidentState.VerifyingRecovery, ValidationOutcome.Passed, ct);
+        await AddDeploymentAsync(cs, seed, "1.4.0", Now.AddHours(-3), VerificationResultKind.Passed, ct);
+        await AddDeploymentAsync(cs, seed, "1.4.2", Now.AddHours(-1), VerificationResultKind.Passed, ct);
+        var repository = Guid.NewGuid();
+        await SetAsync(null);
+        await using var api = new SentinelApiFactory(cs);
+        using var client = Approver(api, seed.User);
+        var propose = $"/api/v1/services/{seed.Service}/rollback";
+        var proposal = new { environment = "production", reason = "checkout errors after 1.4.2" };
+
+        var without = await client.PostAsJsonAsync(propose, proposal, ct);
+        without.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await JsonAsync(without, ct)).GetProperty("detail").GetString()!.ShouldContain("rollback workflow");
+
+        await SetAsync("orders-rollback.yml");
+        var id = (await JsonAsync(await client.PostAsJsonAsync(propose, proposal, ct), ct)).GetProperty("id").GetGuid();
+        (await client.PostAsync($"/api/v1/rollbacks/{id}/approve", null, ct)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var gateway = Substitute.For<Sentinel.Contracts.IPipelineGateway>();
+        await api.Services.GetRequiredService<ApprovalCommands>().DispatchRollbackAsync(id, gateway, ct);
+
+        var sent = gateway.ReceivedCalls().ShouldHaveSingleItem().GetArguments();
+        sent[0].ShouldBe(repository.ToString());
+        sent[1].ShouldBe("orders-rollback.yml");
+
+        async Task SetAsync(string? workflow)
+        {
+            await using var db = PostgresFixture.CreateContext(cs);
+            var service = db.Services.Single();
+            if (!db.Repositories.Any())
+            {
+                db.Repositories.Add(new Repository { Id = repository, ProjectId = service.ProjectId, Owner = "acme", Name = "orders", DefaultBranch = "main" });
+                await db.SaveChangesAsync(ct);
+            }
+
+            (service.RepositoryId, service.Delivery.RollbackWorkflow) = (repository, workflow);
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     [Fact]

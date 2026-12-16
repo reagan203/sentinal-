@@ -13,7 +13,7 @@ public sealed class TempDirWorkspaceTests
         var sut = new TempDirWorkspace(Options.Create(new FixtureOptions()));
         var diff = await File.ReadAllTextAsync(Path.Combine(TestFixtures.IncidentDir, "repo", "expected-fix.diff"));
 
-        var handle = await sut.CreateAsync("fixture", "9c41e2d", diff, CancellationToken.None);
+        var handle = await sut.CreateAsync("fixture", "9c41e2d", diff, ["demo/PaymentsApi/src/", "demo/PaymentsApi/tests/"], CancellationToken.None);
         var file = await File.ReadAllTextAsync(Path.Combine(handle.Path, "demo", "PaymentsApi", "src", "Services", "PaymentProcessor.cs"));
         await handle.DisposeAsync();
 

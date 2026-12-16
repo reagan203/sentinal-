@@ -67,6 +67,11 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
         production.ShouldNotBeNull();
         production.IncidentId.ShouldBe(incidentId);
         (await catalog.GetAsync(production.Id, ct))!.Environment.ShouldBe("production");
+
+        // PL-24: the worker's own recovery check stores the verdict; nobody has to open the Deployments screen for it.
+        (await provider.GetRequiredService<IDeploymentVerifier>().VerifyAsync(production.Id, ct)).Result.ShouldBe(VerificationResultKind.Passed);
+        await provider.GetRequiredService<IDeploymentVerifier>().VerifyAsync(production.Id, ct);
+        (await db.DeploymentVerifications.AsNoTracking().SingleAsync(v => v.DeploymentId == production.Id, ct)).Result.ShouldBe(VerificationResultKind.Passed);
     }
 
     [Fact]
@@ -133,6 +138,31 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
     }
 
     [Theory]
+    [InlineData("staging", null, 0, new[] { "ci-queued", "ci-running", "ci-completed", "cd-staging" })]
+    [InlineData("staging", "00:00:30", 2, new[] { "ci-queued", "ci-running", "ci-completed", "cd-staging", "cd-staging", "cd-gate", "cd-production" })]
+    [InlineData("production", "00:00:30", 2, new[] { "ci-queued", "ci-running", "ci-completed", "cd-staging", "cd-gate", "cd-production", "cd-production" })]
+    [Trait("Id", "PL-24")]
+    public async Task FailDeploymentTo_FirstDeploymentFails_OnlyARerunDeploysIt(string environment, string? rerunAfter, int deployed, string[] expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (provider, cs) = await HostAsync(ct, new()
+        {
+            ["Sentinel:Fakes:Pipeline:FailDeploymentTo"] = environment,
+            ["Sentinel:Fakes:Pipeline:RerunAfter"] = rerunAfter ?? "00:00:00",
+        });
+        await using var _ = provider;
+        await SeedFixAsync(cs, ct);
+
+        var steps = await DeliverAsync(provider, cs, "INC-9001", Branch, ct);
+
+        steps.ShouldBe(expected);
+        await using var db = PostgresFixture.CreateContext(cs);
+        (await db.Deployments.CountAsync(ct)).ShouldBe(deployed);
+        var run = await db.PipelineRuns.AsNoTracking().SingleAsync(r => r.Workflow == "payments-cd" && r.Job == null, ct);
+        (run.Status, run.Conclusion).ShouldBe((PipelineRunStatus.Completed, deployed == 0 ? PipelineConclusion.Failure : PipelineConclusion.Success));
+    }
+
+    [Theory]
     [InlineData(null, "1.0.1")]
     [InlineData("1.4.1", "1.4.2")]
     [InlineData("2.0.9-rc1", "2.0.10")]
@@ -140,17 +170,17 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
     public void NextPatch_BumpsThePatchOfASemver(string? current, string expected) =>
         SimulatedDeliveryHandler.NextPatch(current).ShouldBe(expected);
 
-    private async Task<(ServiceProvider Provider, string ConnectionString)> HostAsync(CancellationToken ct)
+    private async Task<(ServiceProvider Provider, string ConnectionString)> HostAsync(CancellationToken ct, Dictionary<string, string?>? settings = null)
     {
         var cs = await postgres.CreateMigratedDatabaseAsync();
-        var (provider, configuration) = BuildHost(cs, DateTimeOffset.UtcNow);
+        var (provider, configuration) = BuildHost(cs, DateTimeOffset.UtcNow, settings);
 
         await using var db = PostgresFixture.CreateContext(cs);
         await DemoSeeder.SeedAsync(db, configuration, provider.GetRequiredService<IClock>(), NullLogger.Instance, ct);
         return (provider, cs);
     }
 
-    private static (ServiceProvider Provider, IConfiguration Configuration) BuildHost(string cs, DateTimeOffset now)
+    private static (ServiceProvider Provider, IConfiguration Configuration) BuildHost(string cs, DateTimeOffset now, Dictionary<string, string?>? settings = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -160,7 +190,7 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
             ["Sentinel:Adapters:Events"] = "Real",
             ["Sentinel:Adapters:Pipeline"] = "Fake",
             ["Sentinel:FakeVerifier:PendingSeconds"] = "0",
-        }).Build();
+        }).AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);

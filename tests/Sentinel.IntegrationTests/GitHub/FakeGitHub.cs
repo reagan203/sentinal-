@@ -303,7 +303,7 @@ public sealed class StubWorkspace : IPatchWorkspace
 {
     public int Created { get; private set; }
 
-    public Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, CancellationToken ct)
+    public Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, IReadOnlyList<string> allowedRoots, CancellationToken ct)
     {
         Created++;
         var dir = Directory.CreateTempSubdirectory("sentinel-stub-ws-").FullName;

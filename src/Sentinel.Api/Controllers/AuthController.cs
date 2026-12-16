@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Sentinel.Api.Auth;
 using Sentinel.Api.Http;
+using Sentinel.Api.Hubs;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Auth;
@@ -58,24 +59,45 @@ public static class PasswordRules
         rule.NotEmpty().MinimumLength(MinLength).MaximumLength(MaxLength);
 }
 
-public sealed record UpdateUserRequest(UserRole? Role);
+/// <summary>At least one of the two; the one that is left out keeps its value.</summary>
+public sealed record UpdateUserRequest(UserRole? Role, bool? Disabled);
 
 public sealed class UpdateUserRequestValidator : AbstractValidator<UpdateUserRequest>
 {
-    public UpdateUserRequestValidator() => RuleFor(x => x.Role).NotNull().IsInEnum();
+    public UpdateUserRequestValidator()
+    {
+        RuleFor(x => x.Role).IsInEnum();
+        RuleFor(x => x.Role).NotNull().When(x => x.Disabled is null).WithMessage("Give a role, or disabled.");
+    }
 }
 
-public sealed record UserDto(Guid Id, string Name, string Email, string Role)
+public sealed record CreateUserRequest(string Name, string Email, UserRole? Role);
+
+public sealed class CreateUserRequestValidator : AbstractValidator<CreateUserRequest>
 {
-    public static UserDto From(User user) => new(user.Id, user.Name, user.Email, user.Role.ToString());
+    public CreateUserRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(320);
+        RuleFor(x => x.Role).NotNull().IsInEnum();
+    }
 }
+
+public sealed record UserDto(Guid Id, string Name, string Email, string Role, bool Disabled, bool MustChangePassword)
+{
+    public static UserDto From(User user) =>
+        new(user.Id, user.Name, user.Email, user.Role.ToString(), user.DisabledAt is not null, user.MustChangePassword);
+}
+
+/// <summary>The only time the temporary password is readable; Sentinel keeps its hash.</summary>
+public sealed record TemporaryPasswordResponse(UserDto User, string TemporaryPassword);
 
 public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, UserDto User);
 
 /// <summary>FR-25: sign-in, sign-up (PL-22), the current user and their password.</summary>
 [ApiController]
 [Route("api/v1/auth")]
-public sealed class AuthController(UserAccounts users, JwtTokenIssuer tokens) : ControllerBase
+public sealed class AuthController(UserAccounts users, JwtTokenIssuer tokens, UserConnections connections) : ControllerBase
 {
     public const string LoginRateLimit = "login";
     public const string RegisterRateLimit = "register";
@@ -86,6 +108,7 @@ public sealed class AuthController(UserAccounts users, JwtTokenIssuer tokens) : 
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProblemResponse(400)]
     [ProblemResponse(401)]
+    [ProblemResponse(403)]
     [ProblemResponse(429)]
     public async Task<IActionResult> Login(LoginRequest request, [FromServices] IValidator<LoginRequest> validator, CancellationToken ct)
     {
@@ -99,6 +122,12 @@ public sealed class AuthController(UserAccounts users, JwtTokenIssuer tokens) : 
         {
             // Generic on purpose: never reveal whether the email or the password was wrong.
             return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized", detail: "Invalid email or password.");
+        }
+
+        if (user.DisabledAt is not null)
+        {
+            // The password was right, so this tells the owner of the account and nobody else.
+            return Problem(statusCode: StatusCodes.Status403Forbidden, title: "Forbidden", detail: "This account is turned off. Ask an Approver.");
         }
 
         var (token, expiresAt) = tokens.Issue(user);
@@ -147,13 +176,14 @@ public sealed class AuthController(UserAccounts users, JwtTokenIssuer tokens) : 
     }
 
     /// <summary>
-    /// Any signed-in user changes their own password. A wrong current password is a 400 field error, not a 401: the
-    /// session is still valid. Naming the scheme opts out of ApproverWritesConvention.
+    /// Any signed-in user changes their own password. It ends every session of the user, so the answer is a new one for
+    /// this browser. A wrong current password is a 400 field error, not a 401: the session is still valid. Naming the
+    /// scheme opts out of ApproverWritesConvention.
     /// </summary>
     [HttpPost("password")]
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [EnableRateLimiting(LoginRateLimit)]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProblemResponse(400)]
     [ProblemResponse(401)]
     [ProblemResponse(429)]
@@ -164,13 +194,16 @@ public sealed class AuthController(UserAccounts users, JwtTokenIssuer tokens) : 
             return invalid;
         }
 
-        if (!await users.ChangePasswordAsync(CurrentUser.Id(User), request.CurrentPassword, request.NewPassword, ct))
+        var user = await users.ChangePasswordAsync(CurrentUser.Id(User), request.CurrentPassword, request.NewPassword, ct);
+        if (user is null)
         {
             ModelState.AddModelError(nameof(request.CurrentPassword), "The current password is wrong.");
             return ValidationProblem(ModelState);
         }
 
-        return NoContent();
+        connections.Abort(user.Id);
+        var (token, expiresAt) = tokens.Issue(user);
+        return Ok(new LoginResponse(token, expiresAt, UserDto.From(user)));
     }
 
     [HttpGet("me")]
@@ -193,7 +226,7 @@ public sealed class AuthController(UserAccounts users, JwtTokenIssuer tokens) : 
 [ApiController]
 [Route("api/v1/users")]
 [Authorize(Policy = Policies.Approver)]
-public sealed class UsersController(UserAccounts users) : ControllerBase
+public sealed class UsersController(UserAccounts users, UserConnections connections) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<Paged<UserDto>>(StatusCodes.Status200OK)]
@@ -211,7 +244,45 @@ public sealed class UsersController(UserAccounts users) : ControllerBase
         return Ok(new Paged<UserDto>(found.Items.Select(UserDto.From).ToList(), found.Page, found.PageSize, found.Total));
     }
 
-    /// <summary>Changes a user's role. 409 for your own: there is always at least one Approver left.</summary>
+    /// <summary>Adds an account with a one-time password to hand over; the only way in when sign-up is turned off.</summary>
+    [HttpPost]
+    [ProducesResponseType<TemporaryPasswordResponse>(StatusCodes.Status201Created)]
+    [ProblemResponse(400)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(409)]
+    public async Task<IActionResult> Create(CreateUserRequest request, [FromServices] IValidator<CreateUserRequest> validator, CancellationToken ct)
+    {
+        if (await this.ValidateAsync(validator, request, ct) is { } invalid)
+        {
+            return invalid;
+        }
+
+        if (await users.CreateAsync(request.Name, request.Email, request.Role!.Value, ct) is not { } created)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Conflict", detail: "An account with this e-mail already exists.");
+        }
+
+        Response.Headers.CacheControl = "no-store";
+        return Created($"/api/v1/users/{created.User.Id}", new TemporaryPasswordResponse(UserDto.From(created.User), created.TemporaryPassword));
+    }
+
+    /// <summary>For a forgotten password: a new one-time password, shown once. Ends the user's sessions. 409 for your own.</summary>
+    [HttpPost("{id:guid}/reset-password")]
+    [ProducesResponseType<TemporaryPasswordResponse>(StatusCodes.Status200OK)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(404)]
+    [ProblemResponse(409)]
+    public async Task<TemporaryPasswordResponse> ResetPassword(Guid id, CancellationToken ct)
+    {
+        var (user, password) = await users.ResetPasswordAsync(CurrentUser.Id(User), id, ct);
+        connections.Abort(id);
+        Response.Headers.CacheControl = "no-store";
+        return new TemporaryPasswordResponse(UserDto.From(user), password);
+    }
+
+    /// <summary>Changes a user's role or turns the account off or on. 409 for your own: there is always at least one Approver left.</summary>
     [HttpPatch("{id:guid}")]
     [ProducesResponseType<UserDto>(StatusCodes.Status200OK)]
     [ProblemResponse(400)]
@@ -226,6 +297,8 @@ public sealed class UsersController(UserAccounts users) : ControllerBase
             return invalid;
         }
 
-        return Ok(UserDto.From(await users.SetRoleAsync(CurrentUser.Id(User), id, request.Role!.Value, ct)));
+        var user = await users.UpdateAsync(CurrentUser.Id(User), id, request.Role, request.Disabled, ct);
+        connections.Abort(id);
+        return Ok(UserDto.From(user));
     }
 }

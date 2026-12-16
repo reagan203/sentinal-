@@ -27,6 +27,8 @@ public class Incident
     public int LastSequence { get; set; }
     /// <summary>Workflow definition version the incident started on (deep-end O5).</summary>
     public int WorkflowVersion { get; set; } = 1;
+    /// <summary>The delivery state whose GitHub run failed, so a re-run can carry on from it. Null: nothing failed.</summary>
+    public IncidentState? FailedDeliveryState { get; set; }
 
     /// <summary>Append-only evidence.</summary>
     public List<EvidenceItem> Evidence { get; set; } = [];
@@ -181,6 +183,8 @@ public class Remediation
     public RemediationKind Kind { get; set; }
     /// <summary>Fix branch, e.g. "sentinel/fix-INC-1042".</summary>
     public string? BranchName { get; set; }
+    /// <summary>The commit the fix was written against: the sandbox tests it there and the pull request starts there.</summary>
+    public string? BaseSha { get; set; }
     /// <summary>Unified diff.</summary>
     public string Diff { get; set; } = string.Empty;
     /// <summary>Explanation.</summary>

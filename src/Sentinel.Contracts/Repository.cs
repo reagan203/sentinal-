@@ -38,6 +38,31 @@ public sealed record RepoFile(string Path, string Content, string BlobSha);
 /// <param name="ChangedFiles">Paths changed by the commit.</param>
 public sealed record CommitInfo(string Sha, string Message, string Author, DateTimeOffset CommittedAt, IReadOnlyList<string> ChangedFiles);
 
+/// <summary>
+/// The part of a repository that belongs to one service, and how to test it (PL-24). Built in C# from the service's
+/// stored settings; the LLM never sees or sets it. No project means no path is writable.
+/// </summary>
+/// <param name="Path">Folder with the service's code, e.g. "demo/PaymentsApi"; "." is the repository root.</param>
+/// <param name="PatchFolders">Folders below it that a patch may change, e.g. "src" and "tests".</param>
+/// <param name="SandboxImage">Local image that builds and tests it, named sentinel-sandbox-*.</param>
+/// <param name="DatabaseConnectionName">ConnectionStrings name of the throwaway test database; null for none.</param>
+public sealed partial record CodeProject(string Path, IReadOnlyList<string> PatchFolders, string? SandboxImage = null, string? DatabaseConnectionName = null)
+{
+    /// <summary>The repository root as a <see cref="Path"/>.</summary>
+    public const string Root = ".";
+
+    /// <summary>Repository-relative prefixes a patch may touch, each ending in "/".</summary>
+    public IReadOnlyList<string> AllowedRoots =>
+        [.. PatchFolders.Where(IsFolder).Select(f => Path == Root ? $"{f}/" : $"{Path}/{f}/")];
+
+    /// <summary>True for a plain relative folder: forward slashes, no "..", no hidden segment, no spaces.</summary>
+    /// <param name="folder">Folder to check.</param>
+    public static bool IsFolder(string? folder) => folder is not null && folder.Length <= 200 && FolderPattern().IsMatch(folder);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*\\z")]
+    private static partial System.Text.RegularExpressions.Regex FolderPattern();
+}
+
 /// <summary>Creates a working copy of a repository at a sha with a diff applied. Real and fake both use local git (PL-17).</summary>
 public interface IPatchWorkspace
 {
@@ -45,8 +70,9 @@ public interface IPatchWorkspace
     /// <param name="repoId">Repositories.Id as a string.</param>
     /// <param name="baseSha">Commit to start from.</param>
     /// <param name="unifiedDiff">Patch to apply (git apply). A diff that does not apply throws <see cref="InvalidOperationException"/>.</param>
+    /// <param name="allowedRoots">Path prefixes the patch may touch (<see cref="CodeProject.AllowedRoots"/>). Empty allows nothing.</param>
     /// <param name="ct">Cancellation token.</param>
-    Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, CancellationToken ct);
+    Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, IReadOnlyList<string> allowedRoots, CancellationToken ct);
 }
 
 /// <summary>A temporary working copy. Disposing it deletes the directory.</summary>

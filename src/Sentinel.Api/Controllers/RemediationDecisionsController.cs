@@ -21,13 +21,21 @@ public sealed class RemediationDecisionsController(ApprovalCommands approvals) :
     /// </summary>
     [HttpPost("{id:guid}/approve")]
     [ProducesResponseType<ApprovalDto>(StatusCodes.Status200OK)]
+    [ProblemResponse(400)]
     [ProblemResponse(401)]
     [ProblemResponse(403)]
     [ProblemResponse(404)]
     [ProblemResponse(409)]
-    public async Task<ApprovalDto> Approve(Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApproveRequest? request,
-        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken ct) =>
-        await approvals.ApproveAsync(id, CurrentUserId(), request?.Comment, idempotencyKey is { Length: <= 100 } k ? k : null, ct);
+    public async Task<IActionResult> Approve(Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApproveRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, [FromServices] IValidator<ApproveRequest> validator, CancellationToken ct)
+    {
+        if (request is not null && await this.ValidateAsync(validator, request, ct) is { } invalid)
+        {
+            return invalid;
+        }
+
+        return Ok(await approvals.ApproveAsync(id, CurrentUserId(), request?.Comment, idempotencyKey is { Length: <= 100 } k ? k : null, ct));
+    }
 
     /// <summary>Reject with a reason of at least 10 characters (PL-T39); same state guard as approve.</summary>
     [HttpPost("{id:guid}/reject")]
@@ -90,6 +98,24 @@ public sealed class RollbacksController(ApprovalCommands approvals) : Controller
     [ProblemResponse(409)]
     public async Task<IActionResult> Approve(Guid id, CancellationToken ct) =>
         Accepted(await approvals.ApproveRollbackAsync(id, CurrentUser.Id(User), ct));
+
+    /// <summary>Turn a proposed rollback down with a reason of at least 10 characters. Nothing is dispatched.</summary>
+    [HttpPost("rollbacks/{id:guid}/reject")]
+    [ProducesResponseType<RollbackDto>(StatusCodes.Status200OK)]
+    [ProblemResponse(400)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(404)]
+    [ProblemResponse(409)]
+    public async Task<IActionResult> Reject(Guid id, RejectRequest request, [FromServices] IValidator<RejectRequest> validator, CancellationToken ct)
+    {
+        if (await this.ValidateAsync(validator, request, ct) is { } invalid)
+        {
+            return invalid;
+        }
+
+        return Ok(await approvals.RejectRollbackAsync(id, CurrentUser.Id(User), request.Reason!, ct));
+    }
 }
 
 internal static class CurrentUser
@@ -108,6 +134,16 @@ public sealed class CreateIncidentRequestValidator : AbstractValidator<CreateInc
         RuleFor(x => x.Severity).NotNull().IsInEnum();
         RuleFor(x => x.Fingerprint).MaximumLength(200);
     }
+}
+
+public sealed class ApproveRequestValidator : AbstractValidator<ApproveRequest>
+{
+    public ApproveRequestValidator() => RuleFor(x => x.Comment).MaximumLength(2000);
+}
+
+public sealed class CloseIncidentRequestValidator : AbstractValidator<CloseIncidentRequest>
+{
+    public CloseIncidentRequestValidator() => RuleFor(x => x.Reason).MaximumLength(500);
 }
 
 public sealed class RejectRequestValidator : AbstractValidator<RejectRequest>

@@ -19,6 +19,7 @@ internal sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         b.EnumAsText<Incident, Severity>("Incidents", nameof(Incident.Severity));
         b.Property(x => x.State).HasConversion<string>().HasMaxLength(40);
         b.EnumAsText<Incident, IncidentState>("Incidents", nameof(Incident.State));
+        b.Property(x => x.FailedDeliveryState).HasConversion<string>().HasMaxLength(40);
         b.Property(x => x.Fingerprint).HasMaxLength(200).IsRequired();
         b.HasIndex(x => x.Fingerprint);
         b.HasIndex(x => new { x.State, x.StartedAt });
@@ -140,6 +141,7 @@ internal sealed class RemediationConfiguration : IEntityTypeConfiguration<Remedi
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30);
         b.EnumAsText<Remediation, RemediationStatus>("Remediations", nameof(Remediation.Status));
         b.Property(x => x.BranchName).HasMaxLength(200);
+        b.Property(x => x.BaseSha).HasMaxLength(64);
         b.HasIndex(x => x.BranchName);
         // PL-15: merge commit of the fix PR, so payments-cd runs (head_sha = merge commit) link back. Shadow property:
         // no change to the shared Domain entity.

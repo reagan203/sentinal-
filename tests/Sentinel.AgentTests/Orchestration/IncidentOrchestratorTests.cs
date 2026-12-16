@@ -35,6 +35,41 @@ public sealed class IncidentOrchestratorTests
         h.Jobs.Scheduled.ShouldContain(j => j.Kind == JobKinds.IncidentRun && j.IncidentId == id);
     }
 
+    [Theory]
+    [Trait("Id", "PL-24")]
+    [InlineData(IncidentState.AnalyzingCode)]
+    [InlineData(IncidentState.Remediating)]
+    public async Task CodeStep_ServiceWithoutRepository_EscalatesWithoutCallingTheAgent(IncidentState state)
+    {
+        var h = new OrchestrationHarness(new OrchestrationOptions { cfgServiceName = "orders-api", cfgRepositoryId = "" });
+        var id = await h.NewIncidentAsync(state);
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.Escalated);
+        h.Get(id).Investigations.SelectMany(i => i.AgentRuns).ShouldBeEmpty();
+        Payload(h.Events.OfType(IncidentEventTypes.IncidentEscalated).ShouldHaveSingleItem()).GetProperty("reason").GetString()!.ShouldContain("orders-api");
+    }
+
+    [Theory]
+    [Trait("Id", "PL-24")]
+    [InlineData("staging", "production")]
+    [InlineData("production", "staging")]
+    public async Task CodeStep_ServiceWithoutBothEnvironments_EscalatesBeforeAnyFix(string has, string missing)
+    {
+        var h = new OrchestrationHarness(services: new OneService(new ServiceContext("orders-api", Guid.NewGuid().ToString(), [has])));
+        var id = await h.NewIncidentAsync(IncidentState.AnalyzingCode);
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.Escalated);
+        h.Get(id).Investigations.SelectMany(i => i.AgentRuns).ShouldBeEmpty();
+        Payload(h.Events.OfType(IncidentEventTypes.IncidentEscalated).ShouldHaveSingleItem()).GetProperty("reason").GetString()!.ShouldContain($"orders-api has no {missing} environment");
+    }
+
+    private sealed class OneService(ServiceContext service) : IServiceDirectory
+    {
+        public Task<ServiceContext> GetAsync(Guid serviceId, CancellationToken ct) => Task.FromResult(service);
+    }
+
     [Fact]
     [Trait("Id", "AI-T72")]
     public async Task HappyPath_ReachesAwaitingApproval_WithValidatedPatch()

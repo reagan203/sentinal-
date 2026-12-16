@@ -86,7 +86,8 @@ public sealed partial class IncidentOrchestrator
             Body: BuildPrBody(incData, remData),
             Labels: ["sentinel", $"incident:{incData.Key}"],
             UnifiedDiff: remData.Diff,
-            BaseSha: _cfgOpts.cfgBaseRef), ct);
+            BaseSha: remData.BaseSha ?? _cfgOpts.cfgBaseRef,
+            Project: svcCtx.Project), ct);
 
         var evtPending = new List<PendingEvent>();
         remData.BranchName = prInfo.Branch;
@@ -162,19 +163,145 @@ public sealed partial class IncidentOrchestrator
             return;
         }
 
-        if (evtPipeline.Job is null && evtPipeline.Status == PipelineRunStatus.Completed && evtPipeline.Conclusion != PipelineConclusion.Success
-            && incData.State is IncidentState.DeployingStaging or IncidentState.AwaitingProductionApproval or IncidentState.DeployingProduction)
+        if (evtPipeline.Job is not null) return;
+
+        if (evtPipeline.Status != PipelineRunStatus.Completed)
         {
-            LogDeliveryStalled(_orchLogger, incData.Key, evtPipeline.Workflow, evtPipeline.Conclusion?.ToString() ?? "none", incData.State.ToString());
+            await ResumeDeliveryAsync(incData, evtPipeline, ct);
+            return;
         }
+
+        if (evtPipeline.Conclusion == PipelineConclusion.Success) return;
+
+        switch (incData.State)
+        {
+            case IncidentState.DeployingStaging or IncidentState.AwaitingProductionApproval or IncidentState.DeployingProduction:
+                await FailDeliveryAsync(incData, evtPipeline, incData.State, ct);
+                break;
+
+            // Staging is deployed and still being measured. The verdict comes first; it decides where the failure leads.
+            case IncidentState.VerifyingStaging:
+                var evtPending = new List<PendingEvent>();
+                incData.FailedDeliveryState = IncidentState.AwaitingProductionApproval;
+                RecordDeliveryFailure(incData, evtPending, evtPipeline, IncidentState.AwaitingProductionApproval);
+                await CommitAsync(incData, evtPending, ct);
+                break;
+
+            default:
+                LogIgnored(_orchLogger, incData.Key, $"{evtPipeline.Workflow}:{evtPipeline.Conclusion}", incData.State.ToString());
+                break;
+        }
+    }
+
+    /// <summary>
+    /// A fix pull request closed without merging ships nothing, so the incident goes to a human. Reopening and merging it
+    /// later carries on from the staging deployment.
+    /// </summary>
+    private async Task ApplyPullRequestAsync(Incident incData, PipelineEvent evtPipeline, CancellationToken ct)
+    {
+        if (evtPipeline.Conclusion == PipelineConclusion.Failure && incData.State == IncidentState.Approved)
+        {
+            await HaltAsync(incData, [], "The fix was approved, but GitHub did not accept its pull request. Check the GitHub App and the service's repository, then close the incident; a new one opens if the problem is still there.", ct);
+            return;
+        }
+
+        if (evtPipeline.Conclusion != PipelineConclusion.Cancelled
+            || incData.State is not (IncidentState.PullRequestOpened or IncidentState.CIRunning or IncidentState.DeployingStaging))
+            return;
+
+        incData.FailedDeliveryState = IncidentState.DeployingStaging;
+        await HaltAsync(incData, [], $"The fix pull request was closed without merging ({evtPipeline.Url}). Reopen and merge it to carry on, or close the incident.", ct);
+    }
+
+    /// <summary>The run that was to deploy or roll back failed: a human takes over, and the incident can be closed.</summary>
+    private async Task FailDeliveryAsync(Incident incData, PipelineEvent evtPipeline, IncidentState incFailed, CancellationToken ct)
+    {
+        var evtPending = new List<PendingEvent>();
+        LogDeliveryFailed(_orchLogger, incData.Key, evtPipeline.Workflow, evtPipeline.Conclusion?.ToString() ?? "none", incFailed.ToString());
+        RecordDeliveryFailure(incData, evtPending, evtPipeline, incFailed);
+        incData.FailedDeliveryState = incFailed;
+        await HaltAsync(incData, evtPending, DeliveryFailureReason(incFailed, evtPipeline), ct);
+    }
+
+    private void RecordDeliveryFailure(Incident incData, List<PendingEvent> evtPending, PipelineEvent evtPipeline, IncidentState incFailed) =>
+        AddFeedback(incData, evtPending, EvidenceSources.Delivery, $"delivery:{evtPipeline.RunId}:{evtPipeline.Attempt}", new
+        {
+            workflow = evtPipeline.Workflow,
+            conclusion = evtPipeline.Conclusion?.ToString(),
+            runId = evtPipeline.RunId,
+            attempt = evtPipeline.Attempt,
+            url = evtPipeline.Url,
+            state = incFailed.ToString(),
+        });
+
+    private static string DeliveryFailureReason(IncidentState incFailed, PipelineEvent evtPipeline)
+    {
+        var depWhat = incFailed switch
+        {
+            IncidentState.DeployingStaging => "The staging deployment",
+            IncidentState.AwaitingProductionApproval => "The production deployment",
+            IncidentState.RollingBack => "The rollback",
+            _ => "The production deployment",
+        };
+        var depHow = evtPipeline.Conclusion switch
+        {
+            PipelineConclusion.Cancelled => "was cancelled",
+            PipelineConclusion.TimedOut => "timed out",
+            PipelineConclusion.Skipped => "was skipped",
+            _ when incFailed == IncidentState.AwaitingProductionApproval => "was turned down or failed before it started",
+            _ => "failed",
+        };
+        return $"{depWhat} {depHow} in GitHub ({evtPipeline.Workflow}, {evtPipeline.Url}). Re-run it to carry on, or close the incident.";
+    }
+
+    /// <summary>Someone re-ran the failed run: the incident carries on from the step that failed.</summary>
+    private async Task ResumeDeliveryAsync(Incident incData, PipelineEvent evtPipeline, CancellationToken ct)
+    {
+        if (incData.FailedDeliveryState is not { } incFailed || evtPipeline.Attempt < 2) return;
+
+        var evtPending = new List<PendingEvent>();
+        if (incData.State == IncidentState.Escalated)
+            Resume(incData, evtPending, incFailed, $"{evtPipeline.Workflow} was re-run in GitHub (attempt {evtPipeline.Attempt})");
+        else
+            incData.FailedDeliveryState = null;
+        await CommitAsync(incData, evtPending, ct);
+    }
+
+    private void Resume(Incident incData, List<PendingEvent> evtPending, IncidentState incTo, string evtReason)
+    {
+        incData.FailedDeliveryState = null;
+        Transition(incData, evtPending, incTo, evtReason);
+    }
+
+    /// <summary>
+    /// A deployment arrived for an incident whose delivery had failed: the re-run worked, even if GitHub's "re-run"
+    /// message never reached us. Any other escalated incident stays with its human.
+    /// </summary>
+    private void ResumeForDeployment(Incident incData, List<PendingEvent> evtPending, DeploymentFacts depFacts)
+    {
+        if (incData.State != IncidentState.Escalated || incData.FailedDeliveryState is not { } incFailed) return;
+
+        IncidentState? incTo = (depFacts.Type == DeploymentType.Rollback, incFailed == IncidentState.RollingBack) switch
+        {
+            (true, true) => IncidentState.RollingBack,
+            (false, false) when IsEnvironment(depFacts, _cfgOpts.cfgStagingEnvironment) => IncidentState.DeployingStaging,
+            (false, false) when IsEnvironment(depFacts, _cfgOpts.cfgProductionEnvironment) => IncidentState.DeployingProduction,
+            _ => null,
+        };
+        if (incTo is { } incNext)
+            Resume(incData, evtPending, incNext, $"{depFacts.Environment} deployment {depFacts.Version} arrived after the failed run");
     }
 
     private async Task ApplyDeploymentAsync(Incident incData, DeploymentFacts depFacts, CancellationToken ct)
     {
         var evtPending = new List<PendingEvent>();
+        ResumeForDeployment(incData, evtPending, depFacts);
 
         if (depFacts.Type == DeploymentType.Rollback)
         {
+            if (!IsEnvironment(depFacts, _cfgOpts.cfgProductionEnvironment)) return;
+            if (incData.State == IncidentState.VerifyingRecovery)
+                Transition(incData, evtPending, IncidentState.RollingBack, "Rollback approved; rolling production back");
             if (incData.State != IncidentState.RollingBack) return;
             FinishRollback(incData, evtPending, $"Rolled back {depFacts.Environment} to {depFacts.Version}");
             await CommitAsync(incData, evtPending, ct);
@@ -226,10 +353,13 @@ public sealed partial class IncidentOrchestrator
         {
             Transition(incData, evtPending, IncidentState.AwaitingProductionApproval,
                 $"Staging verified ({depVerdict.Reason}); waiting for production approval");
+            if (incData.FailedDeliveryState is not null)
+                TryHalt(incData, evtPending, "Staging is verified, but the deployment run failed in GitHub before production. Re-run it to carry on, or close the incident.");
             await CommitAsync(incData, evtPending, ct);
             return;
         }
 
+        incData.FailedDeliveryState = null;
         var depReason = $"Staging verification {depVerdict.Result}: {depVerdict.Reason}";
         Transition(incData, evtPending, IncidentState.StagingRegression, depReason);
         await HaltAsync(incData, evtPending, depReason, ct);
@@ -330,12 +460,17 @@ public sealed partial class IncidentOrchestrator
 
     private async Task ApplyRollbackRunAsync(Incident incData, PipelineEvent evtPipeline, CancellationToken ct)
     {
-        if (incData.State != IncidentState.RollingBack || evtPipeline.Job is not null || evtPipeline.Status != PipelineRunStatus.Completed)
+        if (evtPipeline.Job is not null) return;
+        if (evtPipeline.Status != PipelineRunStatus.Completed)
+        {
+            if (incData.FailedDeliveryState == IncidentState.RollingBack) await ResumeDeliveryAsync(incData, evtPipeline, ct);
             return;
+        }
 
+        if (incData.State != IncidentState.RollingBack) return;
         if (evtPipeline.Conclusion != PipelineConclusion.Success)
         {
-            LogDeliveryStalled(_orchLogger, incData.Key, evtPipeline.Workflow, evtPipeline.Conclusion?.ToString() ?? "none", incData.State.ToString());
+            await FailDeliveryAsync(incData, evtPipeline, IncidentState.RollingBack, ct);
             return;
         }
 

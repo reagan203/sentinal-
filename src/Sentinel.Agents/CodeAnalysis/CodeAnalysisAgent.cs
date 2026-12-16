@@ -43,7 +43,7 @@ public sealed class CodeAnalysisAgent : AgentBase
             commits = rpoCommits.Select(c => new { c.Sha, Message = Truncate(c.Message, 200), c.Author, c.CommittedAt, c.ChangedFiles }),
         }));
 
-        var rpoSuspicious = rpoCommits.FirstOrDefault(c => c.ChangedFiles.Any(PatchPolicy.IsAllowedPath));
+        var rpoSuspicious = rpoCommits.FirstOrDefault(c => c.ChangedFiles.Any(f => PatchPolicy.IsAllowedPath(f, ctx.Project?.AllowedRoots)));
         var rpoDiffText = "(no commit touched the allowed source paths)";
         if (rpoSuspicious is not null)
         {
@@ -56,7 +56,7 @@ public sealed class CodeAnalysisAgent : AgentBase
         {
             ["COMMITS"] = Untrusted(rpoCommitsText),
             ["DIFF"] = Untrusted(Truncate(rpoDiffText, 6000)),
-            ["ALLOWED_ROOTS"] = string.Join(" or ", PatchPolicy.AllowedRoots.Select(r => r + "**")),
+            ["ALLOWED_ROOTS"] = PatchPolicy.Describe(ctx.Project?.AllowedRoots),
         });
 
         var agtResult = await CompleteAsync(ctx, llmPrompt, evtItems, ct);
@@ -94,7 +94,7 @@ public sealed class CodeAnalysisAgent : AgentBase
             return new AgentResult(Name, false, agtSummary.Length > 0 ? agtSummary : "Code analysis found no culprit", [], [], agtNext);
 
         var rpoFile = ReadString(llmJson, "file")?.Trim();
-        if (PatchPolicy.WhyPathIsRejected(rpoFile) is { } rpoWhy)
+        if (PatchPolicy.WhyPathIsRejected(rpoFile, ctx.Project?.AllowedRoots) is { } rpoWhy)
             return new AgentResult(Name, false, $"Code location '{rpoFile}' rejected: {rpoWhy}", [], [], agtNext);
 
         var rpoStart = ReadInt(llmJson, "line_start") ?? 0;

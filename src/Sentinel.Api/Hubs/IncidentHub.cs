@@ -11,13 +11,25 @@ namespace Sentinel.Api.Hubs;
 /// SRS 10.3 envelope as the only argument.
 /// </summary>
 [Authorize] // JWT from the Authorization header or, for WebSockets, the access_token query string (PL-06).
-public sealed class IncidentHub : Hub
+public sealed class IncidentHub(UserConnections connections) : Hub
 {
     public const string Path = "/hubs/incidents";
     public const string OverviewGroup = "overview";
     public const string GenericMethod = "IncidentEvent";
 
     public static string IncidentGroup(Guid incidentId) => $"incident:{incidentId}";
+
+    public override Task OnConnectedAsync()
+    {
+        connections.Add(Context);
+        return base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        connections.Remove(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
+    }
 
     public Task JoinIncident(Guid incidentId) => Groups.AddToGroupAsync(Context.ConnectionId, IncidentGroup(incidentId));
 

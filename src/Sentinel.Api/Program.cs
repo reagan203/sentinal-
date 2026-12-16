@@ -99,6 +99,7 @@ if (app.Environment.IsDevelopment())
 app.UseRequestDecompression();
 app.UseCors(Hardening.CorsPolicy);
 app.UseAuthentication();
+app.UseTemporaryPasswordGate();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();

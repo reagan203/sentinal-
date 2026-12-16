@@ -32,11 +32,26 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
         var name = await ServiceNameAsync(serviceId, ct);
         var to = Now;
         var from = to - HealthWindow;
-        var errorRate = await LatestAsync(name, MetricNames.ErrorRate, from, to, environment, ct);
-        var p95 = await LatestAsync(name, MetricNames.P95LatencyMs, from, to, environment, ct);
-        var pool = await LatestAsync(name, MetricNames.PoolUsagePct, from, to, environment, ct);
-        var rate = await LatestAsync(name, MetricNames.RequestRate, from, to, environment, ct);
-        return new(serviceId, environment, errorRate, p95, pool, rate, Classify(errorRate, p95, pool, await RulesAsync(serviceId, ct)), Simulated, to);
+        ServiceHealthDto Unknown() => new(serviceId, environment, 0, 0, 0, 0, HealthStatus.Unknown, Simulated, to);
+        try
+        {
+            var errorRate = await LatestAsync(name, MetricNames.ErrorRate, from, to, environment, ct);
+            var p95 = await LatestAsync(name, MetricNames.P95LatencyMs, from, to, environment, ct);
+            var pool = await LatestAsync(name, MetricNames.PoolUsagePct, from, to, environment, ct);
+            var rate = await LatestAsync(name, MetricNames.RequestRate, from, to, environment, ct);
+            // One missing reading is normal (no requests means no error rate and no p95). None at all means nobody is reporting.
+            if ((errorRate ?? p95 ?? pool ?? rate) is null)
+            {
+                return Unknown();
+            }
+
+            var status = Classify(errorRate ?? 0, p95 ?? 0, pool ?? 0, await RulesAsync(serviceId, ct));
+            return new(serviceId, environment, errorRate ?? 0, p95 ?? 0, pool ?? 0, rate ?? 0, status, Simulated, to);
+        }
+        catch (TelemetryUnavailableException)
+        {
+            return Unknown();
+        }
     }
 
     public async Task<MetricSeriesDto> SeriesAsync(Guid serviceId, string metric, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
@@ -76,17 +91,10 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
         return await db.DetectionRules.AsNoTracking().Where(r => r.ServiceId == serviceId && r.Enabled).ToListAsync(ct);
     }
 
-    private async Task<double> LatestAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, string environment, CancellationToken ct)
+    private async Task<double?> LatestAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, string environment, CancellationToken ct)
     {
-        try
-        {
-            var points = await telemetry.GetMetricSeriesAsync(service, metric, from, to, environment, ct);
-            return points.Count == 0 ? 0 : points[^1].Value;
-        }
-        catch (TelemetryUnavailableException)
-        {
-            return 0;
-        }
+        var points = await telemetry.GetMetricSeriesAsync(service, metric, from, to, environment, ct);
+        return points.Count == 0 ? null : points[^1].Value;
     }
 
     private async Task<string> ServiceNameAsync(Guid serviceId, CancellationToken ct)

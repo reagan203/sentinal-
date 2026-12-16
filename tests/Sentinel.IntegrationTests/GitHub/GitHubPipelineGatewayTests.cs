@@ -145,8 +145,8 @@ public sealed class GitHubPipelineGatewayTests(PostgresFixture postgres)
             ["image_tag"] = "1.4.1-ab12cd3", ["environment"] = "production", ["incident_key"] = "INC-1042", ["idempotency_key"] = "rollback:7f9c",
         };
 
-        await github.CreateGateway(cs).DispatchWorkflowAsync("rollback.yml", inputs, ct);
-        await github.CreateGateway(cs).DispatchWorkflowAsync("rollback.yml", inputs, ct); // a double click or a retry
+        await github.CreateGateway(cs).DispatchWorkflowAsync(null, "rollback.yml", inputs, ct);
+        await github.CreateGateway(cs).DispatchWorkflowAsync(null, "rollback.yml", inputs, ct); // a double click or a retry
 
         github.Count("POST", "/repos/acme/payments/actions/workflows/rollback.yml/dispatches").ShouldBe(1);
         var sent = JsonDocument.Parse(github.Calls.Single(c => c.Call.EndsWith("/dispatches", StringComparison.Ordinal)).Body).RootElement;
@@ -169,7 +169,7 @@ public sealed class GitHubPipelineGatewayTests(PostgresFixture postgres)
         var sut = github.CreateGateway(await postgres.CreateMigratedDatabaseAsync());
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            sut.DispatchWorkflowAsync("rollback.yml", new Dictionary<string, string> { ["image_tag"] = "1.4.1-ab12cd3" }, TestContext.Current.CancellationToken));
+            sut.DispatchWorkflowAsync(null, "rollback.yml", new Dictionary<string, string> { ["image_tag"] = "1.4.1-ab12cd3" }, TestContext.Current.CancellationToken));
 
         github.Calls.ShouldBeEmpty();
     }
@@ -200,7 +200,7 @@ public sealed class GitHubPipelineGatewayTests(PostgresFixture postgres)
         var sut = github.CreateGateway(await postgres.CreateMigratedDatabaseAsync());
         var id = github.AddRun("payments-cd", status, conclusion, ("build", "completed", "success"), ("production", status, conclusion));
 
-        var run = await sut.GetRunAsync(id, TestContext.Current.CancellationToken);
+        var run = await sut.GetRunAsync(null, id, TestContext.Current.CancellationToken);
 
         run.RunId.ShouldBe(id);
         run.Workflow.ShouldBe("payments-cd");
@@ -220,7 +220,7 @@ public sealed class GitHubPipelineGatewayTests(PostgresFixture postgres)
         using var github = new FakeGitHub();
         var sut = github.CreateGateway(await postgres.CreateMigratedDatabaseAsync());
 
-        await Should.ThrowAsync<NotFoundException>(() => sut.GetRunAsync(424242, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<NotFoundException>(() => sut.GetRunAsync(null, 424242, TestContext.Current.CancellationToken));
     }
 
     [Fact]

@@ -1,12 +1,14 @@
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Sentinel.Api.Controllers;
 using Sentinel.Application.Orchestration;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Infrastructure.Deployments;
+using Sentinel.Infrastructure.Fakes;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Pipeline;
 using Sentinel.Infrastructure.Remediations;
@@ -73,19 +75,19 @@ public sealed class ReviewFixTests
     public void JobContext_NullPayload_IsNull() =>
         new JobContext(Guid.NewGuid(), "k", null, null, 1, 1, null).Payload.ShouldBeNull();
 
-    private static JobContext ApprovalJob(ApprovalDecision decision, string? kind)
+    private static JobContext ApprovalJob(ApprovalDecision decision, string? kind, int attempt = 1)
     {
         var body = kind is null
             ? JsonSerializer.Serialize(new { remediationId = Guid.Parse("11111111-1111-1111-1111-111111111111"), decision = decision.ToString() })
             : JsonSerializer.Serialize(new { remediationId = Guid.Parse("11111111-1111-1111-1111-111111111111"), decision = decision.ToString(), kind });
-        return new JobContext(Guid.NewGuid(), RemediationJobKinds.ApprovalRecorded, null, body, 1, 1, null);
+        return new JobContext(Guid.NewGuid(), RemediationJobKinds.ApprovalRecorded, null, body, attempt, 1, null);
     }
 
     [Fact]
     public async Task ApprovalRecorded_RejectedRollback_NeverReachesOrchestrator()
     {
         var orchestrator = Substitute.For<IOrchestrator>();
-        var handler = new ApprovalRecordedHandler(null!, Substitute.For<IPipelineGateway>(), orchestrator);
+        var handler = new ApprovalRecordedHandler(null!, Substitute.For<IPipelineGateway>(), orchestrator, Options.Create(new OrchestrationOptions()), Options.Create(new JobOptions()), new SystemClock());
         await handler.HandleAsync(ApprovalJob(ApprovalDecision.Rejected, nameof(RemediationKind.Rollback)), CancellationToken.None);
         await orchestrator.DidNotReceiveWithAnyArgs().OnApprovalAsync(default, default, default);
     }
@@ -94,16 +96,32 @@ public sealed class ReviewFixTests
     public async Task ApprovalRecorded_CodePatch_ReachesOrchestrator()
     {
         var orchestrator = Substitute.For<IOrchestrator>();
-        var handler = new ApprovalRecordedHandler(null!, Substitute.For<IPipelineGateway>(), orchestrator);
+        var handler = new ApprovalRecordedHandler(null!, Substitute.For<IPipelineGateway>(), orchestrator, Options.Create(new OrchestrationOptions()), Options.Create(new JobOptions()), new SystemClock());
         await handler.HandleAsync(ApprovalJob(ApprovalDecision.Approved, nameof(RemediationKind.CodePatch)), CancellationToken.None);
         await orchestrator.Received(1).OnApprovalAsync(Guid.Parse("11111111-1111-1111-1111-111111111111"), ApprovalDecision.Approved, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [Trait("Id", "PL-24")]
+    [InlineData(1, 0)]
+    [InlineData(3, 1)]
+    public async Task ApprovalRecorded_PullRequestCannotBeOpened_OrchestratorToldOnTheLastTry(int attempt, int told)
+    {
+        var orchestrator = Substitute.For<IOrchestrator>();
+        orchestrator.OnApprovalAsync(default, default, default).ReturnsForAnyArgs(Task.FromException(new HttpRequestException("GitHub said 422")));
+        var handler = new ApprovalRecordedHandler(null!, Substitute.For<IPipelineGateway>(), orchestrator, Options.Create(new OrchestrationOptions()), Options.Create(new JobOptions { MaxAttempts = 3 }), new SystemClock());
+
+        await Should.ThrowAsync<HttpRequestException>(() => handler.HandleAsync(ApprovalJob(ApprovalDecision.Approved, nameof(RemediationKind.CodePatch), attempt), CancellationToken.None));
+
+        await orchestrator.Received(told).OnPipelineEventAsync(
+            Arg.Is<PipelineEvent>(e => e.Workflow == PipelineWorkflows.PullRequest && e.Conclusion == PipelineConclusion.Failure), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ApprovalRecorded_LegacyPayloadWithoutKind_TreatedAsCodePatch()
     {
         var orchestrator = Substitute.For<IOrchestrator>();
-        var handler = new ApprovalRecordedHandler(null!, Substitute.For<IPipelineGateway>(), orchestrator);
+        var handler = new ApprovalRecordedHandler(null!, Substitute.For<IPipelineGateway>(), orchestrator, Options.Create(new OrchestrationOptions()), Options.Create(new JobOptions()), new SystemClock());
         await handler.HandleAsync(ApprovalJob(ApprovalDecision.Rejected, null), CancellationToken.None);
         await orchestrator.Received(1).OnApprovalAsync(Arg.Any<Guid>(), ApprovalDecision.Rejected, Arg.Any<CancellationToken>());
     }
