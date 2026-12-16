@@ -35,6 +35,8 @@ const validUser = {
   name: 'Asha Approver',
   email: 'approver@acme.test',
   role: 'Approver',
+  disabled: false,
+  mustChangePassword: false,
 }
 
 describe('customFetch runtime validation (generated Zod schemas)', () => {

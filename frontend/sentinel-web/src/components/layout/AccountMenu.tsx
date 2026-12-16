@@ -1,4 +1,4 @@
-import { Check, Clock, KeyRound, LogOut, Moon, RotateCcw, Sun, Users } from 'lucide-react'
+import { Check, Clock, KeyRound, LogOut, Moon, RotateCcw, Server, Sun, Users } from 'lucide-react'
 import { Link } from 'react-router'
 import type { User } from '@/api/generated/model/user.zod'
 import { canApprove } from '@/auth/roles'
@@ -182,6 +182,12 @@ export default function AccountMenu({ user, onSignOut, compact, inDrawer = false
 
         <DropdownMenuSeparator className="mx-0 my-0" />
         <div className="p-1">
+          <DropdownMenuItem asChild>
+            <Link to="/services">
+              <Server aria-hidden="true" />
+              {screens.services.title}
+            </Link>
+          </DropdownMenuItem>
           {canApprove(user.role) ? (
             <DropdownMenuItem asChild>
               <Link to="/users">

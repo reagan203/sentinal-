@@ -1,4 +1,5 @@
 import { ShieldCheck } from 'lucide-react'
+import { Link } from 'react-router'
 import { screens } from '@/lib/precinct'
 import { useQuery } from '@tanstack/react-query'
 import { useListEnvironments } from '@/api/generated/system/system'
@@ -61,7 +62,14 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
             {(data) => {
               const services = servicesOf(data)
               if (services.length === 0) {
-                return <Card tone="none" className="p-6 text-sm text-muted-foreground">No services on patrol yet.</Card>
+                return (
+                  <Card tone="none" className="p-6 text-sm text-muted-foreground">
+                    No services on patrol yet.{' '}
+                    <Link to="/services" className="text-shift-accent underline-offset-4 hover:underline">
+                      Set up a service
+                    </Link>
+                  </Card>
+                )
               }
               return (
                 <div className="space-y-4">

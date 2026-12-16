@@ -15,8 +15,8 @@ for (const width of WIDTHS) {
       test.skip(!BASELINE_PLATFORMS.includes(process.platform), `No ${process.platform} baselines committed`)
       await prepare(page, width, 'dark')
       await state.open(page)
-      // Same pointer position every run, away from the last click's hover target.
-      await page.mouse.move(0, 0)
+      // Same pointer position every run, in an empty corner: the left edge would open the sidebar over the page.
+      await page.mouse.move(width - 1, 0)
       await expect(page).toHaveScreenshot(`${state.name}-${width}.png`, { fullPage: true })
     })
   }

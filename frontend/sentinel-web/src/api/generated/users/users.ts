@@ -22,11 +22,13 @@ import type {
 
 import {
   PagedUser,
+  TemporaryPassword,
   User
 } from '../model';
 import type {
   BadRequestResponse,
   ConflictResponse,
+  CreateUserRequest,
   ForbiddenResponse,
   ListUsersParams,
   NotFoundResponse,
@@ -75,6 +77,121 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getCreateUserUrl = () => {
+
+
+
+
+  return `/users`
+}
+
+/**
+ * Approver only. Creates an account with a one-time password, shown once in this answer, that must be replaced at the first sign-in.
+ * @summary Add a user
+ */
+export const createUser = async (createUserRequest: CreateUserRequest, options?: Parameters<typeof customFetch>[1]): Promise<TemporaryPassword> => {
+
+  return customFetch<TemporaryPassword>(getCreateUserUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createUserRequest),
+    schema: TemporaryPassword
+  }
+);}
+
+
+
+
+
+export const getCreateUserQueryKey = (createUserRequest?: CreateUserRequest,) => {
+    const queryKey = [
+    'POST', `/users`, createUserRequest
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof createUser>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>;
+    }
+
+
+export const getCreateUserQueryOptions = <TData = Awaited<ReturnType<typeof createUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>(createUserRequest: CreateUserRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createUser>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCreateUserQueryKey(createUserRequest);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof createUser>>> = ({ signal }) => createUser(createUserRequest, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof createUser>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createUser>>, TError> }
+}
+
+export type CreateUserQueryResult = NonNullable<Awaited<ReturnType<typeof createUser>>>
+export type CreateUserQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse
+
+
+/**
+ * Approver only. Creates an account with a one-time password, shown once in this answer, that must be replaced at the first sign-in.
+ * @summary Add a user
+ */
+export function useCreateUser<TData = Awaited<ReturnType<typeof createUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>(
+ createUserRequest: CreateUserRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof createUser>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof createUser>>,
+          TError,
+          Awaited<ReturnType<typeof createUser>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createUser>>, TError> }
+/**
+ * Approver only. Creates an account with a one-time password, shown once in this answer, that must be replaced at the first sign-in.
+ * @summary Add a user
+ */
+export function useCreateUser<TData = Awaited<ReturnType<typeof createUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>(
+ createUserRequest: CreateUserRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createUser>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof createUser>>,
+          TError,
+          Awaited<ReturnType<typeof createUser>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createUser>>, TError> }
+/**
+ * Approver only. Creates an account with a one-time password, shown once in this answer, that must be replaced at the first sign-in.
+ * @summary Add a user
+ */
+export function useCreateUser<TData = Awaited<ReturnType<typeof createUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>(
+ createUserRequest: CreateUserRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createUser>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createUser>>, TError> }
+/**
+ * Approver only. Creates an account with a one-time password, shown once in this answer, that must be replaced at the first sign-in.
+ * @summary Add a user
+ */
+export function useCreateUser<TData = Awaited<ReturnType<typeof createUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>(
+ createUserRequest: CreateUserRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createUser>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createUser>>, TError> } {
+
+  const queryOptions = getCreateUserQueryOptions(createUserRequest,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createUser>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getListUsersUrl = (params?: ListUsersParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -207,8 +324,8 @@ export const getUpdateUserUrl = (id: string,) => {
 }
 
 /**
- * Approver only. 409 for your own role, so there is always an Approver left.
- * @summary Change a user's role
+ * Approver only. Changes the role, or turns the account off or on; a change ends the user's sessions. 409 for your own account, so there is always an Approver left.
+ * @summary Change a user's role or access
  */
 export const updateUser = async (id: string,
     updateUserRequest: UpdateUserRequest, options?: Parameters<typeof customFetch>[1]): Promise<User> => {
@@ -260,8 +377,8 @@ export type UpdateUserQueryError = BadRequestResponse | UnauthorizedResponse | F
 
 
 /**
- * Approver only. 409 for your own role, so there is always an Approver left.
- * @summary Change a user's role
+ * Approver only. Changes the role, or turns the account off or on; a change ends the user's sessions. 409 for your own account, so there is always an Approver left.
+ * @summary Change a user's role or access
  */
 export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
@@ -275,8 +392,8 @@ export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateUser>>, TError> }
 /**
- * Approver only. 409 for your own role, so there is always an Approver left.
- * @summary Change a user's role
+ * Approver only. Changes the role, or turns the account off or on; a change ends the user's sessions. 409 for your own account, so there is always an Approver left.
+ * @summary Change a user's role or access
  */
 export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
@@ -290,8 +407,8 @@ export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateUser>>, TError> }
 /**
- * Approver only. 409 for your own role, so there is always an Approver left.
- * @summary Change a user's role
+ * Approver only. Changes the role, or turns the account off or on; a change ends the user's sessions. 409 for your own account, so there is always an Approver left.
+ * @summary Change a user's role or access
  */
 export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
@@ -299,8 +416,8 @@ export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateUser>>, TError> }
 /**
- * Approver only. 409 for your own role, so there is always an Approver left.
- * @summary Change a user's role
+ * Approver only. Changes the role, or turns the account off or on; a change ends the user's sessions. 409 for your own account, so there is always an Approver left.
+ * @summary Change a user's role or access
  */
 export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
@@ -311,6 +428,121 @@ export function useUpdateUser<TData = Awaited<ReturnType<typeof updateUser>>, TE
   const queryOptions = getUpdateUserQueryOptions(id,updateUserRequest,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateUser>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getResetUserPasswordUrl = (id: string,) => {
+
+
+
+
+  return `/users/${id}/reset-password`
+}
+
+/**
+ * Approver only. Sets a one-time password, shown once in this answer, and ends the user's sessions. 409 for your own account.
+ * @summary Reset a forgotten password
+ */
+export const resetUserPassword = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<TemporaryPassword> => {
+
+  return customFetch<TemporaryPassword>(getResetUserPasswordUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+    ,
+    schema: TemporaryPassword
+  }
+);}
+
+
+
+
+
+export const getResetUserPasswordQueryKey = (id: string,) => {
+    const queryKey = [
+    'POST', `/users/${id}/reset-password`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof resetUserPassword>>, UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
+    }
+
+
+export const getResetUserPasswordQueryOptions = <TData = Awaited<ReturnType<typeof resetUserPassword>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getResetUserPasswordQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof resetUserPassword>>> = ({ signal }) => resetUserPassword(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof resetUserPassword>>, TError> }
+}
+
+export type ResetUserPasswordQueryResult = NonNullable<Awaited<ReturnType<typeof resetUserPassword>>>
+export type ResetUserPasswordQueryError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
+
+
+/**
+ * Approver only. Sets a one-time password, shown once in this answer, and ends the user's sessions. 409 for your own account.
+ * @summary Reset a forgotten password
+ */
+export function useResetUserPassword<TData = Awaited<ReturnType<typeof resetUserPassword>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof resetUserPassword>>,
+          TError,
+          Awaited<ReturnType<typeof resetUserPassword>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof resetUserPassword>>, TError> }
+/**
+ * Approver only. Sets a one-time password, shown once in this answer, and ends the user's sessions. 409 for your own account.
+ * @summary Reset a forgotten password
+ */
+export function useResetUserPassword<TData = Awaited<ReturnType<typeof resetUserPassword>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof resetUserPassword>>,
+          TError,
+          Awaited<ReturnType<typeof resetUserPassword>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof resetUserPassword>>, TError> }
+/**
+ * Approver only. Sets a one-time password, shown once in this answer, and ends the user's sessions. 409 for your own account.
+ * @summary Reset a forgotten password
+ */
+export function useResetUserPassword<TData = Awaited<ReturnType<typeof resetUserPassword>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof resetUserPassword>>, TError> }
+/**
+ * Approver only. Sets a one-time password, shown once in this answer, and ends the user's sessions. 409 for your own account.
+ * @summary Reset a forgotten password
+ */
+export function useResetUserPassword<TData = Awaited<ReturnType<typeof resetUserPassword>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof resetUserPassword>>, TError> } {
+
+  const queryOptions = getResetUserPasswordQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof resetUserPassword>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

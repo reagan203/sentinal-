@@ -158,6 +158,18 @@ describe('rendering', () => {
     expect(screen.queryByText(/^Observed/)).not.toBeInTheDocument()
   })
 
+  it('shows no readings for a service that sends no telemetry, instead of reassuring zeros', async () => {
+    server.use(
+      http.get(api('/services/:id/health'), () =>
+        HttpResponse.json({ ...buildHealth('production'), errorRate: 0, p95Ms: 0, poolPct: 0, requestRate: 0, status: 'Unknown' }),
+      ),
+    )
+    renderPage()
+    expect(await screen.findByText('No data')).toBeInTheDocument()
+    expect(screen.getByText('Errors').nextElementSibling).toHaveTextContent('–')
+    expect(screen.getByText('Pool').nextElementSibling).toHaveTextContent('–')
+  })
+
   it('shows the observation time of real health', async () => {
     server.use(
       http.get(api('/services/:id/health'), () =>

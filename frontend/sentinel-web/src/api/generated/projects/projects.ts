@@ -29,6 +29,7 @@ import {
 } from '../model';
 import type {
   BadRequestResponse,
+  ConflictResponse,
   ConnectRepositoryRequest,
   CreateProjectRequest,
   CreateServiceRequest,
@@ -441,7 +442,7 @@ export const getCreateServiceUrl = (id: string,) => {
 }
 
 /**
- * Register a monitored service.
+ * The service starts with the default detection rules. 409 when the name is taken in any project, because telemetry is matched on it.
  * @summary Register a monitored service
  */
 export const createService = async (id: string,
@@ -466,11 +467,11 @@ export const getCreateServiceQueryKey = (id: string,
     const queryKey = [
     'POST', `/projects/${id}/services`, createServiceRequest
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof createService>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof createService>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
     }
 
 
-export const getCreateServiceQueryOptions = <TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(id: string,
+export const getCreateServiceQueryOptions = <TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string,
     createServiceRequest: CreateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createService>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -490,14 +491,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type CreateServiceQueryResult = NonNullable<Awaited<ReturnType<typeof createService>>>
-export type CreateServiceQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse
+export type CreateServiceQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
 
 
 /**
- * Register a monitored service.
+ * The service starts with the default detection rules. 409 when the name is taken in any project, because telemetry is matched on it.
  * @summary Register a monitored service
  */
-export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     createServiceRequest: CreateServiceRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof createService>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -509,10 +510,10 @@ export function useCreateService<TData = Awaited<ReturnType<typeof createService
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createService>>, TError> }
 /**
- * Register a monitored service.
+ * The service starts with the default detection rules. 409 when the name is taken in any project, because telemetry is matched on it.
  * @summary Register a monitored service
  */
-export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     createServiceRequest: CreateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createService>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -524,19 +525,19 @@ export function useCreateService<TData = Awaited<ReturnType<typeof createService
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createService>>, TError> }
 /**
- * Register a monitored service.
+ * The service starts with the default detection rules. 409 when the name is taken in any project, because telemetry is matched on it.
  * @summary Register a monitored service
  */
-export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     createServiceRequest: CreateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createService>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof createService>>, TError> }
 /**
- * Register a monitored service.
+ * The service starts with the default detection rules. 409 when the name is taken in any project, because telemetry is matched on it.
  * @summary Register a monitored service
  */
-export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useCreateService<TData = Awaited<ReturnType<typeof createService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     createServiceRequest: CreateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof createService>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -588,11 +589,11 @@ export const getConnectRepositoryQueryKey = (id: string,
     const queryKey = [
     'POST', `/projects/${id}/repositories`, connectRepositoryRequest
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof connectRepository>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof connectRepository>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
     }
 
 
-export const getConnectRepositoryQueryOptions = <TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(id: string,
+export const getConnectRepositoryQueryOptions = <TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string,
     connectRepositoryRequest: ConnectRepositoryRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof connectRepository>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -612,14 +613,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ConnectRepositoryQueryResult = NonNullable<Awaited<ReturnType<typeof connectRepository>>>
-export type ConnectRepositoryQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse
+export type ConnectRepositoryQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
 
 
 /**
  * Connect a GitHub repository.
  * @summary Connect a GitHub repository
  */
-export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     connectRepositoryRequest: ConnectRepositoryRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof connectRepository>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -634,7 +635,7 @@ export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRe
  * Connect a GitHub repository.
  * @summary Connect a GitHub repository
  */
-export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     connectRepositoryRequest: ConnectRepositoryRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof connectRepository>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -649,7 +650,7 @@ export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRe
  * Connect a GitHub repository.
  * @summary Connect a GitHub repository
  */
-export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     connectRepositoryRequest: ConnectRepositoryRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof connectRepository>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -658,7 +659,7 @@ export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRe
  * Connect a GitHub repository.
  * @summary Connect a GitHub repository
  */
-export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+export function useConnectRepository<TData = Awaited<ReturnType<typeof connectRepository>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     connectRepositoryRequest: ConnectRepositoryRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof connectRepository>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -782,6 +783,120 @@ export function useGetRepository<TData = Awaited<ReturnType<typeof getRepository
   const queryOptions = getGetRepositoryQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRepository>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getDisconnectRepositoryUrl = (id: string,) => {
+
+
+
+
+  return `/repositories/${id}`
+}
+
+/**
+ * Removes the repository from Sentinel. Nothing changes on GitHub.
+ * @summary Disconnect a repository
+ */
+export const disconnectRepository = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDisconnectRepositoryUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectRepositoryQueryKey = (id: string,) => {
+    const queryKey = [
+    'DELETE', `/repositories/${id}`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof disconnectRepository>>, UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>;
+    }
+
+
+export const getDisconnectRepositoryQueryOptions = <TData = Awaited<ReturnType<typeof disconnectRepository>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof disconnectRepository>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDisconnectRepositoryQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof disconnectRepository>>> = ({ signal }) => disconnectRepository(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof disconnectRepository>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof disconnectRepository>>, TError> }
+}
+
+export type DisconnectRepositoryQueryResult = NonNullable<Awaited<ReturnType<typeof disconnectRepository>>>
+export type DisconnectRepositoryQueryError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse
+
+
+/**
+ * Removes the repository from Sentinel. Nothing changes on GitHub.
+ * @summary Disconnect a repository
+ */
+export function useDisconnectRepository<TData = Awaited<ReturnType<typeof disconnectRepository>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof disconnectRepository>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof disconnectRepository>>,
+          TError,
+          Awaited<ReturnType<typeof disconnectRepository>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof disconnectRepository>>, TError> }
+/**
+ * Removes the repository from Sentinel. Nothing changes on GitHub.
+ * @summary Disconnect a repository
+ */
+export function useDisconnectRepository<TData = Awaited<ReturnType<typeof disconnectRepository>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof disconnectRepository>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof disconnectRepository>>,
+          TError,
+          Awaited<ReturnType<typeof disconnectRepository>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof disconnectRepository>>, TError> }
+/**
+ * Removes the repository from Sentinel. Nothing changes on GitHub.
+ * @summary Disconnect a repository
+ */
+export function useDisconnectRepository<TData = Awaited<ReturnType<typeof disconnectRepository>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof disconnectRepository>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof disconnectRepository>>, TError> }
+/**
+ * Removes the repository from Sentinel. Nothing changes on GitHub.
+ * @summary Disconnect a repository
+ */
+export function useDisconnectRepository<TData = Awaited<ReturnType<typeof disconnectRepository>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof disconnectRepository>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof disconnectRepository>>, TError> } {
+
+  const queryOptions = getDisconnectRepositoryQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof disconnectRepository>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

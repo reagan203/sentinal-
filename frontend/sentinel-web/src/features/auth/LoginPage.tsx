@@ -45,6 +45,7 @@ function serverFieldErrors(error: ApiError): FieldErrors {
 function formMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.isUnauthorized) return 'Invalid email or password.'
+    if (error.isForbidden) return error.problem?.detail ?? 'This account cannot sign in. Ask an Approver.'
     if (error.isRateLimited) return 'Too many sign-in attempts. Wait a minute and try again.'
     if (error.status === 400) return error.problem?.detail ?? 'Check the highlighted fields.'
     const detail = error.problem?.detail?.trim()

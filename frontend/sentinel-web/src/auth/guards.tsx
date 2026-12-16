@@ -4,6 +4,8 @@ import { useAuth } from './auth-context'
 import type { LoginLocationState } from './return-path'
 import { canApprove } from './roles'
 
+const CHANGE_PASSWORD_PATH = '/account/password'
+
 /** Route element: renders child routes only with a session, else redirects to /login. */
 export function RequireAuth() {
   const { session } = useAuth()
@@ -13,6 +15,10 @@ export function RequireAuth() {
       from: { pathname: location.pathname, search: location.search, hash: location.hash },
     }
     return <Navigate to="/login" replace state={state} />
+  }
+  // The API answers 403 to everything else until a temporary password is replaced.
+  if (session.user.mustChangePassword && location.pathname !== CHANGE_PASSWORD_PATH) {
+    return <Navigate to={CHANGE_PASSWORD_PATH} replace />
   }
   return <Outlet />
 }

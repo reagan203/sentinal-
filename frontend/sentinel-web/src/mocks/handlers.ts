@@ -8,15 +8,26 @@
 import { http, HttpResponse } from 'msw'
 import type {
   Approval,
+  ConnectRepositoryRequest,
   CreateIncidentRequest,
+  CreateServiceRequest,
+  CreateUserRequest,
   DetectionRule,
   PagedIncidentSummary,
+  PagedProject,
   PagedUser,
+  ProjectDetail,
   Remediation,
   Rollback,
   RollbackRequest,
+  Service,
+  ServiceDelivery,
+  ServiceDeliveryInput,
+  TemporaryPassword,
   UpdateDetectionRuleRequest,
-  UserRole,
+  UpdateServiceRequest,
+  UpdateUserRequest,
+  User,
 } from '@/api/generated/model'
 import {
   agentRuns,
@@ -35,11 +46,12 @@ import {
   findUserByEmail,
   loginResponseFor,
   registerMockUser,
-  setMockRole,
+  changeMockUser,
   matchesIncident,
   matchesRemediation,
   matchesService,
   METRIC_NAMES,
+  project as seededProject,
   remediation,
   remediationDiff,
   remediationPipeline,
@@ -77,10 +89,58 @@ const savedRules = new Map<string, DetectionRule>()
 const currentRules = () => detectionRules.map((rule) => savedRules.get(rule.id) ?? rule)
 /** The rollback proposed through the mock POST, if any. */
 let mockRollback: Remediation | null = null
+/** Projects, services and repositories, changed by the mock writes until the page reloads. */
+let projects: ProjectDetail[] = [structuredClone(seededProject)]
+/** A hand-closed incident; the recorded events stay as they are. */
+let closed = false
+const currentState = () => (closed ? 'Closed' : incidentDetail.state)
 /** Tests start every case from the fixture. */
 export function resetMockWrites() {
   savedRules.clear()
   mockRollback = null
+  projects = [structuredClone(seededProject)]
+  closed = false
+}
+
+/** A fixed stand-in; the real one is random and shown once. */
+const TEMPORARY_PASSWORD = 'mock-temporary-password'
+const temporaryPassword = (user: User): TemporaryPassword => ({ user, temporaryPassword: TEMPORARY_PASSWORD })
+
+type EnvironmentInput = CreateServiceRequest['environments'][number]
+
+function withEnvironments(target: Service, inputs: readonly EnvironmentInput[]): Service {
+  const environments = [...target.environments]
+  for (const input of inputs) {
+    const index = environments.findIndex((env) => env.name === input.name)
+    if (index >= 0) environments[index] = { ...environments[index], ...input }
+    else environments.push({ id: crypto.randomUUID(), serviceId: target.id, ...input })
+  }
+  return { ...target, environments }
+}
+
+const changeProject = (id: string, change: (project: ProjectDetail) => ProjectDetail) => {
+  projects = projects.map((project) => (project.id === id ? change(project) : project))
+}
+
+/** The fix settings as the API stores them, with its names for what is not set (ServiceDelivery.Missing). */
+function withMissing(input: ServiceDeliveryInput): ServiceDelivery {
+  const delivery = {
+    codePath: input.codePath ?? null,
+    patchFolders: input.patchFolders ?? [],
+    sandboxImage: input.sandboxImage ?? null,
+    databaseConnectionName: input.databaseConnectionName ?? null,
+    ciWorkflow: input.ciWorkflow ?? null,
+    cdWorkflow: input.cdWorkflow ?? null,
+    rollbackWorkflow: input.rollbackWorkflow ?? null,
+  }
+  const missing = [
+    delivery.codePath ? null : 'code folder',
+    delivery.patchFolders.length > 0 ? null : 'folders a fix may change',
+    delivery.sandboxImage ? null : 'sandbox image',
+    delivery.ciWorkflow ? null : 'CI workflow',
+    delivery.cdWorkflow ? null : 'deployment workflow',
+  ]
+  return { ...delivery, missing: missing.filter((name) => name !== null) }
 }
 
 /** The rollback as POST /services/{id}/rollback and POST /rollbacks/{id}/approve return it. */
@@ -97,7 +157,7 @@ const rollbackDto = ({ id, incidentId, explanation, createdAt, rollback }: Remed
 function decisionDenied(request: Request) {
   const user = userFromToken(bearer(request))
   if (!user) return problem(401, 'Unauthorized', 'Missing or invalid credentials.')
-  if (user.role !== 'Approver') return problem(403, 'Forbidden', 'Approving and rejecting need the Approver role.')
+  if (user.role !== 'Approver') return problem(403, 'Forbidden', 'This needs the Approver role.')
   return null
 }
 
@@ -152,6 +212,7 @@ export const handlers = [
     if (!user) {
       return problem(401, 'Unauthorized', 'Invalid email or password.')
     }
+    if (user.disabled) return problem(403, 'Forbidden', 'This account is turned off. Ask an Approver.')
     return HttpResponse.json(loginResponseFor(user))
   }),
 
@@ -181,7 +242,8 @@ export const handlers = [
 
   // Like the mock sign-in, this accepts any current password; "wrong" shows the field error.
   http.post(api('/auth/password'), async ({ request }) => {
-    if (!userFromToken(bearer(request))) return problem(401, 'Unauthorized', 'Missing or invalid credentials.')
+    const user = userFromToken(bearer(request))
+    if (!user) return problem(401, 'Unauthorized', 'Missing or invalid credentials.')
     const body = (await request.json().catch(() => null)) as { currentPassword?: string; newPassword?: string } | null
     const errors: Record<string, string[]> = {}
     if (!body?.currentPassword) errors.currentPassword = ['required']
@@ -190,7 +252,7 @@ export const handlers = [
     if (Object.keys(errors).length > 0) {
       return problem(400, 'Validation failed', 'Check the highlighted fields.', { errors })
     }
-    return new HttpResponse(null, { status: 204 })
+    return HttpResponse.json(loginResponseFor(changeMockUser(user.id, { mustChangePassword: false })!))
   }),
 
   // --- Users (Approver only, reads included) ---------------------------------------------------
@@ -209,11 +271,125 @@ export const handlers = [
     if (denied) return denied
     const id = String(params.id)
     if (userFromToken(bearer(request))?.id === id) {
-      return problem(409, 'Conflict', 'You cannot change your own role; ask another Approver.')
+      return problem(409, 'Conflict', 'You cannot change your own account; ask another Approver.')
     }
-    const { role } = (await request.json()) as { role: UserRole }
-    const user = setMockRole(id, role)
+    const user = changeMockUser(id, (await request.json()) as UpdateUserRequest)
     return user ? HttpResponse.json(user) : notFound(`User '${id}'`)
+  }),
+  http.post(api('/users'), async ({ request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const { name, email, role } = (await request.json()) as CreateUserRequest
+    if (findUserByEmail(email)) return problem(409, 'Conflict', 'An account with this e-mail already exists.')
+    return HttpResponse.json(temporaryPassword(registerMockUser(name, email, { role, mustChangePassword: true })), { status: 201 })
+  }),
+  http.post(api('/users/:id/reset-password'), ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const id = String(params.id)
+    if (userFromToken(bearer(request))?.id === id) {
+      return problem(409, 'Conflict', 'Change your own password on the password page.')
+    }
+    const user = changeMockUser(id, { mustChangePassword: true })
+    return user ? HttpResponse.json(temporaryPassword(user)) : notFound(`User '${id}'`)
+  }),
+
+  // --- Projects, services and repositories -----------------------------------------------------
+  http.get(api('/projects'), ({ request }) => {
+    const url = new URL(request.url)
+    const page = Number(url.searchParams.get('page') ?? '1')
+    const pageSize = Number(url.searchParams.get('pageSize') ?? '20')
+    const items = projects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))
+    const body: PagedProject = { items: items.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: items.length }
+    return HttpResponse.json(body)
+  }),
+  http.post(api('/projects'), async ({ request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const { name } = (await request.json()) as { name: string }
+    const created = { id: crypto.randomUUID(), name, createdAt: new Date().toISOString() }
+    projects = [...projects, { ...created, services: [], repositories: [] }]
+    return HttpResponse.json(created, { status: 201 })
+  }),
+  http.get(api('/projects/:id'), ({ params }) => {
+    const found = projects.find((project) => project.id === params.id)
+    return found ? HttpResponse.json(found) : notFound(`Project '${params.id}'`)
+  }),
+  http.post(api('/projects/:id/services'), async ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const id = String(params.id)
+    if (!projects.some((project) => project.id === id)) return notFound(`Project '${id}'`)
+    const { name, language, repositoryId, environments: inputs, delivery } = (await request.json()) as CreateServiceRequest
+    if (projects.some((project) => project.services.some((existing) => existing.name === name))) {
+      return problem(409, 'Conflict', `A service named ${name} already exists.`)
+    }
+    const created = withEnvironments(
+      {
+        id: crypto.randomUUID(),
+        projectId: id,
+        name,
+        language,
+        createdAt: new Date().toISOString(),
+        repositoryId: repositoryId ?? null,
+        environments: [],
+        delivery: withMissing(delivery ?? {}),
+      },
+      inputs,
+    )
+    changeProject(id, (project) => ({ ...project, services: [...project.services, created] }))
+    return HttpResponse.json(created, { status: 201 })
+  }),
+  http.patch(api('/services/:id'), async ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const found = projects.flatMap((project) => project.services).find((existing) => existing.id === params.id)
+    if (!found) return notFound(`Service '${params.id}'`)
+    const { environments: inputs, delivery, ...change } = (await request.json()) as UpdateServiceRequest
+    const saved = withEnvironments(
+      { ...found, ...change, delivery: delivery ? withMissing(delivery) : found.delivery },
+      inputs ?? [],
+    )
+    changeProject(found.projectId, (project) => ({
+      ...project,
+      services: project.services.map((existing) => (existing.id === saved.id ? saved : existing)),
+    }))
+    return HttpResponse.json(saved)
+  }),
+  http.post(api('/projects/:id/repositories'), async ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const found = projects.find((project) => project.id === params.id)
+    if (!found) return notFound(`Project '${params.id}'`)
+    const { owner, name, defaultBranch, installationId } = (await request.json()) as ConnectRepositoryRequest
+    if (found.repositories.some((existing) => existing.owner === owner && existing.name === name)) {
+      return problem(409, 'Conflict', `${owner}/${name} is already connected.`)
+    }
+    const created = {
+      id: crypto.randomUUID(),
+      projectId: found.id,
+      provider: 'github',
+      owner,
+      name,
+      defaultBranch: defaultBranch ?? 'main',
+      installationId: installationId ?? null,
+    }
+    changeProject(found.id, (project) => ({ ...project, repositories: [...project.repositories, created] }))
+    return HttpResponse.json(created, { status: 201 })
+  }),
+  http.delete(api('/repositories/:id'), ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const found = projects.find((project) => project.repositories.some((existing) => existing.id === params.id))
+    if (!found) return notFound(`Repository '${params.id}'`)
+    changeProject(found.id, (project) => ({
+      ...project,
+      repositories: project.repositories.filter((existing) => existing.id !== params.id),
+      services: project.services.map((existing) =>
+        existing.repositoryId === params.id ? { ...existing, repositoryId: null } : existing,
+      ),
+    }))
+    return new HttpResponse(null, { status: 204 })
   }),
 
   // --- Incidents -------------------------------------------------------------------------------
@@ -246,8 +422,8 @@ export const handlers = [
       })
     }
 
-    let items = [incidentSummary]
-    if (statuses.length > 0 && !statuses.some((status) => status === incidentSummary.state)) items = []
+    let items = [{ ...incidentSummary, state: currentState() }]
+    if (statuses.length > 0 && !statuses.includes(currentState())) items = []
     if (serviceId && serviceId !== incidentSummary.serviceId) items = []
     const text = [incidentSummary.key, incidentSummary.title, incidentSummary.serviceName]
     if (q && !text.some((value) => value.toLowerCase().includes(q))) items = []
@@ -261,7 +437,15 @@ export const handlers = [
 
   http.get(api('/incidents/:id'), ({ params }) => {
     if (!matchesIncident(String(params.id))) return notFound(`Incident '${params.id}'`)
-    return HttpResponse.json(incidentDetail)
+    return HttpResponse.json({ ...incidentDetail, state: currentState() })
+  }),
+  http.post(api('/incidents/:id/close'), ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    if (!matchesIncident(String(params.id))) return notFound(`Incident '${params.id}'`)
+    if (closed) return problem(409, 'Conflict', 'The incident is Closed.')
+    closed = true
+    return HttpResponse.json({ ...incidentDetail, state: currentState() })
   }),
 
   http.get(api('/incidents/:id/timeline'), ({ params, request }) => {
@@ -306,13 +490,14 @@ export const handlers = [
   ),
   // Decisions follow the server's guards (docs/components/api.md, PL-18). The fixture incident is
   // finished (Resolved), so against the plain mocks both answer 409, as the real API would.
-  http.post(api('/remediations/:id/approve'), ({ params, request }) => {
+  http.post(api('/remediations/:id/approve'), async ({ params, request }) => {
     const denied = decisionDenied(request)
     if (denied) return denied
     if (!matchesRemediation(String(params.id))) return notFound(`Remediation '${params.id}'`)
     const blocked = decisionConflict({ needsPassedValidation: true })
     if (blocked) return blocked
-    return HttpResponse.json(approvalFor('Approved', null, request))
+    const body = (await request.json().catch(() => null)) as { comment?: string | null } | null
+    return HttpResponse.json(approvalFor('Approved', body?.comment?.trim() || null, request))
   }),
   http.post(api('/remediations/:id/reject'), async ({ params, request }) => {
     const denied = decisionDenied(request)
@@ -439,5 +624,17 @@ export const handlers = [
     const approved: Remediation = { ...proposal, status: 'Approved', rollback: { ...proposal.rollback!, status: 'Approved' } }
     mockRollback = approved
     return HttpResponse.json(rollbackDto(approved), { status: 202 })
+  }),
+  http.post(api('/rollbacks/:id/reject'), ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const proposal = mockRollback
+    if (!proposal || proposal.id !== params.id) return notFound(`Rollback '${params.id}'`)
+    if (proposal.status !== 'Proposed') {
+      return problem(409, 'Conflict', `The rollback is ${proposal.status}, not Proposed.`)
+    }
+    const rejected: Remediation = { ...proposal, status: 'Rejected', rollback: { ...proposal.rollback!, status: 'Rejected' } }
+    mockRollback = rejected
+    return HttpResponse.json(rollbackDto(rejected))
   }),
 ]

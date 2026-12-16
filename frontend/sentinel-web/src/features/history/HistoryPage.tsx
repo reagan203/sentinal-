@@ -3,13 +3,15 @@ import { lazy, Suspense, useId, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useListIncidents } from '@/api/generated/incidents/incidents'
 import { IncidentState, Severity, type IncidentSummary } from '@/api/generated/model'
+import { useListEnvironments } from '@/api/generated/system/system'
 import { SimulatedTag } from '@/components/LiveStatus'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { formatDateTime } from '@/lib/format'
-import { stateLabel, stateTone } from '@/lib/incident-state'
+import { stateLabel, stateTone, statusGroups } from '@/lib/incident-state'
 import { screens } from '@/lib/precinct'
+import { servicesOf } from '@/lib/services'
 import { usingMockData } from '@/realtime/app-incident-stream'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
@@ -43,7 +45,10 @@ export default function HistoryPage() {
   const [params, setParams] = useSearchParams()
   const query = readHistoryQuery(params)
   const incidents = useListIncidents(toListParams(query), { query: { placeholderData: keepPreviousData } })
-  const ids = { q: useId(), status: useId(), severity: useId(), pageSize: useId() }
+  const environments = useListEnvironments()
+  const services = servicesOf(environments.data ?? [])
+  const ids = { q: useId(), status: useId(), service: useId(), severity: useId(), pageSize: useId() }
+  const status = statusValue(query.status)
 
   // Any filter change starts again at page 1; the open report stays open.
   const update = (next: Partial<HistoryQuery>) => setParams(writeHistoryQuery({ ...query, page: 1, ...next }))
@@ -93,18 +98,52 @@ export default function HistoryPage() {
               </label>
               <select
                 id={ids.status}
-                value={query.status ?? ''}
-                onChange={(e) => update({ status: (e.target.value || undefined) as IncidentState | undefined })}
+                value={status}
+                onChange={(e) => update({ status: statusFrom(e.target.value) })}
                 className={selectClass}
               >
                 <option value="">All statuses</option>
-                {IncidentState.options.map((state) => (
-                  <option key={state} value={state}>
-                    {stateLabel(state)}
-                  </option>
-                ))}
+                {/* A link can ask for any set of statuses; name it, so the filter never looks off. */}
+                {status === OTHER_SET ? <option value={OTHER_SET}>{query.status.map(stateLabel).join(', ')}</option> : null}
+                <optgroup label="Groups">
+                  {Object.entries(statusGroups).map(([key, group]) => (
+                    <option key={key} value={GROUP + key}>
+                      {group.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="One status">
+                  {IncidentState.options.map((state) => (
+                    <option key={state} value={state}>
+                      {stateLabel(state)}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
+            {services.length > 1 || query.service ? (
+              <div className="flex flex-col gap-1">
+                <label htmlFor={ids.service} className="text-xs text-muted-foreground">
+                  Service
+                </label>
+                <select
+                  id={ids.service}
+                  value={query.service ?? ''}
+                  onChange={(e) => update({ service: e.target.value || undefined })}
+                  className={selectClass}
+                >
+                  <option value="">All services</option>
+                  {query.service && !services.some((service) => service.id === query.service) ? (
+                    <option value={query.service}>Unknown service</option>
+                  ) : null}
+                  {services.map((service) => (
+                    <option key={service.id} value={service.id}>
+                      {service.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div className="flex flex-col gap-1">
               <label htmlFor={ids.severity} className="text-xs text-muted-foreground">
                 Severity
@@ -180,6 +219,25 @@ export default function HistoryPage() {
       </div>
     </section>
   )
+}
+
+const GROUP = 'group:'
+const OTHER_SET = 'set'
+
+/** The status select's value for a set of states: one state, a named group, or any other set. */
+function statusValue(status: readonly IncidentState[]): string {
+  if (status.length === 0) return ''
+  if (status.length === 1) return status[0]
+  const group = Object.entries(statusGroups).find(
+    ([, { states }]) => states.length === status.length && states.every((state) => status.includes(state)),
+  )
+  return group ? GROUP + group[0] : OTHER_SET
+}
+
+function statusFrom(value: string): readonly IncidentState[] {
+  if (value === '') return []
+  if (value.startsWith(GROUP)) return statusGroups[value.slice(GROUP.length) as keyof typeof statusGroups].states
+  return [value as IncidentState]
 }
 
 const withQuery = (params: URLSearchParams) => {

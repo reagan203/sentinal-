@@ -7,7 +7,7 @@
  */
 import * as zod from 'zod';
 
-export const HealthStatus = zod.enum(['Healthy', 'Degraded', 'Critical'])
+export const HealthStatus = zod.enum(['Unknown', 'Healthy', 'Degraded', 'Critical']).describe('Unknown: no telemetry in the last minute, or the telemetry store is unreachable. The readings are then 0.')
 
 export type HealthStatus = zod.input<typeof HealthStatus>;
 export type HealthStatusOutput = zod.output<typeof HealthStatus>;

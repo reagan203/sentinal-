@@ -11,7 +11,7 @@ export const RemediationRollback = zod.object({
   "environment": zod.string(),
   "targetVersion": zod.string(),
   "targetImageTag": zod.string(),
-  "status": zod.enum(['Proposed', 'Approved', 'Dispatched', 'Completed', 'Failed'])
+  "status": zod.enum(['Proposed', 'Approved', 'Rejected', 'Dispatched', 'Completed', 'Failed'])
 })
 
 export type RemediationRollback = zod.input<typeof RemediationRollback>;

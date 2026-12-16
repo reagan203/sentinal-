@@ -88,7 +88,7 @@ export interface ScreenState {
 
 const heading = (page: Page, name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 
-/** The five SRS screens plus the account and alert rule screens, every dialog, and the report viewer. */
+/** The five SRS screens plus the account, service and alert rule screens, every dialog, and the report viewer. */
 export const STATES: ScreenState[] = [
   {
     name: 'login',
@@ -111,6 +111,64 @@ export const STATES: ScreenState[] = [
       await settled(page)
       await heading(page, 'Users')
       await expect(page.getByRole('table')).toBeVisible()
+    },
+  },
+  {
+    name: 'users-add-dialog',
+    open: async (page) => {
+      await signIn(page, '/users')
+      await settled(page)
+      await heading(page, 'Users')
+      await openFromKeyboard(page, 'Add a user', 'Add a user')
+    },
+  },
+  {
+    name: 'users-temporary-password',
+    open: async (page) => {
+      await signIn(page, '/users')
+      await settled(page)
+      const reset = 'Reset the password of Victor Viewer'
+      await openFromKeyboard(page, 'Reset password: Victor Viewer', reset)
+      await page.getByRole('dialog', { name: reset }).getByRole('button', { name: 'Reset password' }).focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByText('mock-temporary-password')).toBeVisible()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    },
+  },
+  {
+    name: 'services',
+    open: async (page) => {
+      await signIn(page, '/services')
+      await settled(page)
+      await heading(page, 'Services')
+      await expect(page.getByRole('heading', { level: 3, name: 'payments-api' })).toBeVisible()
+    },
+  },
+  {
+    name: 'services-edit-dialog',
+    open: async (page) => {
+      await signIn(page, '/services')
+      await settled(page)
+      await heading(page, 'Services')
+      await openFromKeyboard(page, 'Edit: payments-api', 'Edit payments-api')
+    },
+  },
+  {
+    name: 'services-fix-settings-dialog',
+    open: async (page) => {
+      await signIn(page, '/services')
+      await settled(page)
+      await heading(page, 'Services')
+      await openFromKeyboard(page, 'Fix settings: payments-api', 'Fix settings of payments-api')
+    },
+  },
+  {
+    name: 'services-connect-dialog',
+    open: async (page) => {
+      await signIn(page, '/services')
+      await settled(page)
+      await heading(page, 'Services')
+      await openFromKeyboard(page, 'Connect repository: Acme Payments', 'Connect a repository to Acme Payments')
     },
   },
   {
@@ -211,6 +269,16 @@ export const STATES: ScreenState[] = [
       await settled(page)
       await openFromKeyboard(page, 'Roll back', 'Approve this rollback')
       await expect(page.getByRole('dialog', { name: 'Approve this rollback' })).toBeVisible()
+    },
+  },
+  {
+    name: 'deployments-reject-rollback-dialog',
+    open: async (page) => {
+      await page.addInitScript(() => sessionStorage.setItem('sentinel.e2e.proposeRollback', 'on'))
+      await replayUntil(page, REPLAY_DONE)
+      await signIn(page, '/deployments')
+      await settled(page)
+      await openFromKeyboard(page, 'Reject rollback', 'Reject this rollback')
     },
   },
   {

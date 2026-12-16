@@ -86,8 +86,8 @@ export const getLoginUrl = () => {
 }
 
 /**
- * Issue a JWT for a seeded user.
- * @summary Issue a JWT for a seeded user
+ * Issues a JWT. 403 when the password is right but an Approver turned the account off.
+ * @summary Sign in
  */
 export const login = async (loginRequest: LoginRequest, options?: Parameters<typeof customFetch>[1]): Promise<LoginResponse> => {
 
@@ -109,11 +109,11 @@ export const getLoginQueryKey = (loginRequest?: LoginRequest,) => {
     const queryKey = [
     'POST', `/auth/login`, loginRequest
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof login>>, BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof login>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>;
     }
 
 
-export const getLoginQueryOptions = <TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(loginRequest: LoginRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof login>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getLoginQueryOptions = <TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>(loginRequest: LoginRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof login>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -132,14 +132,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type LoginQueryResult = NonNullable<Awaited<ReturnType<typeof login>>>
-export type LoginQueryError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse
+export type LoginQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse
 
 
 /**
- * Issue a JWT for a seeded user.
- * @summary Issue a JWT for a seeded user
+ * Issues a JWT. 403 when the password is right but an Approver turned the account off.
+ * @summary Sign in
  */
-export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>(
  loginRequest: LoginRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof login>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof login>>,
@@ -150,10 +150,10 @@ export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = Bad
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof login>>, TError> }
 /**
- * Issue a JWT for a seeded user.
- * @summary Issue a JWT for a seeded user
+ * Issues a JWT. 403 when the password is right but an Approver turned the account off.
+ * @summary Sign in
  */
-export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>(
  loginRequest: LoginRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof login>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof login>>,
@@ -164,18 +164,18 @@ export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = Bad
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof login>>, TError> }
 /**
- * Issue a JWT for a seeded user.
- * @summary Issue a JWT for a seeded user
+ * Issues a JWT. 403 when the password is right but an Approver turned the account off.
+ * @summary Sign in
  */
-export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>(
  loginRequest: LoginRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof login>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof login>>, TError> }
 /**
- * Issue a JWT for a seeded user.
- * @summary Issue a JWT for a seeded user
+ * Issues a JWT. 403 when the password is right but an Approver turned the account off.
+ * @summary Sign in
  */
-export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+export function useLogin<TData = Awaited<ReturnType<typeof login>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>(
  loginRequest: LoginRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof login>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof login>>, TError> } {
@@ -431,17 +431,18 @@ export const getChangePasswordUrl = () => {
 }
 
 /**
- * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * Any role. Ends every session of the user and answers with a new one for the caller. A wrong current password is a 400 field error, because the session itself is still valid.
  * @summary Change your own password
  */
-export const changePassword = async (changePasswordRequest: ChangePasswordRequest, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+export const changePassword = async (changePasswordRequest: ChangePasswordRequest, options?: Parameters<typeof customFetch>[1]): Promise<LoginResponse> => {
 
-  return customFetch<void>(getChangePasswordUrl(),
+  return customFetch<LoginResponse>(getChangePasswordUrl(),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(changePasswordRequest)
+    body: JSON.stringify(changePasswordRequest),
+    schema: LoginResponse
   }
 );}
 
@@ -480,7 +481,7 @@ export type ChangePasswordQueryError = BadRequestResponse | UnauthorizedResponse
 
 
 /**
- * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * Any role. Ends every session of the user and answers with a new one for the caller. A wrong current password is a 400 field error, because the session itself is still valid.
  * @summary Change your own password
  */
 export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
@@ -494,7 +495,7 @@ export function useChangePassword<TData = Awaited<ReturnType<typeof changePasswo
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> }
 /**
- * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * Any role. Ends every session of the user and answers with a new one for the caller. A wrong current password is a 400 field error, because the session itself is still valid.
  * @summary Change your own password
  */
 export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
@@ -508,7 +509,7 @@ export function useChangePassword<TData = Awaited<ReturnType<typeof changePasswo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> }
 /**
- * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * Any role. Ends every session of the user and answers with a new one for the caller. A wrong current password is a 400 field error, because the session itself is still valid.
  * @summary Change your own password
  */
 export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
@@ -516,7 +517,7 @@ export function useChangePassword<TData = Awaited<ReturnType<typeof changePasswo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> }
 /**
- * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * Any role. Ends every session of the user and answers with a new one for the caller. A wrong current password is a 400 field error, because the session itself is still valid.
  * @summary Change your own password
  */
 export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(

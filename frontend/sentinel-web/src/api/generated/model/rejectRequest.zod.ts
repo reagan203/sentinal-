@@ -7,12 +7,12 @@
  */
 import * as zod from 'zod';
 
-export const rejectRequestReasonMin = 1;
+export const rejectRequestReasonMin = 10;
 export const rejectRequestReasonMax = 2000;
 
 
 export const RejectRequest = zod.object({
-  "reason": zod.string().min(rejectRequestReasonMin).max(rejectRequestReasonMax)
+  "reason": zod.string().min(rejectRequestReasonMin).max(rejectRequestReasonMax).describe('At least 10 characters, not counting spaces around it.')
 })
 
 export type RejectRequest = zod.input<typeof RejectRequest>;

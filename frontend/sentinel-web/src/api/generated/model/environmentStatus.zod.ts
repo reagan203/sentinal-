@@ -17,7 +17,7 @@ export const EnvironmentStatus = zod.object({
   "currentVersion": zod.string().nullable(),
   "currentCommitSha": zod.string().nullable(),
   "lastDeployedAt": zod.iso.datetime({"offset":true}).nullable(),
-  "health": zod.enum(['Healthy', 'Degraded', 'Critical'])
+  "health": zod.enum(['Unknown', 'Healthy', 'Degraded', 'Critical']).describe('Unknown: no telemetry in the last minute, or the telemetry store is unreachable. The readings are then 0.')
 })
 
 export type EnvironmentStatus = zod.input<typeof EnvironmentStatus>;

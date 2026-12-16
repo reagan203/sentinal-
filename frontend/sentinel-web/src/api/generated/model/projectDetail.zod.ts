@@ -17,13 +17,24 @@ export const ProjectDetail = zod.object({
   "name": zod.string(),
   "language": zod.string(),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "repositoryId": zod.uuid().nullable().describe('The repository with this service\'s code. Null means the project\'s only repository.'),
   "environments": zod.array(zod.object({
   "id": zod.uuid(),
   "serviceId": zod.uuid(),
   "name": zod.enum(['staging', 'production']),
   "baseUrl": zod.url(),
   "requiresApproval": zod.boolean()
-}))
+})),
+  "delivery": zod.object({
+  "codePath": zod.string().nullable().describe('Folder in the repository with the service\'s code. "." is the root.'),
+  "patchFolders": zod.array(zod.string()).describe('Folders below codePath a fix may change.'),
+  "sandboxImage": zod.string().nullable().describe('Local image that builds and tests the service.'),
+  "databaseConnectionName": zod.string().nullable().describe('Connection string name of the throwaway test database. Null when the tests need none.'),
+  "ciWorkflow": zod.string().nullable().describe('Name of the workflow that tests the fix pull request.'),
+  "cdWorkflow": zod.string().nullable().describe('Name of the workflow that deploys staging, then production.'),
+  "rollbackWorkflow": zod.string().nullable().describe('File name of the workflow Sentinel starts for an approved rollback. Null: rollbacks cannot be proposed.'),
+  "missing": zod.array(zod.string()).describe('What still has to be set before Sentinel can fix this service, in plain words. Empty when it can.')
+}).describe('How Sentinel writes, tests and ships a fix for this service. While something is missing it only diagnoses the service.')
 })),
   "repositories": zod.array(zod.object({
   "id": zod.uuid(),

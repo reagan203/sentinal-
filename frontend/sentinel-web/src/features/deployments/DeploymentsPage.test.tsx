@@ -435,7 +435,8 @@ describe('rollback (UI-T30)', () => {
   it.each([
     ['Dispatched', 'Running', 'The rollback workflow is running.'],
     ['Completed', 'Completed', 'The rollback has been deployed.'],
-    ['Failed', 'Not carried out', 'The rollback was rejected or replaced, so nothing was rolled back.'],
+    ['Rejected', 'Rejected', 'An Approver turned this rollback down, so nothing was rolled back.'],
+    ['Failed', 'Not carried out', 'The rollback was replaced, so nothing was rolled back.'],
   ] as const)('shows where a %s rollback goes and how far it got', async (status, label, text) => {
     const rollback = { environment: 'staging', targetVersion: '1.4.1', targetImageTag: '1.4.1-3f8a2b7', status }
     incidentRemediations([remediation, { ...rollbackProposal, status: 'Approved', rollback }])
@@ -470,7 +471,7 @@ describe('rollback (UI-T30)', () => {
     seedSession(viewer)
     incidentRemediations([remediation, rollbackProposal])
     renderPage()
-    expect(await screen.findByText('Read-only access. Approving a rollback needs the Approver role.')).toBeInTheDocument()
+    expect(await screen.findByText('Read-only access. Deciding on a rollback needs the Approver role.')).toBeInTheDocument()
     expect(screen.getByText(rollbackProposal.explanation)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument()
   })
@@ -536,6 +537,37 @@ describe('rollback (UI-T30)', () => {
     await openRollbackDialog()
     fireEvent.click(confirmButton())
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Only an Approver can approve a rollback.')
+  })
+
+  it('an Approver rejects it with a reason', async () => {
+    const reasons: unknown[] = []
+    incidentRemediations([remediation, rollbackProposal])
+    server.use(
+      http.post(api('/rollbacks/:id/reject'), async ({ params, request }) => {
+        reasons.push(params.id, await request.json())
+        return HttpResponse.json({
+          id: ROLLBACK_ID,
+          serviceId: IDS.service,
+          incidentId: IDS.incident,
+          environment: 'production',
+          targetVersion: '1.4.1',
+          targetImageTag: '1.4.1-3f8a2b7',
+          status: 'Rejected',
+          reason: rollbackProposal.explanation,
+          createdAt: rollbackProposal.createdAt,
+        } satisfies Rollback)
+      }),
+    )
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject rollback' }))
+    const form = within(screen.getByRole('dialog', { name: 'Reject this rollback' }))
+    fireEvent.click(form.getByRole('button', { name: 'Reject rollback' }))
+    expect(form.getByText('Enter a reason for rejecting this rollback.')).toBeInTheDocument()
+    fireEvent.change(form.getByRole('textbox'), { target: { value: '  The errors stopped on their own.  ' } })
+    fireEvent.click(form.getByRole('button', { name: 'Reject rollback' }))
+    expect(await screen.findByText('Rollback rejected. Nothing was rolled back.')).toBeInTheDocument()
+    expect(reasons).toEqual([ROLLBACK_ID, { reason: 'The errors stopped on their own.' }])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('ends the session on a 401', async () => {

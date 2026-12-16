@@ -1,9 +1,17 @@
-import type { IncidentState } from '@/api/generated/model'
+import { IncidentState } from '@/api/generated/model'
 
 /** Same definition as the backend's open-incidents metric: anything not Resolved or Closed. */
 export function isActive(state: IncidentState): boolean {
   return state !== 'Resolved' && state !== 'Closed'
 }
+
+/** The questions people ask of the incident list, as sets of states. Overview's tiles and History share them. */
+export const statusGroups = {
+  active: { label: 'Active', states: IncidentState.options.filter(isActive) },
+  awaiting: { label: 'Awaiting approval (all)', states: ['AwaitingApproval', 'AwaitingProductionApproval'] },
+  human: { label: 'Needs a person', states: ['NeedsHumanInvestigation', 'Escalated'] },
+  finished: { label: 'Resolved or closed', states: ['Resolved', 'Closed'] },
+} as const satisfies Record<string, { label: string; states: readonly IncidentState[] }>
 
 /** 'AwaitingApproval' -> 'Awaiting approval', 'CIRunning' -> 'CI running'. */
 export function stateLabel(state: IncidentState): string {

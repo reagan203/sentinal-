@@ -28,12 +28,14 @@ import {
 } from '../model';
 import type {
   BadRequestResponse,
+  ConflictResponse,
   ForbiddenResponse,
   GetServiceHealthParams,
   GetServiceMetricsParams,
   NotFoundResponse,
   UnauthorizedResponse,
-  UpdateDetectionRuleRequest
+  UpdateDetectionRuleRequest,
+  UpdateServiceRequest
 } from '../model';
 
 import * as zod from 'zod';
@@ -79,6 +81,128 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getUpdateServiceUrl = (id: string,) => {
+
+
+
+
+  return `/services/${id}`
+}
+
+/**
+ * Changes the language, the repository, the environments or how fixes are shipped. Environments are added or updated by name and never removed. The name is fixed, because telemetry is matched on it.
+ * @summary Change a service
+ */
+export const updateService = async (id: string,
+    updateServiceRequest: UpdateServiceRequest, options?: Parameters<typeof customFetch>[1]): Promise<Service> => {
+
+  return customFetch<Service>(getUpdateServiceUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateServiceRequest),
+    schema: Service
+  }
+);}
+
+
+
+
+
+export const getUpdateServiceQueryKey = (id: string,
+    updateServiceRequest?: UpdateServiceRequest,) => {
+    const queryKey = [
+    'PATCH', `/services/${id}`, updateServiceRequest
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof updateService>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
+    }
+
+
+export const getUpdateServiceQueryOptions = <TData = Awaited<ReturnType<typeof updateService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string,
+    updateServiceRequest: UpdateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof updateService>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getUpdateServiceQueryKey(id,updateServiceRequest);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof updateService>>> = ({ signal }) => updateService(id,updateServiceRequest, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof updateService>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateService>>, TError> }
+}
+
+export type UpdateServiceQueryResult = NonNullable<Awaited<ReturnType<typeof updateService>>>
+export type UpdateServiceQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
+
+
+/**
+ * Changes the language, the repository, the environments or how fixes are shipped. Environments are added or updated by name and never removed. The name is fixed, because telemetry is matched on it.
+ * @summary Change a service
+ */
+export function useUpdateService<TData = Awaited<ReturnType<typeof updateService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    updateServiceRequest: UpdateServiceRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof updateService>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof updateService>>,
+          TError,
+          Awaited<ReturnType<typeof updateService>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateService>>, TError> }
+/**
+ * Changes the language, the repository, the environments or how fixes are shipped. Environments are added or updated by name and never removed. The name is fixed, because telemetry is matched on it.
+ * @summary Change a service
+ */
+export function useUpdateService<TData = Awaited<ReturnType<typeof updateService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    updateServiceRequest: UpdateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof updateService>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof updateService>>,
+          TError,
+          Awaited<ReturnType<typeof updateService>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateService>>, TError> }
+/**
+ * Changes the language, the repository, the environments or how fixes are shipped. Environments are added or updated by name and never removed. The name is fixed, because telemetry is matched on it.
+ * @summary Change a service
+ */
+export function useUpdateService<TData = Awaited<ReturnType<typeof updateService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    updateServiceRequest: UpdateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof updateService>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateService>>, TError> }
+/**
+ * Changes the language, the repository, the environments or how fixes are shipped. Environments are added or updated by name and never removed. The name is fixed, because telemetry is matched on it.
+ * @summary Change a service
+ */
+export function useUpdateService<TData = Awaited<ReturnType<typeof updateService>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    updateServiceRequest: UpdateServiceRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof updateService>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateService>>, TError> } {
+
+  const queryOptions = getUpdateServiceQueryOptions(id,updateServiceRequest,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof updateService>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getGetServiceUrl = (id: string,) => {
 

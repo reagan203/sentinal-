@@ -31,6 +31,7 @@ describe('Users page', () => {
   it('lists everyone with their role; your own role cannot be changed here', async () => {
     renderAs(approver, <UsersPage />)
     expect(await row(viewer.name)).toHaveTextContent(`${viewer.email}Viewer`)
+    expect(await row(viewer.name)).not.toHaveTextContent(/turned off|temporary/i)
     const mine = await row(approver.name)
     expect(mine).toHaveTextContent('(you)')
     expect(within(mine).queryByRole('button')).not.toBeInTheDocument()
@@ -55,8 +56,49 @@ describe('Users page', () => {
       ),
     )
     renderAs(approver, <UsersPage />)
-    fireEvent.click(within(await row(viewer.name)).getByRole('button'))
+    fireEvent.click(within(await row(viewer.name)).getByRole('button', { name: /^Make Approver/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('You are no longer an Approver.')
+  })
+
+  it('turns an account off and on again', async () => {
+    renderAs(approver, <UsersPage />)
+    fireEvent.click(within(await row(viewer.name)).getByRole('button', { name: `Turn off: ${viewer.name}` }))
+    expect(await screen.findByRole('status')).toHaveTextContent(`${viewer.name} can no longer sign in`)
+    const turnOn = await within(await row(viewer.name)).findByRole('button', { name: `Turn on: ${viewer.name}` })
+    expect(await row(viewer.name)).toHaveTextContent('Turned off')
+    fireEvent.click(turnOn)
+    expect(await screen.findByText(`${viewer.name} can sign in again.`)).toBeInTheDocument()
+  })
+
+  it('asks before resetting a password, then shows the temporary one until it is hidden', async () => {
+    renderAs(approver, <UsersPage />)
+    fireEvent.click(within(await row(viewer.name)).getByRole('button', { name: `Reset password: ${viewer.name}` }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByText('mock-temporary-password')).toBeInTheDocument()
+    await waitFor(async () => expect(await row(viewer.name)).toHaveTextContent('Temporary password'))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(screen.queryByText('mock-temporary-password')).not.toBeInTheDocument()
+  })
+
+  it('adds a user with a role, after checking the form', async () => {
+    renderAs(approver, <UsersPage />)
+    await row(viewer.name)
+    fireEvent.click(screen.getByRole('button', { name: 'Add a user' }))
+    const form = within(screen.getByRole('dialog', { name: 'Add a user' }))
+    const submit = () => fireEvent.click(form.getByRole('button', { name: 'Add user' }))
+    fireEvent.change(form.getByLabelText('Email'), { target: { value: 'nia' } })
+    submit()
+    expect(form.getByText('Enter a name.')).toBeInTheDocument()
+    expect(form.getByText('Enter a full email address.')).toBeInTheDocument()
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Nia New' } })
+    fireEvent.change(form.getByLabelText('Email'), { target: { value: viewer.email } })
+    submit()
+    expect(await form.findByRole('alert')).toHaveTextContent('An account with this e-mail already exists.')
+    fireEvent.change(form.getByLabelText('Email'), { target: { value: 'nia@acme.test' } })
+    fireEvent.change(form.getByLabelText('Role'), { target: { value: 'Approver' } })
+    submit()
+    expect(await screen.findByText('mock-temporary-password')).toBeInTheDocument()
+    expect(await row('Nia New')).toHaveTextContent('nia@acme.testApproverTemporary password')
   })
 
   it('pages through a long list', async () => {
@@ -91,12 +133,12 @@ describe('Change password page', () => {
     type('Confirm new password', confirm)
   }
 
-  it('changes the password, says so and clears the form', async () => {
+  it('changes the password, keeps you signed in with the new session and clears the form', async () => {
     let sent: unknown
     server.use(
       http.post(api('/auth/password'), async ({ request }) => {
         sent = await request.json()
-        return new HttpResponse(null, { status: 204 })
+        return HttpResponse.json({ ...loginResponseFor(viewer), accessToken: 'new-token' })
       }),
     )
     renderAs(viewer, <PasswordPage />)
@@ -104,6 +146,7 @@ describe('Change password page', () => {
     submit()
     expect(await screen.findByRole('status')).toHaveTextContent('Password changed.')
     expect(sent).toEqual({ currentPassword: 'old-password', newPassword: 'new-password' })
+    expect(sessionStore.getSession()?.accessToken).toBe('new-token')
     expect(screen.getByLabelText('Current password')).toHaveValue('')
     expect(screen.getByLabelText('New password')).toHaveValue('')
   })

@@ -458,11 +458,11 @@ export const getApproveRemediationQueryKey = (id: string,
     const queryKey = [
     'POST', `/remediations/${id}/approve`, approveRequest
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof approveRemediation>>, UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof approveRemediation>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
     }
 
 
-export const getApproveRemediationQueryOptions = <TData = Awaited<ReturnType<typeof approveRemediation>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string,
+export const getApproveRemediationQueryOptions = <TData = Awaited<ReturnType<typeof approveRemediation>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string,
     approveRequest?: ApproveRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approveRemediation>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -482,14 +482,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ApproveRemediationQueryResult = NonNullable<Awaited<ReturnType<typeof approveRemediation>>>
-export type ApproveRemediationQueryError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
+export type ApproveRemediationQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
 
 
 /**
  * Approve (Approver role, validation Passed).
  * @summary Approve (Approver role, validation Passed)
  */
-export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     approveRequest: undefined |  ApproveRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof approveRemediation>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -504,7 +504,7 @@ export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveR
  * Approve (Approver role, validation Passed).
  * @summary Approve (Approver role, validation Passed)
  */
-export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     approveRequest?: ApproveRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approveRemediation>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -519,7 +519,7 @@ export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveR
  * Approve (Approver role, validation Passed).
  * @summary Approve (Approver role, validation Passed)
  */
-export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     approveRequest?: ApproveRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approveRemediation>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -528,7 +528,7 @@ export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveR
  * Approve (Approver role, validation Passed).
  * @summary Approve (Approver role, validation Passed)
  */
-export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+export function useApproveRemediation<TData = Awaited<ReturnType<typeof approveRemediation>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
  id: string,
     approveRequest?: ApproveRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof approveRemediation>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

@@ -41,7 +41,7 @@ Sign-in: `approver@acme.test` or `viewer@acme.test`, password `SENTINEL_SEED_PAS
 In a second terminal, from `frontend/sentinel-web` (with `SENTINEL_SEED_PASSWORD` set as in step 3):
 
 ```powershell
-npm run test:e2e:live                                  # flows 1-3, 5 and 6
+npm run test:e2e:live                                  # flows 1-3 and 5-7
 npm run test:e2e:live -- -g "Happy path"               # one flow
 npm run test:e2e:live -- --headed                      # watch the browser while it runs
 npx playwright show-report playwright-report/live      # videos, traces and the step list per flow
@@ -118,7 +118,7 @@ Gemini quota or the venue network is a risk. `Real` again for the live model.
 
 Open `/signup` and create an account: it is signed in as a Viewer. The account menu (bottom left) has
 **Change password**. As `approver@acme.test`, the same menu has **Users**, where **Make Approver** raises the
-role; it applies the next time that person signs in. Sign-up needs `SENTINEL_REGISTRATION_ENABLED=true`.
+role. It ends their sessions, so they sign in again with the new role. Sign-up needs `SENTINEL_REGISTRATION_ENABLED=true`.
 
 Playwright: flow 5.
 
@@ -130,7 +130,30 @@ needs an earlier version that passed its recovery check, so on an empty database
 
 Playwright: flow 6.
 
-### 8. Offline fallback: the dashboard on mock data
+### 8. Set up people and services
+
+As the approver, **Users** → **Add a user** creates an account and shows a temporary password once. Its owner signs in,
+must choose a new password, and then reaches Overview. **Turn off** ends their session at once. **Services** in the account
+menu edits a service and connects a repository. Close a reported incident from *Detected* to dismiss a false alarm.
+
+On **Services** → **Fix settings**, clear the sandbox image: the card reads *Diagnosis only*. Put it back afterwards.
+
+Playwright: flow 7 (without the fix settings).
+
+### 9. Failed deployment: GitHub fails, a person decides
+
+```powershell
+docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.failed-deployment.yml --env-file .env up -d --force-recreate --no-deps sentinel-worker
+```
+
+Run the happy path to the approval. The first staging deployment fails and the incident goes to *Escalated*, with the
+reason and a link to the run on Investigation. The approver can **Close incident**. Leave it alone and the simulated
+GitHub re-runs the deployment 40 seconds later: the incident picks up where it was and ends *Resolved*.
+
+Playwright: `$env:LIVE_VARIANT = 'failed-deployment'; npm run test:e2e:live -- -g "Failed deployment"`, then
+`Remove-Item Env:LIVE_VARIANT`. Back to normal: the same compose command without that file.
+
+### 10. Offline fallback: the dashboard on mock data
 
 When the backend is unavailable, set `VITE_ENABLE_MSW=true` in `frontend/sentinel-web/.env.local` and
 restart `npm run dev`. The dashboard replays the recorded INC-1042 incident from start to resolution;
@@ -144,6 +167,7 @@ These layer on `deploy/compose.sentinel.yml` + `deploy/compose.ai.yml` without c
 | --- | --- |
 | `compose.real-telemetry.yml` | `Telemetry: Real`: reads PaymentsApi metrics from Prometheus instead of sample data |
 | `compose.regression.yml` | The simulated recovery check fails (variation 4) |
+| `compose.failed-deployment.yml` | The first staging deployment of each fix fails, then is re-run (variation 9) |
 
 ## Between runs
 

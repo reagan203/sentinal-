@@ -32,6 +32,7 @@ import {
 } from '../model';
 import type {
   BadRequestResponse,
+  CloseIncidentRequest,
   ConflictResponse,
   CreateIncidentRequest,
   ForbiddenResponse,
@@ -699,17 +700,18 @@ export const getCloseIncidentUrl = (id: string,) => {
 }
 
 /**
- * Close the incident.
+ * Allowed from Detected, Resolved, Escalated and NeedsHumanInvestigation. The reason is stored on the timeline.
  * @summary Close the incident
  */
-export const closeIncident = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<IncidentDetail> => {
+export const closeIncident = async (id: string,
+    closeIncidentRequest?: CloseIncidentRequest, options?: Parameters<typeof customFetch>[1]): Promise<IncidentDetail> => {
 
   return customFetch<IncidentDetail>(getCloseIncidentUrl(id),
   {
     ...options,
-    method: 'POST'
-
-    ,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(closeIncidentRequest),
     schema: IncidentDetail
   }
 );}
@@ -718,24 +720,26 @@ export const closeIncident = async (id: string, options?: Parameters<typeof cust
 
 
 
-export const getCloseIncidentQueryKey = (id: string,) => {
+export const getCloseIncidentQueryKey = (id: string,
+    closeIncidentRequest?: CloseIncidentRequest,) => {
     const queryKey = [
-    'POST', `/incidents/${id}/close`
+    'POST', `/incidents/${id}/close`, closeIncidentRequest
     ] as const;
-    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof closeIncident>>, UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof closeIncident>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
     }
 
 
-export const getCloseIncidentQueryOptions = <TData = Awaited<ReturnType<typeof closeIncident>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getCloseIncidentQueryOptions = <TData = Awaited<ReturnType<typeof closeIncident>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string,
+    closeIncidentRequest?: CloseIncidentRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getCloseIncidentQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getCloseIncidentQueryKey(id,closeIncidentRequest);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof closeIncident>>> = ({ signal }) => closeIncident(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof closeIncident>>> = ({ signal }) => closeIncident(id,closeIncidentRequest, { signal, ...requestOptions });
 
 
 
@@ -745,15 +749,16 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type CloseIncidentQueryResult = NonNullable<Awaited<ReturnType<typeof closeIncident>>>
-export type CloseIncidentQueryError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
+export type CloseIncidentQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
 
 
 /**
- * Close the incident.
+ * Allowed from Detected, Resolved, Escalated and NeedsHumanInvestigation. The reason is stored on the timeline.
  * @summary Close the incident
  */
-export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
- id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>> & Pick<
+export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    closeIncidentRequest: undefined |  CloseIncidentRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof closeIncident>>,
           TError,
@@ -763,11 +768,12 @@ export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof closeIncident>>, TError> }
 /**
- * Close the incident.
+ * Allowed from Detected, Resolved, Escalated and NeedsHumanInvestigation. The reason is stored on the timeline.
  * @summary Close the incident
  */
-export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>> & Pick<
+export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    closeIncidentRequest?: CloseIncidentRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof closeIncident>>,
           TError,
@@ -777,23 +783,25 @@ export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof closeIncident>>, TError> }
 /**
- * Close the incident.
+ * Allowed from Detected, Resolved, Escalated and NeedsHumanInvestigation. The reason is stored on the timeline.
  * @summary Close the incident
  */
-export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    closeIncidentRequest?: CloseIncidentRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof closeIncident>>, TError> }
 /**
- * Close the incident.
+ * Allowed from Detected, Resolved, Escalated and NeedsHumanInvestigation. The reason is stored on the timeline.
  * @summary Close the incident
  */
-export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useCloseIncident<TData = Awaited<ReturnType<typeof closeIncident>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    closeIncidentRequest?: CloseIncidentRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof closeIncident>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof closeIncident>>, TError> } {
 
-  const queryOptions = getCloseIncidentQueryOptions(id,options)
+  const queryOptions = getCloseIncidentQueryOptions(id,closeIncidentRequest,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof closeIncident>>, TError> };
 

@@ -23,12 +23,14 @@ import ErrorRateChart from './ErrorRateChart'
 const polling = { query: { refetchInterval: 15_000 } }
 
 const healthTones = {
+  Unknown: 'none',
   Healthy: 'healthy',
   Degraded: 'degraded',
   Critical: 'critical',
 } as const satisfies Record<HealthStatus, string>
 
 const dotColour = {
+  none: 'bg-muted-foreground',
   healthy: 'bg-status-healthy',
   degraded: 'bg-status-degraded',
   critical: 'bg-status-critical',
@@ -54,6 +56,8 @@ interface Meter {
 }
 
 function meters(health: ServiceHealth, rules: readonly DetectionRule[]): Meter[] {
+  // Its readings are all 0 then, and a zero would look like good news.
+  if (health.status === 'Unknown') return ['Errors', 'p95', 'Pool', 'Traffic'].map((label) => ({ label, value: '–', fraction: null }))
   const of = (reading: number, kind: DetectionRule['kind']) => {
     const threshold = ruleThreshold(rules, kind)
     return threshold ? reading / threshold : null
@@ -90,7 +94,7 @@ function PatrolBar({
         <div className="flex min-w-0 items-center gap-3 lg:w-72 lg:shrink-0">
           <span
             aria-hidden="true"
-            className={cn('size-2.5 shrink-0 rounded-full', dotColour[tone], tone !== 'healthy' && 'animate-pulse motion-reduce:animate-none')}
+            className={cn('size-2.5 shrink-0 rounded-full', dotColour[tone], (tone === 'degraded' || tone === 'critical') && 'animate-pulse motion-reduce:animate-none')}
           />
           <div className="min-w-0 flex-1">
             <h3 className="truncate">
@@ -104,7 +108,7 @@ function PatrolBar({
             <p className="text-xs text-muted-foreground">{health.environment}</p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <Badge variant={tone}>{health.status}</Badge>
+            <Badge variant={tone === 'none' ? 'outline' : tone}>{health.status === 'Unknown' ? 'No data' : health.status}</Badge>
             {health.simulated ? simulatedBadge : null}
           </div>
         </div>
@@ -120,7 +124,7 @@ function PatrolBar({
                 <dd className="mt-1.5 h-1.5 basis-full rounded-full bg-muted" aria-hidden="true">
                   {meter ? (
                     <div className={cn('h-full rounded-full', meter.colour)} style={{ width: `${meter.width * 100}%` }} />
-                  ) : (
+                  ) : health.status === 'Unknown' ? null : (
                     <div className="h-full w-full rounded-full bg-chart/40" />
                   )}
                 </dd>

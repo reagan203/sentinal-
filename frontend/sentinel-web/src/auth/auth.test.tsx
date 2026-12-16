@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/api/generated/auth/auth'
 import { ApiError } from '@/api/http'
 import AppRoutes from '@/app/router'
 import { QueryProvider } from '@/app/QueryProvider'
-import { approver, loginResponseFor, remediation, REMEDIATION_ID, viewer } from '@/mocks/fixtures'
+import { approver, loginResponseFor, registerMockUser, remediation, REMEDIATION_ID, viewer } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { User } from '@/api/generated/model/user.zod'
 import { AuthProvider } from './AuthProvider'
@@ -116,6 +116,21 @@ describe('route protection', () => {
     expect(screen.queryByRole('heading', { name: 'Sign in', level: 1 })).not.toBeInTheDocument()
   })
 
+  it('keeps someone with a temporary password on the password page until they replace it', async () => {
+    const user = registerMockUser('Tess Temp', 'tess@acme.test', { mustChangePassword: true })
+    seedSession(user)
+    renderApp('/history')
+    expect(await screen.findByText(/You signed in with a temporary password/)).toBeInTheDocument()
+    expect(path()).toBe('/account/password')
+    const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fill('Current password', 'temporary-one')
+    fill('New password', 'my-own-password')
+    fill('Confirm new password', 'my-own-password')
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
+    await waitFor(() => expect(path()).toBe('/overview'))
+    expect(sessionStore.getSession()?.user.mustChangePassword).toBe(false)
+  })
+
   it('accepts only same-app return paths that are not the login page', () => {
     expect(returnPath({ from: { pathname: '/incidents/abc', search: '?tab=x', hash: '' } })).toBe('/incidents/abc?tab=x')
     expect(returnPath({ from: { pathname: '//evil.example/x' } })).toBe('/overview')
@@ -184,6 +199,14 @@ describe('login', () => {
 
     expect(await screen.findByText('Email is not a seeded user address.')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('One or more fields are invalid.')
+  })
+
+  it('says when the account is turned off', async () => {
+    const user = registerMockUser('Otto Off', 'otto@acme.test', { disabled: true })
+    renderApp('/login')
+    await screen.findByRole('heading', { name: 'Sign in', level: 1 })
+    submitLogin(user.email, 'any-password')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^This account is turned off\. Ask an Approver\.$/)
   })
 
   it('explains rate limiting and unexpected errors', async () => {

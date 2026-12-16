@@ -4,7 +4,7 @@ import type { IncidentSummary } from '@/api/generated/model'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle, type CardTone } from '@/components/ui/card'
 import { formatDateTime } from '@/lib/format'
-import { isActive, stateLabel, stateTone } from '@/lib/incident-state'
+import { stateLabel, stateTone, statusGroups } from '@/lib/incident-state'
 import { cn } from '@/lib/utils'
 import { historyHref } from '../history/history-query'
 import { summariseIncidents } from './incident-summary'
@@ -25,12 +25,6 @@ function StretchedLink({ to, label }: { to: string; label: string }) {
 const newest = (incidents: readonly IncidentSummary[]) =>
   [...incidents].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
 
-/** The case to open for a tile: the newest matching incident, or the filtered history. */
-function target(incidents: readonly IncidentSummary[], match: (incident: IncidentSummary) => boolean, fallback: string) {
-  const first = newest(incidents).find(match)
-  return first ? `/incidents/${first.key}` : fallback
-}
-
 interface Tile {
   label: string
   value: number
@@ -40,16 +34,9 @@ interface Tile {
   to: string
 }
 
-/**
- * Headline counts; each tile opens the place to act on it. GET /incidents filters by one state and
- * one severity only, so a tile that counts several states (active, awaiting approval, resolved or
- * closed, critical and active) cannot open a matching filtered list. It opens its newest case, or
- * the full history (OPEN-QUESTIONS 13).
- */
+/** Headline counts; each tile opens History filtered to exactly the cases it counts. */
 export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[] }) {
   const counts = summariseIncidents(incidents)
-  const awaiting = (incident: IncidentSummary) =>
-    incident.state === 'AwaitingApproval' || incident.state === 'AwaitingProductionApproval'
   const tiles: Tile[] = [
     {
       label: 'Active incidents',
@@ -57,7 +44,7 @@ export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[]
       tone: counts.active > 0 ? 'degraded' : 'neutral',
       icon: AlertTriangle,
       iconClass: 'text-status-degraded',
-      to: '/history',
+      to: historyHref({ status: statusGroups.active.states }),
     },
     {
       label: 'Critical active',
@@ -65,7 +52,7 @@ export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[]
       tone: counts.criticalActive > 0 ? 'critical' : 'neutral',
       icon: Siren,
       iconClass: 'text-status-critical',
-      to: target(incidents, (i) => isActive(i.state) && i.severity === 'Critical', '/history'),
+      to: historyHref({ status: statusGroups.active.states, severity: 'Critical' }),
     },
     {
       label: 'Awaiting approval',
@@ -73,7 +60,7 @@ export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[]
       tone: counts.awaitingApproval > 0 ? 'action' : 'neutral',
       icon: Gavel,
       iconClass: 'text-shift-accent',
-      to: target(incidents, awaiting, '/history'),
+      to: historyHref({ status: statusGroups.awaiting.states }),
     },
     {
       label: 'Resolved or closed',
@@ -81,7 +68,7 @@ export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[]
       tone: 'healthy',
       icon: CheckCircle2,
       iconClass: 'text-status-healthy',
-      to: '/history',
+      to: historyHref({ status: statusGroups.finished.states }),
     },
   ]
 
@@ -137,7 +124,7 @@ export function CaseLists({ incidents }: { incidents: readonly IncidentSummary[]
                 </div>
                 <span className="text-sm tabular-nums">{count}</span>
                 <Link
-                  to={historyHref({ status: state })}
+                  to={historyHref({ status: [state] })}
                   aria-label={`Open ${stateLabel(state).toLowerCase()} cases`}
                   className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />

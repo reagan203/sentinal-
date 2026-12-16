@@ -8,7 +8,8 @@
 import * as zod from 'zod';
 
 export const UpdateUserRequest = zod.object({
-  "role": zod.enum(['Approver', 'Viewer'])
+  "role": zod.enum(['Approver', 'Viewer']).optional(),
+  "disabled": zod.boolean().optional()
 })
 
 export type UpdateUserRequest = zod.input<typeof UpdateUserRequest>;

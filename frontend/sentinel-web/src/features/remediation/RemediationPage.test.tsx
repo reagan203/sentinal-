@@ -201,6 +201,20 @@ describe('sandbox validation', () => {
     expect(screen.getByText('Sandbox log')).toBeInTheDocument()
   })
 
+  it('names the failing tests once each', async () => {
+    const failing = 'PaymentsApi.Tests.PoolTests.Create_ManyRequests_ReturnsConnections'
+    server.use(
+      http.get(api('/remediations/:id/validation'), () =>
+        HttpResponse.json(
+          validationRuns.map((run) => ({ ...run, outcome: 'Failed', failed: 1, report: { failedTests: [failing, failing] } })),
+        ),
+      ),
+    )
+    renderPage()
+    const list = await screen.findByRole('list', { name: 'Failing tests' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([failing])
+  })
+
   it('says when the fix has not been validated', async () => {
     server.use(http.get(api('/remediations/:id/validation'), () => HttpResponse.json([])))
     renderPage()
@@ -276,6 +290,21 @@ describe('approve', () => {
     expect(await screen.findByText('Approval recorded.')).toBeInTheDocument()
     expect(calls).toHaveLength(1)
     expect(calls[0]).toEqual({})
+  })
+
+  it('sends the comment and an idempotency key', async () => {
+    const calls = countApprovals()
+    const keys: (string | null)[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.endsWith('/approve')) keys.push(request.headers.get('Idempotency-Key'))
+    })
+    await readyToDecide()
+    fireEvent.change(screen.getByLabelText('Comment (optional)'), { target: { value: ' Checked the diff. ' } })
+    fireEvent.click(approveButton())
+    await screen.findByText('Approval recorded.')
+    server.events.removeAllListeners()
+    expect(calls).toEqual([{ comment: 'Checked the diff.' }])
+    expect(keys).toEqual([expect.stringMatching(/.{8,}/)])
   })
 
   it('disables both buttons while the request is in flight', async () => {

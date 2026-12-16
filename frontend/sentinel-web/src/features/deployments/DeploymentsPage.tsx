@@ -41,7 +41,8 @@ const iconClass = 'size-4 text-shift-accent'
 const IDLE_REFRESH_MS = 15_000
 const MOVING_REFRESH_MS = 5_000
 
-const healthVariant: Record<HealthStatus, 'healthy' | 'degraded' | 'critical'> = {
+const healthVariant: Record<HealthStatus, 'healthy' | 'degraded' | 'critical' | 'outline'> = {
+  Unknown: 'outline',
   Healthy: 'healthy',
   Degraded: 'degraded',
   Critical: 'critical',
@@ -374,7 +375,7 @@ function EnvironmentCard({ env }: { env: EnvironmentStatus }) {
         <h3 className="font-medium capitalize">{env.name}</h3>
         <Badge variant={healthVariant[env.health] ?? 'outline'}>
           <span className="sr-only">Health: </span>
-          {env.health}
+          {env.health === 'Unknown' ? 'No data' : env.health}
         </Badge>
       </div>
       <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">

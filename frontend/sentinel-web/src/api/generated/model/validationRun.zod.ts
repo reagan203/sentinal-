@@ -13,7 +13,10 @@ export const ValidationRun = zod.object({
   "outcome": zod.enum(['Passed', 'Failed', 'Inconclusive']),
   "passed": zod.int(),
   "failed": zod.int(),
-  "report": zod.record(zod.string(), zod.unknown()),
+  "report": zod.looseObject({
+  "skipped": zod.int().optional(),
+  "failedTests": zod.array(zod.string()).optional().describe('Fully qualified names of the tests that failed.')
+}),
   "logs": zod.string(),
   "durationMs": zod.int(),
   "executedAt": zod.iso.datetime({"offset":true})

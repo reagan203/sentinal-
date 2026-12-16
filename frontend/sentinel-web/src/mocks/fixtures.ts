@@ -23,6 +23,7 @@ import type {
   LoginResponse,
   MetricPoint,
   MetricSeries,
+  ProjectDetail,
   Remediation,
   RemediationPipeline,
   Service,
@@ -44,6 +45,7 @@ export const IDS = {
   service: '5e6d0a2b-0000-4000-8000-000000000101',
   envStaging: '5e6d0a2b-0000-4000-8000-000000000201',
   envProduction: '5e6d0a2b-0000-4000-8000-000000000202',
+  repository: '5e6d0a2b-0000-4000-8000-000000000301',
   incident: '7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042',
 } as const
 
@@ -58,16 +60,20 @@ export const approver: User = {
   name: 'Asha Approver',
   email: 'approver@acme.test',
   role: 'Approver',
+  disabled: false,
+  mustChangePassword: false,
 }
 export const viewer: User = {
   id: '15e00000-0000-4000-8000-000000000002',
   name: 'Victor Viewer',
   email: 'viewer@acme.test',
   role: 'Viewer',
+  disabled: false,
+  mustChangePassword: false,
 }
 export const users: readonly User[] = [approver, viewer]
 
-/** Accounts created through the mock sign-up (POST /auth/register). Lives until reload or reset. */
+/** Accounts created through the mock sign-up or POST /users. Lives until reload or reset. */
 const registeredUsers: User[] = []
 
 export function findUserByEmail(email: string): User | undefined {
@@ -75,30 +81,38 @@ export function findUserByEmail(email: string): User | undefined {
   return allUsers().find((u) => u.email.toLowerCase() === wanted)
 }
 
-/** New accounts are always Viewers; approvers are assigned, never self-chosen. */
-export function registerMockUser(name: string, email: string): User {
-  const user: User = { id: crypto.randomUUID(), name: name.trim(), email: email.trim(), role: 'Viewer' }
+/** Sign-up always makes a Viewer; an Approver can create any role, with a temporary password. */
+export function registerMockUser(name: string, email: string, created: Partial<User> = {}): User {
+  const user: User = {
+    id: crypto.randomUUID(),
+    name: name.trim(),
+    email: email.trim(),
+    role: 'Viewer',
+    disabled: false,
+    mustChangePassword: false,
+    ...created,
+  }
   registeredUsers.push(user)
   return user
 }
 
-/** Roles changed through the mock PATCH /users/{id}. Lives until reload or reset. */
-const changedRoles = new Map<string, User['role']>()
+/** Accounts changed through the mocks (role, access, password). Lives until reload or reset. */
+const changedUsers = new Map<string, Partial<User>>()
 
 export function resetRegisteredUsers(): void {
   registeredUsers.length = 0
-  changedRoles.clear()
+  changedUsers.clear()
 }
 
 export function allUsers(): User[] {
   return [...users, ...registeredUsers]
-    .map((user) => ({ ...user, role: changedRoles.get(user.id) ?? user.role }))
+    .map((user) => ({ ...user, ...changedUsers.get(user.id) }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export function setMockRole(id: string, role: User['role']): User | undefined {
+export function changeMockUser(id: string, change: Partial<User>): User | undefined {
   if (!allUsers().some((user) => user.id === id)) return undefined
-  changedRoles.set(id, role)
+  changedUsers.set(id, { ...changedUsers.get(id), ...change })
   return allUsers().find((user) => user.id === id)
 }
 
@@ -338,9 +352,39 @@ export const service: Service = {
   name: SERVICE_NAME,
   language: 'C#',
   createdAt: '2026-11-28T09:00:00Z',
+  repositoryId: null,
   environments: [
     { id: IDS.envStaging, serviceId: IDS.service, name: 'staging', baseUrl: 'http://localhost:5101', requiresApproval: false },
     { id: IDS.envProduction, serviceId: IDS.service, name: 'production', baseUrl: 'http://localhost:5201', requiresApproval: true },
+  ],
+  delivery: {
+    codePath: 'demo/PaymentsApi',
+    patchFolders: ['src', 'tests'],
+    sandboxImage: 'sentinel-sandbox-payments:current',
+    databaseConnectionName: 'Payments',
+    ciWorkflow: 'payments-ci',
+    cdWorkflow: 'payments-cd',
+    rollbackWorkflow: 'rollback.yml',
+    missing: [],
+  },
+}
+
+/** The seeded project (docs/components/api.md §Seed). The repository's owner is the contract's example. */
+export const project: ProjectDetail = {
+  id: IDS.project,
+  name: 'Acme Payments',
+  createdAt: '2026-11-28T09:00:00Z',
+  services: [service],
+  repositories: [
+    {
+      id: IDS.repository,
+      projectId: IDS.project,
+      provider: 'github',
+      owner: 'acme',
+      name: 'sentinel-demo',
+      defaultBranch: 'main',
+      installationId: null,
+    },
   ],
 }
 

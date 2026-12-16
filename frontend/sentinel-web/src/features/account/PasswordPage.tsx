@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import { changePassword } from '@/api/generated/auth/auth'
 import {
   changePasswordRequestNewPasswordMin as MIN_PASSWORD_LENGTH,
@@ -53,9 +54,15 @@ function formMessage(error: unknown): string {
   return 'The password was not changed because of a server error. Try again shortly.'
 }
 
-/** The signed-in user changes their own password (PL-22). The current session stays valid. */
+/**
+ * The signed-in user changes their own password (PL-22). That ends every session of the account, so the
+ * server answers with a new one for this tab. Someone with a temporary password lands here first
+ * (RequireAuth) and goes on to Overview afterwards.
+ */
 export default function PasswordPage() {
-  const { user } = useAuth()
+  const { user, signIn } = useAuth()
+  const navigate = useNavigate()
+  const temporary = user?.mustChangePassword ?? false
   const id = useId()
   const [values, setValues] = useState(EMPTY)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -63,6 +70,10 @@ export default function PasswordPage() {
 
   const change = useMutation({
     mutationFn: (request: ChangePasswordRequest) => changePassword(request),
+    onSuccess: (session) => {
+      signIn(session)
+      if (temporary) void navigate('/overview', { replace: true })
+    },
     onError: (error) => setFieldErrors(serverFieldErrors(error)),
     onSettled: () => {
       setValues(EMPTY)
@@ -91,10 +102,13 @@ export default function PasswordPage() {
       <PageHeader title={screens.password.title} />
       <Card className="max-w-md p-6">
         <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={change.isPending}>
+          {temporary ? (
+            <p className="text-sm">You signed in with a temporary password. Choose your own to continue.</p>
+          ) : null}
           {change.isError ? <FormAlert>{formMessage(change.error)}</FormAlert> : null}
           {change.isSuccess ? (
             <p role="status" className="text-sm text-status-healthy">
-              Password changed. Use it the next time you sign in.
+              Password changed. You stay signed in here; every other session has ended.
             </p>
           ) : null}
           {/* Lets a password manager save the new password against the right account. */}

@@ -9,6 +9,7 @@ export const screens = {
   deployments: { title: 'Deployments' },
   history: { title: 'History' },
   alertRules: { title: 'Alert rules' },
+  services: { title: 'Services' },
   users: { title: 'Users' },
   password: { title: 'Change password' },
 } as const satisfies Record<string, { title: string }>

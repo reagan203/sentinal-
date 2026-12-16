@@ -30,7 +30,7 @@ function escalated(sequence: number, reason = 'Retries exhausted'): IncidentEven
 function stateChanged(
   sequence: number,
   from: 'Diagnosing' | 'ValidationFailed' | 'Escalated',
-  to: 'NeedsHumanInvestigation' | 'Escalated' | 'Closed',
+  to: 'NeedsHumanInvestigation' | 'Escalated' | 'Closed' | 'DeployingStaging',
   reason: string | null = null,
 ): IncidentEventEnvelope {
   return { ...bySequence(1), sequence, type: 'IncidentStateChanged', payload: { from, to, reason } }
@@ -460,6 +460,15 @@ describe('escalation', () => {
     )
     await renderLive()
     expect(screen.getByRole('alert')).toHaveTextContent(/^Escalated: Sentinel has handed this incident to a human$/)
+  })
+
+  it('links a failed deployment to its run, and drops the banner when a re-run carries on', async () => {
+    const { send } = await renderLive()
+    const run = 'https://github.com/acme/payments/actions/runs/99'
+    await send(escalated(1, `The staging deployment failed in GitHub (payments-cd, ${run}). Re-run it to carry on, or close the incident.`))
+    expect(within(screen.getByRole('alert')).getByRole('link', { name: run })).toHaveAttribute('href', run)
+    await send(stateChanged(2, 'Escalated', 'DeployingStaging'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('removes the banner once the incident is closed', async () => {

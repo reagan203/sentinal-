@@ -23,7 +23,7 @@ export const Remediation = zod.object({
   "environment": zod.string(),
   "targetVersion": zod.string(),
   "targetImageTag": zod.string(),
-  "status": zod.enum(['Proposed', 'Approved', 'Dispatched', 'Completed', 'Failed'])
+  "status": zod.enum(['Proposed', 'Approved', 'Rejected', 'Dispatched', 'Completed', 'Failed'])
 }),zod.null()]).optional().describe('Where a rollback goes and how far it got; null for a code patch.')
 })
 

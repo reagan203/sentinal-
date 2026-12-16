@@ -41,7 +41,7 @@ describe('IncidentActions', () => {
     expect(calls).toEqual([IDS.incident])
   })
 
-  it.each(['Resolved', 'Escalated', 'NeedsHumanInvestigation'] as const)('closes a %s incident after asking', async (state) => {
+  it.each(['Detected', 'Resolved', 'Escalated', 'NeedsHumanInvestigation'] as const)('closes a %s incident after asking', async (state) => {
     let calls = 0
     server.use(
       http.post(api('/incidents/:id/close'), () => {
@@ -56,6 +56,23 @@ describe('IncidentActions', () => {
     confirm()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(calls).toBe(1)
+  })
+
+  it('sends the reason when one is given', async () => {
+    const sent: unknown[] = []
+    server.use(
+      http.post(api('/incidents/:id/close'), async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json({ ...incidentDetail, state: 'Closed' })
+      }),
+    )
+    renderFor('Detected')
+    openClose()
+    expect(dialog()).toHaveTextContent('For a false alarm or a duplicate')
+    fireEvent.change(within(dialog()).getByLabelText('Reason (optional)'), { target: { value: ' Load test. ' } })
+    confirm()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(sent).toEqual([{ reason: 'Load test.' }])
   })
 
   it('explains a 409 in the dialog', async () => {
