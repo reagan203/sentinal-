@@ -10,6 +10,7 @@ import {
   buildTimeline,
   environments,
   IDS,
+  incidentSummary,
   loginResponseFor,
   remediation,
   remediationPipeline,
@@ -431,11 +432,46 @@ describe('rollback (UI-T30)', () => {
     expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['Dispatched', 'Running', 'The rollback workflow is running.'],
+    ['Completed', 'Completed', 'The rollback has been deployed.'],
+    ['Rejected', 'Rejected', 'An Approver turned this rollback down, so nothing was rolled back.'],
+    ['Failed', 'Not carried out', 'The rollback was replaced, so nothing was rolled back.'],
+  ] as const)('shows where a %s rollback goes and how far it got', async (status, label, text) => {
+    const rollback = { environment: 'staging', targetVersion: '1.4.1', targetImageTag: '1.4.1-3f8a2b7', status }
+    incidentRemediations([remediation, { ...rollbackProposal, status: 'Approved', rollback }])
+    renderPage()
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText(/^staging to version/)).toHaveTextContent('staging to version 1.4.1')
+    expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument()
+  })
+
+  it('names the version and environment before an Approver approves', async () => {
+    const rollback = { environment: 'production', targetVersion: '1.4.1', targetImageTag: '1.4.1-3f8a2b7', status: 'Proposed' } as const
+    incidentRemediations([remediation, { ...rollbackProposal, rollback }])
+    renderPage()
+    expect(await screen.findByText(/^Sentinel proposed a rollback/)).toHaveTextContent('return production to version 1.4.1')
+  })
+
+  it('asks the API for this service only', async () => {
+    const asked: (string | null)[] = []
+    server.use(
+      http.get(api('/incidents'), ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('serviceId'))
+        return HttpResponse.json({ items: [], page: 1, pageSize: 1, total: 0 })
+      }),
+    )
+    renderPage()
+    expect(await screen.findByText('No incident for this service, so no fix pipeline has run.')).toBeInTheDocument()
+    expect(asked[0]).toBe(IDS.service)
+  })
+
   it('UI-T30: hidden for a Viewer, who sees why', async () => {
     seedSession(viewer)
     incidentRemediations([remediation, rollbackProposal])
     renderPage()
-    expect(await screen.findByText('Read-only access. Approving a rollback needs the Approver role.')).toBeInTheDocument()
+    expect(await screen.findByText('Read-only access. Deciding on a rollback needs the Approver role.')).toBeInTheDocument()
     expect(screen.getByText(rollbackProposal.explanation)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument()
   })
@@ -503,11 +539,99 @@ describe('rollback (UI-T30)', () => {
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Only an Approver can approve a rollback.')
   })
 
+  it('an Approver rejects it with a reason', async () => {
+    const reasons: unknown[] = []
+    incidentRemediations([remediation, rollbackProposal])
+    server.use(
+      http.post(api('/rollbacks/:id/reject'), async ({ params, request }) => {
+        reasons.push(params.id, await request.json())
+        return HttpResponse.json({
+          id: ROLLBACK_ID,
+          serviceId: IDS.service,
+          incidentId: IDS.incident,
+          environment: 'production',
+          targetVersion: '1.4.1',
+          targetImageTag: '1.4.1-3f8a2b7',
+          status: 'Rejected',
+          reason: rollbackProposal.explanation,
+          createdAt: rollbackProposal.createdAt,
+        } satisfies Rollback)
+      }),
+    )
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject rollback' }))
+    const form = within(screen.getByRole('dialog', { name: 'Reject this rollback' }))
+    fireEvent.click(form.getByRole('button', { name: 'Reject rollback' }))
+    expect(form.getByText('Enter a reason for rejecting this rollback.')).toBeInTheDocument()
+    fireEvent.change(form.getByRole('textbox'), { target: { value: '  The errors stopped on their own.  ' } })
+    fireEvent.click(form.getByRole('button', { name: 'Reject rollback' }))
+    expect(await screen.findByText('Rollback rejected. Nothing was rolled back.')).toBeInTheDocument()
+    expect(reasons).toEqual([ROLLBACK_ID, { reason: 'The errors stopped on their own.' }])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('ends the session on a 401', async () => {
     countRollbackApprovals(() => problem(401, 'Unauthorized', 'Token expired.'))
     await openRollbackDialog()
     fireEvent.click(confirmButton())
     await waitFor(() => expect(sessionStore.getSession()).toBeNull())
+  })
+})
+
+describe('proposing a rollback by hand', () => {
+  const openProposal = async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose a rollback' }))
+    return within(screen.getByRole('dialog', { name: 'Propose a rollback' }))
+  }
+  const send = (form: ReturnType<typeof within>) => fireEvent.click(form.getByRole('button', { name: 'Propose rollback' }))
+
+  it('starts on production and shows the proposal for approval', async () => {
+    const form = await openProposal()
+    expect(form.getByLabelText('Environment')).toHaveValue('production')
+    expect(within(form.getByLabelText('Return to')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Latest verified version',
+      '1.4.2',
+      '1.4.1',
+    ])
+    fireEvent.change(form.getByLabelText('Reason'), { target: { value: 'Errors rose after the last release.' } })
+    send(form)
+    expect(await screen.findByText(/^Sentinel proposed a rollback/)).toHaveTextContent('return production to version 1.4.1')
+    expect(screen.getByText('Errors rose after the last release.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Propose a rollback' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument()
+  })
+
+  it('asks for a reason, and shows why the API refused a version', async () => {
+    const form = await openProposal()
+    send(form)
+    expect(form.getByText('Say why it should be rolled back.')).toBeInTheDocument()
+    fireEvent.change(form.getByLabelText('Reason'), { target: { value: 'Errors rose.' } })
+    fireEvent.change(form.getByLabelText('Return to'), { target: { value: '1.4.2' } })
+    send(form)
+    expect(await form.findByRole('alert')).toHaveTextContent('Version 1.4.2 has no Passed verification in production')
+  })
+
+  it('finds a rollback on an older incident that is still open', async () => {
+    const newest = { ...incidentSummary, id: '7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e2001', key: 'INC-2001' }
+    const older = { ...incidentSummary, state: 'Escalated' as const, resolvedAt: null }
+    server.use(
+      http.get(api('/incidents'), () => HttpResponse.json({ items: [newest, older], page: 1, pageSize: 20, total: 2 })),
+      http.get(api('/incidents/:id/remediations'), ({ params }) =>
+        HttpResponse.json(params.id === older.id ? [rollbackProposal] : []),
+      ),
+    )
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Roll back' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'INC-2001' })).toBeInTheDocument()
+  })
+
+  it('is not offered to a Viewer', async () => {
+    seedSession(viewer)
+    renderPage()
+    await screen.findByRole('table')
+    expect(screen.queryByRole('button', { name: 'Propose a rollback' })).not.toBeInTheDocument()
   })
 })
 

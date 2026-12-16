@@ -125,7 +125,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
     {
         await using var db = PostgresFixture.CreateContext(cs);
         var project = new Project { Id = Guid.NewGuid(), Name = "Demo", CreatedAt = Now };
-        var service = new Service { Id = Guid.NewGuid(), ProjectId = project.Id, Name = "payments-api", Language = "csharp", CreatedAt = Now };
+        var service = new Service { Id = Guid.NewGuid(), ProjectId = project.Id, Name = "payments-api", Language = "csharp", CreatedAt = Now, Delivery = DemoSeeder.PaymentsDelivery() };
         project.Services.Add(service);
         var incident = new Incident
         {

@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -34,6 +35,7 @@ public sealed partial class GitHubWebhookController(
 {
     public const string RateLimit = "webhooks";
     public const int MaxBodyBytes = 2 * 1024 * 1024;
+    private const int ReadChunkBytes = 16 * 1024;
 
     public sealed record WebhookAccepted(string Id, string Status);
 
@@ -69,9 +71,9 @@ public sealed partial class GitHubWebhookController(
             return Problem(statusCode: 401, title: "Unauthorized", detail: "Missing or invalid X-Hub-Signature-256.");
         }
 
-        if (string.IsNullOrWhiteSpace(deliveryId) || deliveryId.Length > 100 || string.IsNullOrWhiteSpace(gitHubEvent) || gitHubEvent.Length > 50)
+        if (string.IsNullOrWhiteSpace(deliveryId) || deliveryId.Length > FieldLimits.DeliveryId || string.IsNullOrWhiteSpace(gitHubEvent) || gitHubEvent.Length > FieldLimits.DeliveryEvent)
         {
-            return Problem(statusCode: 400, title: "Invalid delivery", detail: "X-GitHub-Delivery (max 100) and X-GitHub-Event (max 50) are required.");
+            return Problem(statusCode: 400, title: "Invalid delivery", detail: $"X-GitHub-Delivery (max {FieldLimits.DeliveryId}) and X-GitHub-Event (max {FieldLimits.DeliveryEvent}) are required.");
         }
 
         string json;
@@ -99,7 +101,7 @@ public sealed partial class GitHubWebhookController(
     private async Task<byte[]?> ReadBodyAsync(CancellationToken ct)
     {
         using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
+        var chunk = new byte[ReadChunkBytes];
         int read;
         while ((read = await Request.Body.ReadAsync(chunk, ct)) > 0)
         {

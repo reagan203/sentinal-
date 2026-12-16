@@ -2,7 +2,7 @@ import type { PipelineRun } from '@/api/generated/model'
 import { buildTimeline } from '@/mocks/fixtures'
 import { parseIncidentEvent, type IncidentEventEnvelope } from '@/realtime/events.schema'
 import { timelineReducer } from '../investigation/timeline'
-import { buildStages, isWaitingForApproval, safeHttpsUrl, stageStatus } from './pipeline'
+import { buildStages, isWaitingForApproval, stageStatus } from './pipeline'
 
 const recorded = buildTimeline().map(parseIncidentEvent)
 const pipelineEvents = recorded.filter((e) => e.type === 'PipelineStageChanged')
@@ -63,19 +63,5 @@ describe('buildStages (UI-T27)', () => {
     const [stage] = buildStages({ runs: undefined, events: [production], restIsCurrent: true })
     expect(isWaitingForApproval(stage)).toBe(true)
     expect(stageStatus(stage).label).toBe('Waiting for approval')
-  })
-})
-
-describe('safeHttpsUrl', () => {
-  it.each([
-    ['https://github.com/o/r/actions/runs/1', 'https://github.com/o/r/actions/runs/1'],
-    ['http://github.com/o/r/actions/runs/1', null],
-    ['javascript:alert(1)', null],
-    ['/relative/path', null],
-    ['', null],
-    [null, null],
-    [undefined, null],
-  ])('%s -> %s', (input, expected) => {
-    expect(safeHttpsUrl(input)).toBe(expected)
   })
 })

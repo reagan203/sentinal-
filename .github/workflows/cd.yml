@@ -20,6 +20,9 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/payments-api
   SENTINEL_URL: ${{ vars.SENTINEL_URL }}
   SERVICE_ID: ${{ vars.PAYMENTS_SERVICE_ID }}
+  # Optional repository variables; empty means the defaults in deploy/ (5101 and 5201).
+  PAYMENTS_STAGING_PORT: ${{ vars.PAYMENTS_STAGING_PORT }}
+  PAYMENTS_PRODUCTION_PORT: ${{ vars.PAYMENTS_PRODUCTION_PORT }}
 
 jobs:
   build:
@@ -111,7 +114,7 @@ jobs:
       - uses: actions/checkout@v7
       # Deep-end T8: staging has no users; without load the verifier sees < 50 requests and answers Inconclusive.
       - name: Synthetic load (background)
-        run: ./deploy/synthetic-load.sh http://localhost:5101 20 70 &
+        run: ./deploy/synthetic-load.sh "http://127.0.0.1:${PAYMENTS_STAGING_PORT:-5101}" 20 70 &
       - name: Sentinel gate
         env:
           SENTINEL_TOKEN: ${{ secrets.SENTINEL_TOKEN }}

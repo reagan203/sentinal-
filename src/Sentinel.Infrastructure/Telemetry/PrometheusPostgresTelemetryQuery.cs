@@ -12,8 +12,8 @@ namespace Sentinel.Infrastructure.Telemetry;
 public sealed class TelemetryQueryOptions
 {
     /// <summary>
-    /// deployment.environment applied to metric queries when the caller does not name one. ITelemetryQuery has no
-    /// environment parameter yet, so set this per host (production for the demo); empty = all environments.
+    /// deployment.environment applied to metric queries when the caller does not name one
+    /// (production for the demo); empty = all environments.
     /// </summary>
     public string? DefaultEnvironment { get; set; }
 }
@@ -25,7 +25,7 @@ public sealed class TelemetryQueryOptions
 public sealed class PrometheusPostgresTelemetryQuery(
     PrometheusClient prometheus,
     IDbContextFactory<SentinelDbContext> contexts,
-    IOptions<TelemetryQueryOptions> options) : ITelemetryQuery
+    IOptions<TelemetryQueryOptions> options) : ITelemetryQuery, IEnvironmentTelemetryQuery
 {
     public const int MaxLogs = 200;
 

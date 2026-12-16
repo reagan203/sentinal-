@@ -13,7 +13,7 @@ public sealed class GitPatchWorkspaceTests
         var env = await SandboxTestEnvironment.EnsureAsync();
         var sut = SandboxTestEnvironment.CreateWorkspace(SandboxTestEnvironment.Options(env));
 
-        var handle = await sut.CreateAsync("fixture", env.BaseSha, env.GoodDiff, TestContext.Current.CancellationToken);
+        var handle = await sut.CreateAsync("fixture", env.BaseSha, env.GoodDiff, SandboxTestEnvironment.Project.AllowedRoots, TestContext.Current.CancellationToken);
         var code = await File.ReadAllTextAsync(Path.Combine(handle.Path, "demo", "PaymentsApi", "src", "Services", "PaymentProcessor.cs"),
             TestContext.Current.CancellationToken);
         await handle.DisposeAsync();
@@ -31,7 +31,7 @@ public sealed class GitPatchWorkspaceTests
         var stale = env.GoodDiff.Replace("var conn = await _dataSource", "var connection = await _dataSource");
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(() =>
-            sut.CreateAsync("fixture", env.BaseSha, stale, TestContext.Current.CancellationToken));
+            sut.CreateAsync("fixture", env.BaseSha, stale, SandboxTestEnvironment.Project.AllowedRoots, TestContext.Current.CancellationToken));
 
         ex.ShouldNotBeOfType<PatchRejectedException>();
         ex.Message.ShouldContain("does not apply");
@@ -45,7 +45,7 @@ public sealed class GitPatchWorkspaceTests
         var sut = SandboxTestEnvironment.CreateWorkspace(SandboxTestEnvironment.Options(env));
 
         var ex = await Should.ThrowAsync<PatchRejectedException>(() =>
-            sut.CreateAsync("fixture", "0123456789abcdef0123456789abcdef01234567", env.GoodDiff, TestContext.Current.CancellationToken));
+            sut.CreateAsync("fixture", "0123456789abcdef0123456789abcdef01234567", env.GoodDiff, SandboxTestEnvironment.Project.AllowedRoots, TestContext.Current.CancellationToken));
 
         ex.Reason.ShouldContain("does not exist");
     }

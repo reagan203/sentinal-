@@ -71,13 +71,15 @@ public interface IIncidentAgent
 /// <param name="Evidence">Evidence so far.</param>
 /// <param name="PreviousFindings">Findings so far.</param>
 /// <param name="Attempt">Attempt number.</param>
+/// <param name="Project">The service's code; an agent may only name or change files below its allowed roots.</param>
 public sealed record AgentContext(
     Guid IncidentId,
     string ServiceName,
     string RepositoryId,
     IReadOnlyList<EvidenceItem> Evidence,
     IReadOnlyList<AgentFinding> PreviousFindings,
-    int Attempt);
+    int Attempt,
+    CodeProject? Project = null);
 
 /// <summary>Agent output (SRS A.1).</summary>
 /// <param name="AgentName">Agent name.</param>

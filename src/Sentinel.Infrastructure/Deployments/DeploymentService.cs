@@ -24,13 +24,13 @@ namespace Sentinel.Infrastructure.Deployments;
 public sealed partial class DeploymentService(
     IDbContextFactory<SentinelDbContext> contexts,
     IEventPublisher events,
-    IServiceProvider services,
+    IDeploymentVerifier verifier,
     IClock clock,
     ILogger<DeploymentService> logger)
 {
     public const string PipelineActor = "github-actions";
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static JsonSerializerOptions Json => DeploymentVerdicts.Json;
 
     /// <summary>
     /// Records a deployment. Idempotent on (pipelineRunId, environment): a repeat returns the first deployment with
@@ -113,7 +113,7 @@ public sealed partial class DeploymentService(
             {
                 deploymentId = deployment.Id,
                 environment = environment.Name,
-                version = Truncate(deployment.Version, 500),
+                version = deployment.Version,
                 commitSha = deployment.CommitSha,
                 type = deployment.Type.ToString(),
             });
@@ -130,7 +130,10 @@ public sealed partial class DeploymentService(
             ?? throw new NotFoundException("Deployment", id);
     }
 
-    /// <summary>Newest first, at most 100 (the Deployments screen shows recent history).</summary>
+    /// <summary>The Deployments screen shows recent history, not every release ever made.</summary>
+    private const int MaxListed = 100;
+
+    /// <summary>Newest first, at most <see cref="MaxListed"/>.</summary>
     public async Task<IReadOnlyList<DeploymentDto>> ListAsync(Guid serviceId, string? environment, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
@@ -145,7 +148,7 @@ public sealed partial class DeploymentService(
             query = query.Where(d => db.Environments.Any(e => e.Id == d.EnvironmentId && e.Name == environment));
         }
 
-        return await Project(query.OrderByDescending(d => d.StartedAt).Take(100), db).ToListAsync(ct);
+        return await Project(query.OrderByDescending(d => d.StartedAt).Take(MaxListed), db).ToListAsync(ct);
     }
 
     /// <summary>
@@ -165,8 +168,6 @@ public sealed partial class DeploymentService(
             throw new NotFoundException("Deployment", deploymentId);
         }
 
-        var verifier = services.GetService<IDeploymentVerifier>()
-            ?? throw new InvalidOperationException("No IDeploymentVerifier is registered. Set Sentinel:Adapters:Verifier = Fake until Dev 2's verifier (AI-12) is registered.");
         var result = await verifier.VerifyAsync(deploymentId, ct);
         var now = clock.UtcNow;
         if (result.Result == VerificationResultKind.Pending)
@@ -174,20 +175,8 @@ public sealed partial class DeploymentService(
             return new VerificationDto(deploymentId, result.Result, GoldenSignalsDto.From(result.Baseline), GoldenSignalsDto.From(result.Post), result.Reason, now);
         }
 
-        var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO "DeploymentVerifications" ("Id", "DeploymentId", "Baseline", "Post", "Result", "Reason", "CheckedAt")
-            VALUES ({Guid.NewGuid()}, {deploymentId}, CAST({JsonSerializer.Serialize(result.Baseline, Json)} AS jsonb),
-                    CAST({JsonSerializer.Serialize(result.Post, Json)} AS jsonb), {result.Result.ToString()}, {Truncate(result.Reason, 1000)}, {now})
-            ON CONFLICT ("DeploymentId") WHERE "Result" <> 'Pending' DO NOTHING
-            """, ct);
-
+        await DeploymentVerdicts.StoreAsync(db, deploymentId, result, now, ct);
         var verdict = await ReadVerdictAsync(db, deploymentId, ct) ?? throw new InvalidOperationException("Verdict was not stored.");
-        if (inserted > 0)
-        {
-            PlatformMetrics.GateVerdict(verdict.Result.ToString()); // once per deployment, like the stored verdict
-        }
-
         LogVerdict(logger, deploymentId, verdict.Result);
         return verdict;
     }
@@ -238,7 +227,6 @@ public sealed partial class DeploymentService(
     private static DeploymentDto ToDto(Deployment d, string environment) =>
         new(d.Id, d.ServiceId, d.EnvironmentId, environment, d.Version, d.CommitSha, d.ImageTag, d.Type, d.Status, d.TriggeredBy, d.StartedAt, d.FinishedAt);
 
-    private static string Truncate(string value, int max) => value.Length > max ? value[..max] : value;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Deployment {DeploymentId} recorded: {Service} {Environment} {Version} ({Type})")]
     private static partial void LogRecorded(ILogger logger, Guid deploymentId, string service, string environment, string version, DeploymentType type);

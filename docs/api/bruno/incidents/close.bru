@@ -6,10 +6,16 @@ meta {
 
 post {
   url: {{baseUrl}}/incidents/{{incident}}/close
-  body: none
+  body: json
   auth: bearer
 }
 
 auth:bearer {
   token: {{approverToken}}
+}
+
+body:json {
+  {
+    "reason": "False alarm: a planned load test."
+  }
 }

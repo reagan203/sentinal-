@@ -1,3 +1,4 @@
+using Sentinel.AgentTests.Fakes;
 using Sentinel.Agents.Llm;
 using Sentinel.Contracts;
 
@@ -76,9 +77,23 @@ public sealed class ReplayLlmProviderTests
     [Trait("Id", "AI-T05c")]
     public void ReplayPatch_PassesPatchPolicy()
     {
-        var verdict = Sentinel.Application.Patches.PatchPolicy.Evaluate(ReplayLlmProvider.ReplayPatch);
+        var verdict = Sentinel.Application.Patches.PatchPolicy.Evaluate(ReplayLlmProvider.ReplayPatch, IncidentFactory.Payments.AllowedRoots);
         verdict.Reasons.ShouldBeEmpty();
         verdict.IsAllowed.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Id", "AI-T05d")]
+    public void ReplayPatch_MatchesTheFixtureFix()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "fixtures", "inc-1042")))
+        {
+            dir = dir.Parent;
+        }
+
+        var expected = File.ReadAllText(Path.Combine(dir.ShouldNotBeNull().FullName, "fixtures", "inc-1042", "repo", "expected-fix.diff"));
+        ReplayLlmProvider.ReplayPatch.ShouldBe(expected.ReplaceLineEndings("\n"));
     }
 
     [Fact]

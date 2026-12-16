@@ -18,7 +18,8 @@ public interface ISandboxRunner
 /// <param name="UnifiedDiff">The patch.</param>
 /// <param name="TestFilter">Optional dotnet test filter.</param>
 /// <param name="Timeout">Hard timeout (default 180 s, NFR-S4).</param>
-public sealed record SandboxRequest(string RepositoryId, string BaseSha, string UnifiedDiff, string? TestFilter, TimeSpan Timeout);
+/// <param name="Project">The service's code and sandbox image, from its stored settings. Without it nothing runs.</param>
+public sealed record SandboxRequest(string RepositoryId, string BaseSha, string UnifiedDiff, string? TestFilter, TimeSpan Timeout, CodeProject? Project = null);
 
 /// <summary>A sandbox result.</summary>
 /// <param name="Outcome">Passed, Failed or Inconclusive (timeout or infrastructure error).</param>

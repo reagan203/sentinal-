@@ -13,6 +13,9 @@ namespace Sentinel.Infrastructure.GitHub;
 /// </summary>
 public sealed class IdempotencyStore(IDbContextFactory<SentinelDbContext> contexts, IClock clock)
 {
+    /// <summary>How long a second caller with the same key waits for the first one's GitHub calls to finish.</summary>
+    private const int LockWaitSeconds = 300;
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Takes the lock for <paramref name="key"/> and returns it with the stored progress ({} when new).</summary>
@@ -26,7 +29,7 @@ public sealed class IdempotencyStore(IDbContextFactory<SentinelDbContext> contex
             await using (var lockCmd = new NpgsqlCommand("SELECT pg_advisory_lock(hashtextextended(@key, 0))", connection))
             {
                 lockCmd.Parameters.AddWithValue("key", key);
-                lockCmd.CommandTimeout = 300;
+                lockCmd.CommandTimeout = LockWaitSeconds;
                 await lockCmd.ExecuteNonQueryAsync(ct);
             }
 

@@ -21,6 +21,8 @@ public static class PipelineRegistration
         services.AddOptions<PipelineOptions>()
             .Bind(configuration.GetSection(PipelineOptions.SectionName))
             .Validate(o => o.PollInterval >= TimeSpan.FromSeconds(1), "Sentinel:Pipeline:PollInterval must be at least 1 s.")
+            .Validate(o => o.PollGiveUpAfter > o.PollInterval, "Sentinel:Pipeline:PollGiveUpAfter must be longer than PollInterval.")
+            .Validate(o => o.PollBatchSize >= 1, "Sentinel:Pipeline:PollBatchSize must be at least 1.")
             .ValidateOnStart();
         services.TryAddScoped<PipelineEventProcessor>();
         return services;

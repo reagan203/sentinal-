@@ -2,11 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter } from 'react-router'
+import { AuthProvider } from '@/auth/AuthProvider'
+import { SESSION_STORAGE_KEY, sessionStore } from '@/auth/session-store'
 import type { IncidentState, IncidentSummary } from '@/api/generated/model'
-import { buildHealth, buildMetricSeries, detectionRules, incidentSummary } from '@/mocks/fixtures'
+import { approver, buildHealth, buildIncidentOverview, buildMetricSeries, detectionRules, incidentSummary, loginResponseFor } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { IncidentEventEnvelope } from '@/realtime/events.schema'
-import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
+import { REFRESH_MS } from '@/lib/refresh'
+import { type CreateStream } from '@/realtime/app-incident-stream'
 import { overviewEventTypes } from '@/realtime/incident-stream'
 import { controllableStream } from '@/test/controllable-stream'
 import { hubConnectionDouble } from '@/test/hub-connection-double'
@@ -27,22 +30,13 @@ function incident(n: number, state: IncidentState, severity: IncidentSummary['se
   }
 }
 
-/** Serves a list that tests can change, honouring page and pageSize, and counts the requests. */
+/** Serves the overview of incidents that tests can change, and counts the requests. */
 function serveIncidents(items: IncidentSummary[]) {
   const source = { items, requests: 0 }
   server.use(
-    http.get(api('/incidents'), ({ request }) => {
+    http.get(api('/incidents/overview'), () => {
       source.requests += 1
-      const params = new URL(request.url).searchParams
-      const page = Number(params.get('page'))
-      const pageSize = Number(params.get('pageSize'))
-      const start = (page - 1) * pageSize
-      return HttpResponse.json({
-        items: source.items.slice(start, start + pageSize),
-        page,
-        pageSize,
-        total: source.items.length,
-      })
+      return HttpResponse.json(buildIncidentOverview(source.items))
     }),
   )
   return source
@@ -65,9 +59,11 @@ function renderPage(createStream: CreateStream = () => controllableStream().stre
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <OverviewPage createStream={createStream} />
-      </MemoryRouter>
+      <AuthProvider>
+        <MemoryRouter>
+          <OverviewPage createStream={createStream} />
+        </MemoryRouter>
+      </AuthProvider>
     </QueryClientProvider>,
   )
 }
@@ -81,6 +77,17 @@ const breakdown = async () =>
 // A developer's .env.local must not decide which stream the tests use.
 beforeEach(() => {
   vi.stubEnv('VITE_ENABLE_MSW', '')
+  sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(loginResponseFor(approver)))
+  sessionStore.reload()
+})
+
+it('lets an Approver report an incident and opens the alert rules of a service', async () => {
+  renderPage()
+  expect(await screen.findByRole('button', { name: 'Report an incident' })).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: 'Alert rules' })).toHaveAttribute(
+    'href',
+    `/alert-rules?service=${incidentSummary.serviceId}`,
+  )
 })
 
 afterEach(() => {
@@ -143,6 +150,18 @@ describe('rendering', () => {
     expect(screen.queryByText(/^Observed/)).not.toBeInTheDocument()
   })
 
+  it('shows no readings for a service that sends no telemetry, instead of reassuring zeros', async () => {
+    server.use(
+      http.get(api('/services/:id/health'), () =>
+        HttpResponse.json({ ...buildHealth('production'), errorRate: 0, p95Ms: 0, poolPct: 0, requestRate: 0, status: 'Unknown' }),
+      ),
+    )
+    renderPage()
+    expect(await screen.findByText('No data')).toBeInTheDocument()
+    expect(screen.getByText('Errors').nextElementSibling).toHaveTextContent('–')
+    expect(screen.getByText('Pool').nextElementSibling).toHaveTextContent('–')
+  })
+
   it('shows the observation time of real health', async () => {
     server.use(
       http.get(api('/services/:id/health'), () =>
@@ -184,10 +203,22 @@ describe('incident counts', () => {
     expect(tile('Resolved or closed')).toHaveTextContent(/^2$/)
   })
 
-  it('count every page, not just the first 100 incidents', async () => {
-    serveIncidents(Array.from({ length: 230 }, (_, i) => incident(i + 1, 'Investigating')))
-    renderPage()
-    expect(await breakdown()).toEqual(['Investigating230'])
+  it('PL-24: counts thousands of incidents from one request, and lists the newest five', async () => {
+    const source = serveIncidents(Array.from({ length: 2300 }, (_, i) => incident(i + 1, 'Investigating')))
+    let listReads = 0
+    server.use(
+      http.get(api('/incidents'), () => {
+        listReads += 1
+        return new HttpResponse(null, { status: 500 })
+      }),
+    )
+    const neverConnects = controllableStream()
+    neverConnects.stream.start.mockReturnValue(new Promise(() => undefined))
+    renderPage(() => neverConnects.stream)
+    expect(await breakdown()).toEqual(['Investigating2300'])
+    expect(within(screen.getByRole('list', { name: 'Recent cases' })).getAllByRole('listitem')).toHaveLength(5)
+    expect(source.requests).toBe(1)
+    expect(listReads).toBe(0)
   })
 })
 
@@ -250,7 +281,7 @@ describe('loading, empty and error states', () => {
       await delay('infinite')
       return HttpResponse.json([])
     }
-    server.use(http.get(api('/incidents'), forever), http.get(api('/environments'), forever))
+    server.use(http.get(api('/incidents/overview'), forever), http.get(api('/environments'), forever))
     renderPage()
     expect(screen.getByText('Loading incidents…')).toBeInTheDocument()
     expect(screen.getByText('Loading services…')).toBeInTheDocument()
@@ -276,7 +307,7 @@ describe('loading, empty and error states', () => {
   })
 
   it('shows an error for one section, keeps the others, and recovers on retry', async () => {
-    server.use(http.get(api('/incidents'), () => new HttpResponse(null, { status: 503 }), { once: true }))
+    server.use(http.get(api('/incidents/overview'), () => new HttpResponse(null, { status: 503 }), { once: true }))
     renderPage()
     const alert = await screen.findByText('Could not load incidents.')
     expect(await screen.findByTestId('error-rate-series')).toBeInTheDocument()
@@ -331,6 +362,25 @@ describe('live updates', () => {
     await waitFor(async () => expect(await breakdown()).toEqual(['Awaiting approval1']))
     expect(tile('Awaiting approval')).toHaveTextContent(/^1$/)
     expect(source.requests).toBe(2)
+  })
+
+  it('PL-24: moves one incident between the counts and leaves the others alone', async () => {
+    const target = incident(1, 'Investigating')
+    const { emit, source } = await renderLive([target, incident(2, 'Investigating'), incident(3, 'Diagnosing', 'Critical')])
+    await emit('IncidentStateChanged', stateChanged(target, 'Diagnosing'))
+    await waitFor(async () => expect(await breakdown()).toEqual(['Diagnosing2', 'Investigating1']))
+    expect(tile('Active incidents')).toHaveTextContent(/^3$/)
+    expect(tile('Critical active')).toHaveTextContent(/^1$/)
+    expect(source.requests).toBe(2)
+  })
+
+  it('PL-24: reads the counts again when an incident outside the newest five changes', async () => {
+    const older = { ...incident(9, 'Investigating'), startedAt: '2026-11-01T00:00:00Z' }
+    const { emit, source } = await renderLive([...Array.from({ length: 5 }, (_, i) => incident(i + 1, 'Resolved')), older])
+    source.items = source.items.map((item) => (item.id === older.id ? { ...older, state: 'AwaitingApproval' } : item))
+    await emit('IncidentStateChanged', stateChanged(older, 'AwaitingApproval'))
+    await waitFor(async () => expect(await breakdown()).toEqual(['Resolved5', 'Awaiting approval1']))
+    expect(source.requests).toBe(3)
   })
 
   it('moves a resolved incident out of the active count', async () => {
@@ -399,9 +449,11 @@ describe('live updates', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <OverviewPage />
-        </MemoryRouter>
+        <AuthProvider>
+          <MemoryRouter>
+            <OverviewPage />
+          </MemoryRouter>
+        </AuthProvider>
       </QueryClientProvider>,
     )
     // The REST mock says Resolved; only the replayed event can produce Investigating.
@@ -416,15 +468,17 @@ describe('live updates', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <OverviewPage />
-        </MemoryRouter>
+        <AuthProvider>
+          <MemoryRouter>
+            <OverviewPage />
+          </MemoryRouter>
+        </AuthProvider>
       </QueryClientProvider>,
     )
     await act(() => delay(200))
     expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
     source.items = [incident(1, 'Resolved')]
-    await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS.fallback))
     await act(() => delay(200))
     expect(tile('Resolved or closed')).toHaveTextContent(/^1$/)
   })
@@ -568,7 +622,7 @@ describe('UI-17: the SignalR stream on the Overview', () => {
     expect(screen.queryByText('Live updates on')).not.toBeInTheDocument()
 
     source.items = [incident(1, 'Resolved')]
-    await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS.fallback))
     await act(() => delay(200))
     expect(source.requests).toBe(3)
     expect(tile('Resolved or closed')).toHaveTextContent(/^1$/)

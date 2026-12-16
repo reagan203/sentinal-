@@ -57,7 +57,8 @@ is under 90 s, both environments report the same version, and there are zero inc
 .\scripts\demo-ship-bug.ps1             # or -NoMerge, and merge the PR on stage
 ```
 
-Needs `demo/tools/bug.patch` from Dev 3, applying cleanly on current main. The script prints the `payments-cd` run
+The script turns the leak on by default (`demo/tools/bug.patch`). If an earlier rehearsal's fix is in main, it first
+brings the leaking code back (the reverse of `fixtures/inc-1042/repo/expected-fix.diff`). It prints the `payments-cd` run
 URL; the Deployments screen shows the new version rolling out.
 
 ## 4. Approve production (demo 5:45)
@@ -66,7 +67,8 @@ The production job waits for the GitHub Environment reviewer. Approve in the Git
 deployments), or from a terminal:
 
 ```powershell
-$repo = 'reagan203/sentinal-'
+. .\scripts\lib\repo.ps1
+$repo = Get-SentinelRepo
 $run = gh run list --repo $repo --workflow payments-cd --limit 1 --json databaseId --jq '.[0].databaseId'
 $envId = gh api "repos/$repo/environments/production" --jq .id
 gh api -X POST "repos/$repo/actions/runs/$run/pending_deployments" -F "environment_ids[]=$envId" -f state=approved -f comment="demo"

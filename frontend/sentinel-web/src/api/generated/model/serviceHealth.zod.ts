@@ -14,7 +14,7 @@ export const ServiceHealth = zod.object({
   "p95Ms": zod.number(),
   "poolPct": zod.number(),
   "requestRate": zod.number(),
-  "status": zod.enum(['Healthy', 'Degraded', 'Critical']),
+  "status": zod.enum(['Unknown', 'Healthy', 'Degraded', 'Critical']).describe('Unknown: no telemetry in the last minute, or the telemetry store is unreachable. The readings are then 0.'),
   "simulated": zod.boolean().describe('True when values come from the fixture telemetry adapter (SRS 2.5).'),
   "observedAt": zod.iso.datetime({"offset":true})
 })

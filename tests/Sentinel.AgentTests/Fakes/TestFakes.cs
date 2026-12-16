@@ -118,5 +118,8 @@ public static class IncidentFactory
         RepositoryId: "5e6d0a2b-0000-4000-8000-000000000301",
         Evidence: [],
         PreviousFindings: [],
-        Attempt: 1);
+        Attempt: 1,
+        Project: Payments);
+
+    public static readonly CodeProject Payments = new("demo/PaymentsApi", ["src", "tests"], "sentinel-sandbox-payments:current", "Payments");
 }

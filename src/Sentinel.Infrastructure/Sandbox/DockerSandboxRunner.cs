@@ -18,8 +18,9 @@ namespace Sentinel.Infrastructure.Sandbox;
 /// <summary>
 /// Real <see cref="ISandboxRunner"/> (PL-17, FR-11, NFR-S4, deep-end S1-S4). Each run gets its own internal-only
 /// network with a throwaway Postgres, and one locked-down container that runs the fixed script baked into the image.
-/// Every container flag below is a constant: nothing in the request can change the image, the user, the limits or the
-/// network (S4). Failing tests and build errors are results, never exceptions (CT-06).
+/// Every container flag below is a constant, and nothing in the request can change the user, the limits or the network
+/// (S4); <see cref="SandboxOptions"/> can only lower the limits. The image and the code folder come from the service's stored settings and are checked again here: only a local
+/// sentinel-sandbox-* image runs. A service whose tests need no database gets no Postgres. Failing tests and build errors are results, never exceptions (CT-06).
 /// </summary>
 public sealed partial class DockerSandboxRunner(
     IDockerClient docker,
@@ -30,20 +31,34 @@ public sealed partial class DockerSandboxRunner(
 {
     public const string SandboxUser = "10001:10001";
     public const int SandboxUid = 10001;
-    public const long MemoryBytes = 1024L * 1024 * 1024;
-    public const long NanoCpus = 2_000_000_000;
     public const long PidsLimit = 512;
     public const string WorkDir = "/work";
-    public const string ProjectDir = "demo/PaymentsApi";
     public const string ResultsDir = "/work/TestResults";
     public const string Script = "/sandbox/run-tests.sh";
     public const string LabelSandbox = "sentinel.sandbox";
     public const string LabelRun = "sentinel.run";
+    /// <summary>The throwaway database every service's tests get, whatever the service calls its own.</summary>
+    public const string DatabaseName = "sandbox";
     public const int MaxLogBytes = 1024 * 1024;
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(180);
+    private const long BytesPerMb = 1024L * 1024;
+    private const double NanosPerCpu = 1_000_000_000;
+    // The throwaway database: small, in memory, gone with the run.
+    private const long DatabaseMemoryBytes = 512L * 1024 * 1024;
+    private const long DatabaseNanoCpus = 1_000_000_000;
+    private const int DatabasePidsLimit = 200;
+    private static readonly TimeSpan DatabaseCheckInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan DatabaseCheckTimeout = TimeSpan.FromSeconds(3);
+    private const int DatabaseCheckRetries = 60;
+    private static readonly TimeSpan DatabaseReadyPoll = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(60);
+    private const int CopyBufferBytes = 80 * 1024;
     private const long MaxUploadBytes = 100L * 1024 * 1024;
     private const long MaxResultsBytes = 64L * 1024 * 1024;
     private static readonly string[] SkippedDirs = ["bin", "obj", ".git", ".vs", "TestResults", "node_modules"];
+
+    /// <summary>What the request asks for, as far as the configured limit allows it; without a request, the limit.</summary>
+    internal static TimeSpan TimeoutFor(TimeSpan requested, SandboxOptions options) =>
+        requested > TimeSpan.Zero && requested < options.RunTimeout ? requested : options.RunTimeout;
 
     /// <summary>Test hook (PL-T32): called with the run id once the sandbox container has started.</summary>
     internal Func<string, Task>? RunStarted { get; set; }
@@ -56,10 +71,20 @@ public sealed partial class DockerSandboxRunner(
             return Result(ValidationOutcome.Failed, TrxSummary.Empty, $"sandbox: test filter '{f}' contains characters that are not allowed", sw);
         }
 
+        if (request.Project is not { } project)
+        {
+            return Result(ValidationOutcome.Inconclusive, TrxSummary.Empty, "sandbox: the service has no code folder", sw);
+        }
+
+        if (WhyNotRunnable(project) is { } unusable)
+        {
+            return Result(ValidationOutcome.Inconclusive, TrxSummary.Empty, $"sandbox: {unusable}", sw);
+        }
+
         WorkspaceHandle ws;
         try
         {
-            ws = await workspace.CreateAsync(request.RepositoryId, request.BaseSha, request.UnifiedDiff, ct);
+            ws = await workspace.CreateAsync(request.RepositoryId, request.BaseSha, request.UnifiedDiff, project.AllowedRoots, ct);
         }
         catch (PatchRejectedException ex)
         {
@@ -72,16 +97,16 @@ public sealed partial class DockerSandboxRunner(
 
         await using (ws)
         {
-            var source = Path.Combine(ws.Path, ProjectDir);
+            var source = project.Path == CodeProject.Root ? ws.Path : Path.Combine(ws.Path, project.Path);
             if (!Directory.Exists(source))
             {
-                return Result(ValidationOutcome.Inconclusive, TrxSummary.Empty, $"sandbox: the workspace has no {ProjectDir} folder", sw);
+                return Result(ValidationOutcome.Inconclusive, TrxSummary.Empty, $"sandbox: the repository has no {project.Path} folder", sw);
             }
 
             var run = new RunNames(Guid.NewGuid().ToString("N"));
             try
             {
-                return await RunInDockerAsync(request, source, run, sw, ct);
+                return await RunInDockerAsync(request, project, source, run, sw, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is DockerApiException or HttpRequestException or IOException or TimeoutException or TarFailure)
             {
@@ -95,7 +120,25 @@ public sealed partial class DockerSandboxRunner(
         }
     }
 
-    private async Task<SandboxResult> RunInDockerAsync(SandboxRequest request, string source, RunNames run, Stopwatch sw, CancellationToken ct)
+    /// <summary>The stored settings are validated on write; a row changed by hand must not reach Docker either.</summary>
+    internal static string? WhyNotRunnable(CodeProject project)
+    {
+        if (project.Path != CodeProject.Root && !CodeProject.IsFolder(project.Path))
+        {
+            return $"'{project.Path}' is not a folder inside the repository";
+        }
+
+        if (!SandboxOptions.IsSandboxImage(project.SandboxImage))
+        {
+            return $"'{project.SandboxImage}' is not a local {SandboxOptions.ImagePrefix}* image";
+        }
+
+        return project.DatabaseConnectionName is { } name && !IsConnectionName(name)
+            ? $"'{name}' is not a connection string name"
+            : null;
+    }
+
+    private async Task<SandboxResult> RunInDockerAsync(SandboxRequest request, CodeProject project, string source, RunNames run, Stopwatch sw, CancellationToken ct)
     {
         var labels = new Dictionary<string, string> { [LabelSandbox] = "true", [LabelRun] = run.Id };
         var password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -110,38 +153,19 @@ public sealed partial class DockerSandboxRunner(
         }, ct);
 
         // b) Throwaway Postgres reachable as "db".
-        await docker.Containers.CreateContainerAsync(new CreateContainerParameters
+        if (project.DatabaseConnectionName is not null)
         {
-            Name = run.Database,
-            Image = options.Value.DatabaseImage,
-            Env = [$"POSTGRES_PASSWORD={password}", "POSTGRES_DB=payments"],
-            Labels = labels,
-            Healthcheck = new HealthcheckConfig
-            {
-                // TCP, not the unix socket: the entrypoint's temporary init server only listens on the socket.
-                Test = ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "payments"],
-                Interval = TimeSpan.FromSeconds(1),
-                Timeout = TimeSpan.FromSeconds(3),
-                Retries = 60,
-            },
-            HostConfig = new HostConfig
-            {
-                NetworkMode = run.Network,
-                Tmpfs = new Dictionary<string, string> { ["/var/lib/postgresql/data"] = "rw,size=256m" },
-                Memory = 512L * 1024 * 1024,
-                NanoCPUs = 1_000_000_000,
-                PidsLimit = 200,
-                SecurityOpt = ["no-new-privileges"],
-            },
-            NetworkingConfig = new NetworkingConfig
-            {
-                EndpointsConfig = new Dictionary<string, EndpointSettings> { [run.Network] = new() { Aliases = ["db"] } },
-            },
-        }, ct);
-        await docker.Containers.StartContainerAsync(run.Database, new ContainerStartParameters(), ct);
+            await StartDatabaseAsync(run, password, labels, ct);
+        }
 
-        // c) The sandbox container: created, not started, from the configured image only.
-        var env = new List<string> { $"ConnectionStrings__Payments=Host=db;Port=5432;Database=payments;Username=postgres;Password={password}" };
+        // c) The sandbox container: created, not started.
+        var env = new List<string> { $"SANDBOX_PROJECT_DIR={project.Path}" };
+        if (project.DatabaseConnectionName is { } connectionName)
+        {
+            env.Add($"ConnectionStrings__{connectionName}=Host=db;Port=5432;Database={DatabaseName};Username=postgres;Password={password}");
+            env.Add($"DATABASE_URL=postgresql://postgres:{password}@db:5432/{DatabaseName}");
+        }
+
         if (request.TestFilter is { Length: > 0 } filter)
         {
             env.Add($"SANDBOX_TEST_FILTER={filter}");
@@ -151,7 +175,7 @@ public sealed partial class DockerSandboxRunner(
         await docker.Containers.CreateContainerAsync(new CreateContainerParameters
         {
             Name = run.Sandbox,
-            Image = options.Value.Image,
+            Image = project.SandboxImage!, // WhyNotRunnable refused anything but a local sandbox image
             User = SandboxUser,
             Env = env,
             Labels = labels,
@@ -163,9 +187,9 @@ public sealed partial class DockerSandboxRunner(
                 ReadonlyRootfs = true,
                 Tmpfs = new Dictionary<string, string> { ["/tmp"] = "rw,size=512m,mode=1777" },
                 Mounts = [new Mount { Type = "volume", Source = run.Volume, Target = WorkDir }],
-                Memory = MemoryBytes,
-                MemorySwap = MemoryBytes,
-                NanoCPUs = NanoCpus,
+                Memory = options.Value.MemoryMb * BytesPerMb,
+                MemorySwap = options.Value.MemoryMb * BytesPerMb,
+                NanoCPUs = (long)(options.Value.Cpus * NanosPerCpu),
                 PidsLimit = PidsLimit,
                 CapDrop = ["ALL"],
                 SecurityOpt = ["no-new-privileges"],
@@ -174,16 +198,19 @@ public sealed partial class DockerSandboxRunner(
             },
         }, ct);
 
-        await WaitForDatabaseAsync(run, ct);
+        if (project.DatabaseConnectionName is not null)
+        {
+            await WaitForDatabaseAsync(run, ct);
+        }
 
         // d) Upload the patched project as a tar stream (no bind mount: paths would refer to the Docker host).
-        await using (var tar = await BuildTarAsync(source, ct))
+        await using (var tar = await BuildTarAsync(source, project.Path, ct))
         {
             await docker.Containers.ExtractArchiveToContainerAsync(run.Sandbox, new CopyToContainerParameters { Path = WorkDir }, tar, ct);
         }
 
         // e) Start and wait, bounded by the request timeout.
-        var timeout = request.Timeout > TimeSpan.Zero ? request.Timeout : DefaultTimeout;
+        var timeout = TimeoutFor(request.Timeout, options.Value);
         logger.LogInformation("Sandbox run {RunId} starting (timeout {TimeoutSeconds} s)", run.Id, timeout.TotalSeconds);
         await docker.Containers.StartContainerAsync(run.Sandbox, new ContainerStartParameters(), ct);
         if (RunStarted is { } started)
@@ -242,6 +269,39 @@ public sealed partial class DockerSandboxRunner(
         return Result(ValidationOutcome.Failed, summary, $"{logs}\nsandbox: {build}", sw);
     }
 
+    private async Task StartDatabaseAsync(RunNames run, string password, Dictionary<string, string> labels, CancellationToken ct)
+    {
+        await docker.Containers.CreateContainerAsync(new CreateContainerParameters
+        {
+            Name = run.Database,
+            Image = options.Value.DatabaseImage,
+            Env = [$"POSTGRES_PASSWORD={password}", $"POSTGRES_DB={DatabaseName}"],
+            Labels = labels,
+            Healthcheck = new HealthcheckConfig
+            {
+                // TCP, not the unix socket: the entrypoint's temporary init server only listens on the socket.
+                Test = ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", DatabaseName],
+                Interval = DatabaseCheckInterval,
+                Timeout = DatabaseCheckTimeout,
+                Retries = DatabaseCheckRetries,
+            },
+            HostConfig = new HostConfig
+            {
+                NetworkMode = run.Network,
+                Tmpfs = new Dictionary<string, string> { ["/var/lib/postgresql/data"] = "rw,size=256m" },
+                Memory = DatabaseMemoryBytes,
+                NanoCPUs = DatabaseNanoCpus,
+                PidsLimit = DatabasePidsLimit,
+                SecurityOpt = ["no-new-privileges"],
+            },
+            NetworkingConfig = new NetworkingConfig
+            {
+                EndpointsConfig = new Dictionary<string, EndpointSettings> { [run.Network] = new() { Aliases = ["db"] } },
+            },
+        }, ct);
+        await docker.Containers.StartContainerAsync(run.Database, new ContainerStartParameters(), ct);
+    }
+
     private async Task WaitForDatabaseAsync(RunNames run, CancellationToken ct)
     {
         var until = Stopwatch.StartNew();
@@ -259,22 +319,23 @@ public sealed partial class DockerSandboxRunner(
                 throw new TimeoutException($"the sandbox database stopped (exit {inspect.State.ExitCode})");
             }
 
-            await Task.Delay(500, ct);
+            await Task.Delay(DatabaseReadyPoll, ct);
         }
 
         throw new TimeoutException($"the sandbox database was not ready after {options.Value.DatabaseReadyTimeout.TotalSeconds:0} s");
     }
 
-    /// <summary>A tar of the project folder, owned by the sandbox user, under demo/PaymentsApi/.</summary>
-    private static async Task<Stream> BuildTarAsync(string source, CancellationToken ct)
+    /// <summary>A tar of the project folder, owned by the sandbox user, under its own repository path.</summary>
+    private static async Task<Stream> BuildTarAsync(string source, string projectPath, CancellationToken ct)
     {
-        var file = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
+        var file = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, CopyBufferBytes, FileOptions.DeleteOnClose);
         try
         {
             long total = 0;
             await using (var writer = new TarWriter(file, TarEntryFormat.Pax, leaveOpen: true))
             {
-                var parts = ProjectDir.Split('/');
+                var prefix = projectPath == CodeProject.Root ? string.Empty : projectPath + "/";
+                var parts = prefix.Split('/', StringSplitOptions.RemoveEmptyEntries);
                 for (var i = 1; i <= parts.Length; i++)
                 {
                     await writer.WriteEntryAsync(Entry(TarEntryType.Directory, string.Join('/', parts[..i]) + "/"), ct);
@@ -282,7 +343,7 @@ public sealed partial class DockerSandboxRunner(
 
                 foreach (var (path, isDir) in Walk(source))
                 {
-                    var name = ProjectDir + "/" + Path.GetRelativePath(source, path).Replace('\\', '/');
+                    var name = prefix + Path.GetRelativePath(source, path).Replace('\\', '/');
                     if (isDir)
                     {
                         await writer.WriteEntryAsync(Entry(TarEntryType.Directory, name + "/"), ct);
@@ -348,7 +409,7 @@ public sealed partial class DockerSandboxRunner(
                     yield return (d.FullName, true);
                     stack.Push(d.FullName);
                 }
-                else
+                else if (entry.Name != ".git") // a worktree's .git is a file that names a folder on this host
                 {
                     yield return (entry.FullName, false);
                 }
@@ -364,7 +425,7 @@ public sealed partial class DockerSandboxRunner(
             ShowStderr = true,
         }, ct);
 
-        var buffer = new byte[81920];
+        var buffer = new byte[CopyBufferBytes];
         using var output = new MemoryStream();
         var truncated = false;
         while (true)
@@ -421,7 +482,7 @@ public sealed partial class DockerSandboxRunner(
         using var buffered = new MemoryStream();
         await using (archive.Stream)
         {
-            var chunk = new byte[81920];
+            var chunk = new byte[CopyBufferBytes];
             int n;
             while ((n = await archive.Stream.ReadAsync(chunk, ct)) > 0)
             {
@@ -486,7 +547,7 @@ public sealed partial class DockerSandboxRunner(
     /// <summary>g) Removes both containers, the volume and the network, even after cancellation.</summary>
     private async Task CleanupAsync(RunNames run)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var cts = new CancellationTokenSource(CleanupTimeout);
         foreach (var container in (string[])[run.Sandbox, run.Database])
         {
             await QuietlyAsync(() => docker.Containers.RemoveContainerAsync(container, new ContainerRemoveParameters { Force = true, RemoveVolumes = true }, cts.Token), container);
@@ -524,6 +585,12 @@ public sealed partial class DockerSandboxRunner(
 
     [GeneratedRegex(@"^[A-Za-z0-9_.=~!&|() ]{1,512}$")]
     private static partial Regex FilterPattern();
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,59}\z")]
+    private static partial Regex ConnectionNamePattern();
+
+    /// <summary>True for a ConnectionStrings name: it becomes part of an environment variable's name.</summary>
+    public static bool IsConnectionName(string? name) => name is not null && ConnectionNamePattern().IsMatch(name);
 
     [GeneratedRegex(@"error (CS|MSB|NU)\d{4}|Build FAILED", RegexOptions.CultureInvariant)]
     private static partial Regex BuildError();

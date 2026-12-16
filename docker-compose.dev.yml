@@ -30,10 +30,10 @@ services:
     volumes:
       - ./deploy/otel-collector.yaml:/etc/otelcol/config.yaml:ro
     ports:
-      - "4317:4317"
-      - "4318:4318"
-      - "8889:8889"
-      - "13133:13133"
+      - "${OTLP_GRPC_PORT:-4317}:4317"
+      - "${OTLP_HTTP_PORT:-4318}:4318"
+      - "${COLLECTOR_METRICS_PORT:-8889}:8889"
+      - "${COLLECTOR_HEALTH_PORT:-13133}:13133"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # The contrib image is distroless (no shell, no curl), so Docker cannot run a probe inside it.
@@ -51,7 +51,7 @@ services:
     volumes:
       - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "127.0.0.1:9090:9090" # admin API enabled: localhost only
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090" # admin API enabled: localhost only
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -72,7 +72,7 @@ services:
       - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "3000:3000"
+      - "${GRAFANA_PORT:-3000}:3000"
     depends_on:
       - prometheus
 

@@ -21,7 +21,6 @@ public sealed class AgentRegistrationTests
     {
         var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Sentinel:Adapters:Orchestrator"] = "Real",
             ["Sentinel:Adapters:Verifier"] = "Real",
         }.Concat(settings).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.Last().Value)).Build();
 
@@ -40,10 +39,11 @@ public sealed class AgentRegistrationTests
         {
             svc.AddSingleton(Substitute.For<IIncidentLocator>());
             svc.AddSingleton(Substitute.For<IDeploymentCatalog>());
+            svc.AddSingleton(Substitute.For<IServiceDirectory>());
         }
 
         svc.AddSentinelOrchestration(cfg);
-        return svc.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        return svc.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = withPlatform });
     }
 
     [Fact]
@@ -88,11 +88,11 @@ public sealed class AgentRegistrationTests
 
     [Fact]
     [Trait("Id", "AI-R05")]
-    public async Task WithoutPlatformPorts_UnwiredDefaultsFailClearly()
+    public void WithoutPlatformPorts_OrchestratorNamesTheMissingPort()
     {
         using var sp = Build([], withPlatform: false);
-        var ex = await Should.ThrowAsync<InvalidOperationException>(() => sp.GetRequiredService<IIncidentLocator>().FindIncidentIdByRemediationAsync(Guid.NewGuid(), CancellationToken.None));
-        ex.Message.ShouldContain("register");
+        using var scope = sp.CreateScope();
+        Should.Throw<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<IOrchestrator>()).Message.ShouldContain("Sentinel.Application.Orchestration.I");
     }
 
     [Fact]

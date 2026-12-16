@@ -99,12 +99,14 @@ public sealed class UnifiedDiffTests
 [Trait("Category", "Agent")]
 public sealed class PatchPolicyTests
 {
+    private static readonly IReadOnlyList<string> PaymentsRoots = new Sentinel.Contracts.CodeProject("demo/PaymentsApi", ["src", "tests"]).AllowedRoots;
+
     [Theory]
     [Trait("Id", "AI-P10")]
     [InlineData("demo/PaymentsApi/src/Services/PaymentProcessor.cs")]
     [InlineData("demo/PaymentsApi/tests/PaymentsApi.Tests/PaymentTests.cs")]
     [InlineData("demo/PaymentsApi/src/appsettings.json")]
-    public void AllowedPaths(string path) => PatchPolicy.IsAllowedPath(path).ShouldBeTrue();
+    public void AllowedPaths(string path) => PatchPolicy.IsAllowedPath(path, PaymentsRoots).ShouldBeTrue();
 
     [Theory]
     [Trait("Id", "AI-P11")]
@@ -134,7 +136,7 @@ public sealed class PatchPolicyTests
     [InlineData("demo/PaymentsApi/src/A\u0000.cs")]
     [InlineData("demo/PaymentsApi/src/My File.cs")]
     [InlineData("demo/PaymentsApi/src/A.cs\t")]
-    public void RejectedPaths(string? path) => PatchPolicy.IsAllowedPath(path).ShouldBeFalse();
+    public void RejectedPaths(string? path) => PatchPolicy.IsAllowedPath(path, PaymentsRoots).ShouldBeFalse();
 
     [Fact]
     [Trait("Id", "AI-P11b")]
@@ -142,7 +144,7 @@ public sealed class PatchPolicyTests
     {
         var verdict = PatchPolicy.Evaluate(
             "--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1 +1 @@\n-a\n+b\n" +
-            "diff --git a/.github/workflows/evil.yml b/.github/workflows/evil.yml\nnew file mode 100644\nindex 0000000..e69de29\n");
+            "diff --git a/.github/workflows/evil.yml b/.github/workflows/evil.yml\nnew file mode 100644\nindex 0000000..e69de29\n", PaymentsRoots);
         verdict.IsAllowed.ShouldBeFalse();
         verdict.Diff.Files.ShouldContain(".github/workflows/evil.yml");
     }
@@ -152,7 +154,7 @@ public sealed class PatchPolicyTests
     public void Evaluate_OverLineLimit_IsRejected()
     {
         var body = string.Concat(Enumerable.Range(0, 101).Select(i => $"-a{i}\n+b{i}\n"));
-        var verdict = PatchPolicy.Evaluate($"--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1,101 +1,101 @@\n{body}");
+        var verdict = PatchPolicy.Evaluate($"--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1,101 +1,101 @@\n{body}", PaymentsRoots);
         verdict.IsAllowed.ShouldBeFalse();
         verdict.Reasons.ShouldContain(r => r.Contains("limit"));
     }
@@ -162,7 +164,7 @@ public sealed class PatchPolicyTests
     public void Evaluate_ExactlyAtLineLimit_IsAllowed()
     {
         var body = string.Concat(Enumerable.Range(0, 100).Select(i => $"-a{i}\n+b{i}\n"));
-        PatchPolicy.Evaluate($"--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1,100 +1,100 @@\n{body}").IsAllowed.ShouldBeTrue();
+        PatchPolicy.Evaluate($"--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1,100 +1,100 @@\n{body}", PaymentsRoots).IsAllowed.ShouldBeTrue();
     }
 
     [Fact]
@@ -171,7 +173,7 @@ public sealed class PatchPolicyTests
     {
         PatchPolicy.Evaluate(
             "--- a/demo/PaymentsApi/src/A.cs\n+++ b/demo/PaymentsApi/src/A.cs\n@@ -1 +1 @@\n-a\n+b\n" +
-            "--- a/demo/PaymentsApi/src/A.csproj\n+++ b/demo/PaymentsApi/src/A.csproj\n@@ -1 +1 @@\n-a\n+b\n").IsAllowed.ShouldBeFalse();
+            "--- a/demo/PaymentsApi/src/A.csproj\n+++ b/demo/PaymentsApi/src/A.csproj\n@@ -1 +1 @@\n-a\n+b\n", PaymentsRoots).IsAllowed.ShouldBeFalse();
     }
 }
 

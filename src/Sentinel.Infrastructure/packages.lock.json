@@ -263,6 +263,13 @@
         "resolved": "11.0.0",
         "contentHash": "+boRR9uSKiIPtFeRLGwO5xylhDF80xpwM+dmk5jgIqqeUKLbujGkGICMTKqQrBzKO6fIp8BU8DV6YZkQukqo3A=="
       },
+      "sentinel.application": {
+        "type": "Project",
+        "dependencies": {
+          "Sentinel.Contracts": "[1.0.0, )",
+          "Sentinel.Domain": "[1.0.0, )"
+        }
+      },
       "sentinel.contracts": {
         "type": "Project",
         "dependencies": {

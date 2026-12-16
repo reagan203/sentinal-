@@ -74,7 +74,7 @@ Invoke-Step "Production ($Tag / $Version)" { & (Join-Path $Root 'deploy/deploy.p
 if (-not $SkipSentinel) {
     $env:SENTINEL_GIT_SHA = (git -C $Root rev-parse --short HEAD)
     $sentinel = @('compose', '-f', (Join-Path $Root 'deploy/compose.sentinel.yml'), '--env-file', $EnvPath)
-    Invoke-Step 'Sentinel (migrate, seed, api, worker)' { docker @sentinel up -d --build --wait sentinel-api sentinel-worker sentinel-seed }
+    Invoke-Step 'Sentinel (migrate, seed, api, worker, web)' { docker @sentinel up -d --build --wait sentinel-api sentinel-worker sentinel-seed sentinel-web }
 }
 
 Invoke-Step 'Smoke: staging' { & (Join-Path $Root 'deploy/smoke.ps1') staging }

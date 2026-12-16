@@ -313,3 +313,24 @@ Or run a single script without changing the policy: `powershell -ExecutionPolicy
 - At checkpoint C3, if coverage on Application and Agents is at least 70%, set the repo variable
   `COVERAGE_ENFORCE=true` (Settings → Secrets and variables → Actions → Variables).
 - After the event: rotate the tokens listed in docs/security.md.
+
+## 14. The live checks (one command each)
+
+Everything else is tested with recorded AI answers and a simulated GitHub. These three need your accounts. Start with
+the first command: it changes nothing and lists what is missing, by name only.
+
+```powershell
+.\scripts\live-check.ps1           # what is ready and what is missing
+.\scripts\live-check.ps1 model     # INC-1042 against the live model, 3 runs (uses paid tokens; -ModelRuns 10 for AI-T60)
+.\scripts\live-check.ps1 github    # opens a real PR with the App, checks it, closes it and deletes its branch
+.\scripts\live-check.ps1 deploy    # runs payments-cd on main; production waits for your approval in GitHub
+```
+
+| Check | Needs |
+|---|---|
+| `model` | `SENTINEL_LLM_PROVIDER` and that vendor's key in `.env` |
+| `github` | the GitHub App of section 7 |
+| `deploy` | the `SENTINEL_TOKEN` secrets of section 4, the runner of section 5, and Sentinel running at `SENTINEL_URL` |
+
+A check with missing settings is not run and ends with an error, so a pass always means it really ran. In Bash:
+`./scripts/live-check.sh` with the same words.

@@ -1,6 +1,5 @@
 import {
   ApiError,
-  clearTokenProvider,
   customFetch,
   getApiBaseUrl,
   setTokenProvider,
@@ -42,12 +41,17 @@ async function expectApiError(promise: Promise<unknown>): Promise<ApiError> {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
-  clearTokenProvider()
+  setTokenProvider({ getToken: () => null })
 })
 
 describe('getApiBaseUrl', () => {
   it('defaults to the contract development server when unset', () => {
     expect(getApiBaseUrl()).toBe('http://localhost:8080/api/v1')
+  })
+
+  it('calls its own origin in a production build, so one image runs on any host', () => {
+    vi.stubEnv('PROD', true)
+    expect(getApiBaseUrl()).toBe('/api/v1')
   })
 
   it('honours VITE_API_BASE_URL and trims a trailing slash', () => {
@@ -197,7 +201,7 @@ describe('customFetch error handling (RFC 9457)', () => {
     const error = await expectApiError(customFetch('/incidents'))
 
     expect(error.status).toBe(500)
-    expect(error.isServerError).toBe(true)
+    expect(error.isClientError).toBe(false)
     expect(error.message).toBe('upstream exploded')
     expect(error.problem).toBeUndefined()
   })

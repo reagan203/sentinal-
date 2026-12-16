@@ -10,15 +10,54 @@ import * as zod from 'zod';
 export const createServiceRequestNameMin = 1;
 export const createServiceRequestNameMax = 100;
 
+export const createServiceRequestLanguageMin = 1;
+export const createServiceRequestLanguageMax = 50;
+
+export const createServiceRequestDeliveryCodePathMax = 200;
+
+
+export const createServiceRequestDeliveryCodePathRegExp = new RegExp('^\\s*(\\.|[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)?\\s*$');
+export const createServiceRequestDeliveryPatchFoldersItemMax = 200;
+
+
+export const createServiceRequestDeliveryPatchFoldersItemRegExp = new RegExp('^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$');
+export const createServiceRequestDeliveryPatchFoldersMax = 10;
+
+export const createServiceRequestDeliverySandboxImageMax = 200;
+
+
+export const createServiceRequestDeliverySandboxImageRegExp = new RegExp('^\\s*(sentinel-sandbox-[a-z0-9][a-z0-9._-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?)?\\s*$');
+export const createServiceRequestDeliveryDatabaseConnectionNameMax = 60;
+
+
+export const createServiceRequestDeliveryDatabaseConnectionNameRegExp = new RegExp('^\\s*([A-Za-z][A-Za-z0-9_]*)?\\s*$');
+export const createServiceRequestDeliveryCiWorkflowMax = 100;
+
+export const createServiceRequestDeliveryCdWorkflowMax = 100;
+
+export const createServiceRequestDeliveryRollbackWorkflowMax = 100;
+
+
+export const createServiceRequestDeliveryRollbackWorkflowRegExp = new RegExp('^\\s*([A-Za-z0-9_][A-Za-z0-9_.-]*\\.ya?ml)?\\s*$');
 
 export const CreateServiceRequest = zod.object({
   "name": zod.string().min(createServiceRequestNameMin).max(createServiceRequestNameMax),
-  "language": zod.string(),
+  "language": zod.string().min(createServiceRequestLanguageMin).max(createServiceRequestLanguageMax),
+  "repositoryId": zod.uuid().nullish(),
   "environments": zod.array(zod.object({
   "name": zod.enum(['staging', 'production']),
   "baseUrl": zod.url(),
   "requiresApproval": zod.boolean()
-}))
+})),
+  "delivery": zod.object({
+  "codePath": zod.string().max(createServiceRequestDeliveryCodePathMax).regex(createServiceRequestDeliveryCodePathRegExp).nullish().describe('A folder inside the repository, or "." for its root.'),
+  "patchFolders": zod.array(zod.string().max(createServiceRequestDeliveryPatchFoldersItemMax).regex(createServiceRequestDeliveryPatchFoldersItemRegExp)).max(createServiceRequestDeliveryPatchFoldersMax).optional().describe('Folders below codePath a fix may change.'),
+  "sandboxImage": zod.string().max(createServiceRequestDeliverySandboxImageMax).regex(createServiceRequestDeliverySandboxImageRegExp).nullish().describe('A local image built with scripts/build-sandbox-image, named sentinel-sandbox-*.'),
+  "databaseConnectionName": zod.string().max(createServiceRequestDeliveryDatabaseConnectionNameMax).regex(createServiceRequestDeliveryDatabaseConnectionNameRegExp).nullish().describe('Connection string name of the throwaway test database.'),
+  "ciWorkflow": zod.string().max(createServiceRequestDeliveryCiWorkflowMax).nullish().describe('Workflow name.'),
+  "cdWorkflow": zod.string().max(createServiceRequestDeliveryCdWorkflowMax).nullish().describe('Workflow name; not the same as ciWorkflow.'),
+  "rollbackWorkflow": zod.string().max(createServiceRequestDeliveryRollbackWorkflowMax).regex(createServiceRequestDeliveryRollbackWorkflowRegExp).nullish().describe('Workflow file name.')
+}).optional().describe('Sent as a whole: a field that is left out or empty is cleared.')
 })
 
 export type CreateServiceRequest = zod.input<typeof CreateServiceRequest>;

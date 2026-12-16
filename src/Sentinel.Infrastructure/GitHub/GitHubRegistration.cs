@@ -8,6 +8,8 @@ namespace Sentinel.Infrastructure.GitHub;
 
 public static class GitHubRegistration
 {
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// GitHub identity: options from SENTINEL_GITHUB_*, the token provider, and the REST client. The token provider is
     /// also the git workspace's token source; without credentials it answers null, which is anonymous access.
@@ -15,8 +17,8 @@ public static class GitHubRegistration
     public static IServiceCollection AddSentinelGitHubAccess(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<GitHubOptions>().Configure(o => GitHubOptions.Configure(o, configuration));
-        services.AddHttpClient(GitHubApiClient.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
-        services.AddHttpClient(GitHubTokenProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddHttpClient(GitHubApiClient.HttpClientName, c => c.Timeout = RequestTimeout);
+        services.AddHttpClient(GitHubTokenProvider.HttpClientName, c => c.Timeout = RequestTimeout);
         services.TryAddSingleton<GitHubTokenProvider>();
         services.TryAddSingleton<IGitAccessTokenSource>(sp => sp.GetRequiredService<GitHubTokenProvider>());
         services.TryAddSingleton<GitHubApiClient>();

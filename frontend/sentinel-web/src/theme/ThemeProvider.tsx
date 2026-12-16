@@ -16,13 +16,15 @@ const CLOCK_CHECK_MS = 60_000
 /** How long colour transitions stay enabled after a theme change (a little over the 200 ms fade). */
 const SHIFT_HANDOVER_MS = 300
 
+const systemClock = () => new Date()
+
 interface ThemeProviderProps {
   children: ReactNode
-  /** Clock source (tests). */
+  /** Clock source (tests). Must be a stable function. */
   now?: () => Date
 }
 
-export function ThemeProvider({ children, now = () => new Date() }: ThemeProviderProps) {
+export function ThemeProvider({ children, now = systemClock }: ThemeProviderProps) {
   const [mode, setModeState] = useState<ShiftMode>(readStoredMode)
   const [palette, setPaletteState] = useState<PaletteId>(readStoredPalette)
   const [clockShift, setClockShift] = useState<Shift>(() => shiftAt(now()))
@@ -33,9 +35,7 @@ export function ThemeProvider({ children, now = () => new Date() }: ThemeProvide
     check()
     const timer = window.setInterval(check, CLOCK_CHECK_MS)
     return () => window.clearInterval(timer)
-    // `now` is a clock source, not reactive state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode])
+  }, [mode, now])
 
   const shift: Shift = mode === 'auto' ? clockShift : mode
 

@@ -1,8 +1,8 @@
 # Builds the sandbox image (PL-17, deep-end S1). PowerShell twin of scripts/build-sandbox-image.sh.
-# Copies ONLY the restore inputs of the PaymentsApi (solutions, project files, Directory.*.props, global.json,
-# packages.lock.json) into a temporary build context, restores them inside the image, and tags the image
+# Copies ONLY the restore inputs of one .NET service (default: PaymentsApi): solutions, project files, Directory.*.props, global.json,
+# packages.lock.json; into a temporary build context, restores them inside the image, and tags the image
 # <repository>:<hash of those inputs> plus <repository>:current. Writes the tag to deploy/sandbox/current-tag.txt.
-# Run it again whenever a PaymentsApi package or lock file changes.
+# Run it again whenever a package or lock file of that service changes. Name the image on Services > Fix settings.
 #   .\scripts\build-sandbox-image.ps1
 #   .\scripts\build-sandbox-image.ps1 -Source tests\fixtures\sandbox-payments\demo\PaymentsApi -Repository sentinel-sandbox-fixture
 [CmdletBinding()]

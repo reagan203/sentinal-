@@ -7,7 +7,7 @@ using Sentinel.Infrastructure.Persistence;
 namespace Sentinel.Infrastructure.Deployments;
 
 /// <summary>
-/// The Fake IDeploymentVerifier for running hosts (Sentinel:Adapters:Verifier = Fake) until Dev 2's AI-12 lands.
+/// The Fake IDeploymentVerifier for running hosts (Sentinel:Adapters:Verifier = Fake), for when there is no deployed service to measure.
 /// Reads the deployment from the database: Pending for Sentinel:FakeVerifier:PendingSeconds after it was reported, then
 /// Sentinel:FakeVerifier:Result with simulated numbers that match the verdict. Reasons start with "[simulated]".
 /// </summary>

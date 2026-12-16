@@ -78,7 +78,7 @@ listens to every instrument and fails on an undeclared label key or an id value.
 | `sentinel_job_duration_seconds` | histogram | `kind` | `JobRunner` on completion |
 | `sentinel_webhook_deliveries_total` | counter | `result`: accepted, duplicate, bad_signature | webhook controller (API) |
 | `sentinel_sandbox_runs_total` | counter | `outcome`: Passed, Failed, Inconclusive | `DockerSandboxRunner` (worker) |
-| `sentinel_gate_verdicts_total` | counter | `result`: Passed, Failed, ... | `DeploymentService` when a verdict is first stored |
+| `sentinel_gate_verdicts_total` | counter | `result`: Passed, Failed, ... | `DeploymentVerdicts` when a verdict is first stored |
 | `sentinel_events_published_total` | counter | `type`: incident event type | `PersistingEventPublisher` |
 
 The gauges read in-memory values. The observable callbacks never query the database (deep-end T11): the refresher

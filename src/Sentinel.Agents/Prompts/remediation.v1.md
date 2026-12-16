@@ -22,7 +22,7 @@ Your task: Generate a minimal unified diff (git diff format) that fixes the root
 
 STRICT RULES:
 1. Only touch files under {{ALLOWED_ROOTS}}
-2. Never touch *.csproj, *.props, *.targets, *.sln, packages.lock.json, NuGet.Config, global.json
+2. Never touch build, package or lock files (*.csproj, *.props, *.targets, *.sln, packages.lock.json, NuGet.Config, global.json, package.json, pom.xml, go.mod, requirements.txt and the like)
 3. Change at most {{MAX_LINES}} lines in total
 4. Never add symlinks, submodules, renames, mode changes or binary patches
 5. Never use '..' or absolute paths

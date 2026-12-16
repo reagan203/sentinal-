@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -27,7 +28,7 @@ public sealed class GitHubOptions
     public string Repository { get; set; } = string.Empty;
 
     /// <summary>Branch fix PRs target and workflows are dispatched on.</summary>
-    public string BaseBranch { get; set; } = "main";
+    public string BaseBranch { get; set; } = Domain.Entities.Repository.UsualBranch;
 
     public string AppId { get; set; } = string.Empty;
 
@@ -67,6 +68,9 @@ public sealed class GitHubTokenProvider(IOptions<GitHubOptions> options, IHttpCl
 {
     public const string HttpClientName = "github-auth";
 
+    /// <summary>A token is replaced this long before it expires, so none runs out in the middle of a job.</summary>
+    private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(5);
+
     private readonly SemaphoreSlim _lock = new(1, 1);
     private (string Token, DateTimeOffset ExpiresAt)? _cached;
 
@@ -86,7 +90,7 @@ public sealed class GitHubTokenProvider(IOptions<GitHubOptions> options, IHttpCl
         await _lock.WaitAsync(ct);
         try
         {
-            if (_cached is { } c && c.ExpiresAt - TimeSpan.FromMinutes(5) > clock.UtcNow)
+            if (_cached is { } c && c.ExpiresAt - RenewBefore > clock.UtcNow)
             {
                 return c.Token;
             }
@@ -132,6 +136,9 @@ public sealed class GitHubApiException(HttpStatusCode status, string message) : 
 public sealed class GitHubApiClient(IHttpClientFactory httpFactory, GitHubTokenProvider tokens, IOptions<GitHubOptions> options)
 {
     public const string HttpClientName = "github";
+
+    /// <summary>GitHub's error text, as far as it is logged and kept on a job.</summary>
+    private const int MaxErrorLength = 300;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -277,6 +284,6 @@ public sealed class GitHubApiClient(IHttpClientFactory httpFactory, GitHubTokenP
         }
 
         throw new GitHubApiException(response.StatusCode,
-            $"GitHub {(int)response.StatusCode} on {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath}: {(message.Length > 300 ? message[..300] : message)}");
+            $"GitHub {(int)response.StatusCode} on {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath}: {message.Truncate(MaxErrorLength)}");
     }
 }

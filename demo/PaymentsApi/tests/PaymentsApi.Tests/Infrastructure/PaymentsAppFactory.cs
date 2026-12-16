@@ -38,6 +38,8 @@ public sealed class PaymentsAppFactory(string connectionString, IReadOnlyDiction
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Payments", connectionString);
         builder.UseSetting("PAYMENTS_STARTUP_DB_WAIT_SECONDS", "5");
+        // Tests say when they want the leak; the default is on while a demo rehearsal is shipped (bug.patch).
+        builder.UseSetting("PAYMENTS_LEAK_CONNECTIONS", "false");
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
             builder.UseSetting(key, value);

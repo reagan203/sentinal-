@@ -7,6 +7,7 @@ import { ApiError, ResponseValidationError } from '@/api/http'
 import { useAuth } from '@/auth/auth-context'
 import { returnPath } from '@/auth/return-path'
 import { Button } from '@/components/ui/button'
+import { fieldErrorsOf } from '@/lib/api-error'
 import { PasswordInput } from '@/components/ui/password-input'
 import { Toast } from '@/components/ui/toast'
 import { AuthShell, authInputClass, FormAlert } from './AuthShell'
@@ -32,21 +33,12 @@ function validate(values: Record<Field, string>): FieldErrors {
   return errors
 }
 
-/** Maps a 400 problem's `errors` (keys may be camel or Pascal case) onto the form fields. */
-function serverFieldErrors(error: ApiError): FieldErrors {
-  const errors: FieldErrors = {}
-  for (const [key, messages] of Object.entries(error.fieldErrors ?? {})) {
-    const field = FIELDS.find((f) => f === key.toLowerCase())
-    if (field && messages.length > 0) errors[field] = messages.join(' ')
-  }
-  return errors
-}
-
 function formMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.isUnauthorized) return 'Invalid email or password.'
+    if (error.isForbidden) return error.problem?.detail ?? 'This account cannot sign in. Ask an Approver.'
     if (error.isRateLimited) return 'Too many sign-in attempts. Wait a minute and try again.'
-    if (error.status === 400) return error.problem?.detail ?? 'Check the highlighted fields.'
+    if (error.isInvalid) return error.problem?.detail ?? 'Check the highlighted fields.'
     const detail = error.problem?.detail?.trim()
     return `Sign-in failed because of a server error.${detail ? ` ${detail}` : ''} Try again shortly.`
   }
@@ -74,9 +66,7 @@ export default function LoginPage() {
       navigate(returnPath(location.state), { replace: true })
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 400) {
-        setFieldErrors(serverFieldErrors(error))
-      }
+      setFieldErrors(fieldErrorsOf(error, FIELDS))
       // Never keep a rejected password in the form, and never leave it on show.
       setValues((current) => ({ ...current, password: '' }))
       setShowPassword(false)

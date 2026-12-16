@@ -28,6 +28,48 @@ public sealed class DockerSandboxRunnerTests
     }
 
     [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Run_ServiceInAnotherFolder_ItsOwnCodeIsBuiltAndTested()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var env = await SandboxTestEnvironment.MovedToAsync(await SandboxTestEnvironment.EnsureAsync(), "services/orders");
+        using var docker = SandboxTestEnvironment.CreateDockerClient();
+        var sut = SandboxTestEnvironment.CreateRunner(env, docker);
+        var orders = SandboxTestEnvironment.Project with { Path = "services/orders" };
+
+        var good = await sut.RunAsync(SandboxTestEnvironment.Request(env, env.GoodDiff) with { Project = orders }, ct);
+        var wrong = await sut.RunAsync(SandboxTestEnvironment.Request(env, env.WrongDiff) with { Project = orders }, ct);
+
+        good.Outcome.ShouldBe(ValidationOutcome.Passed, good.Logs);
+        good.Passed.ShouldBeGreaterThan(0);
+        wrong.Outcome.ShouldBe(ValidationOutcome.Failed, wrong.Logs);
+        wrong.FailedTests.ShouldBe([ScriptedSandboxRunner.RegressionTest]);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Run_NoProjectOrUnusableImage_NeverStartsAContainer()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var env = await SandboxTestEnvironment.EnsureAsync();
+        using var docker = SandboxTestEnvironment.CreateDockerClient();
+        var sut = SandboxTestEnvironment.CreateRunner(env, docker);
+        var started = false;
+        sut.RunStarted = _ => { started = true; return Task.CompletedTask; };
+        var request = SandboxTestEnvironment.Request(env, env.GoodDiff);
+
+        var none = await sut.RunAsync(request with { Project = null }, ct);
+        var foreign = await sut.RunAsync(request with { Project = SandboxTestEnvironment.Project with { SandboxImage = "postgres:16-alpine" } }, ct);
+        var otherFolder = await sut.RunAsync(request with { Project = SandboxTestEnvironment.Project with { PatchFolders = ["tests"] } }, ct);
+
+        none.Outcome.ShouldNotBe(ValidationOutcome.Passed);
+        foreign.Logs.ShouldContain("not a local sentinel-sandbox-* image");
+        otherFolder.Outcome.ShouldBe(ValidationOutcome.Failed);
+        otherFolder.Logs.ShouldContain("patch rejected");
+        started.ShouldBeFalse();
+    }
+
+    [Fact]
     [Trait("Id", "PL-T31")]
     public async Task Run_WrongFix_FailedWithRegressionTestName()
     {

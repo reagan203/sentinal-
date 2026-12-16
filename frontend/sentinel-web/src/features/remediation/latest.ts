@@ -1,13 +1,13 @@
 import { getIncidentRemediations, listIncidents } from '@/api/generated/incidents/incidents'
 import type { Remediation } from '@/api/generated/model'
-import { isActive } from '@/lib/incident-state'
+import { isActive, LATEST_SEARCH_INCIDENTS } from '@/lib/incident-state'
 
-/** How many of the newest incidents the sidebar link looks through for a fix. */
-export const LATEST_SEARCH_INCIDENTS = 20
-
-/** The fix to show for one incident: its highest attempt (the only one that can still be decided). */
+/**
+ * The fix to show for one incident: its highest attempt (the only one that can still be decided).
+ * Rollbacks are remediations too, but they have no diff or sandbox run; Deployments shows those.
+ */
 export function latestRemediation(remediations: readonly Remediation[]): Remediation | undefined {
-  return remediations.reduce<Remediation | undefined>((best, candidate) => {
+  return remediations.filter((r) => r.kind === 'CodePatch').reduce<Remediation | undefined>((best, candidate) => {
     if (!best || candidate.attempt > best.attempt) return candidate
     return candidate.attempt === best.attempt && candidate.createdAt > best.createdAt ? candidate : best
   }, undefined)

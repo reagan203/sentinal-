@@ -21,8 +21,8 @@ All commands are PowerShell from the repo root.
    ```powershell
    docker compose -f docker-compose.dev.yml --env-file .env up -d --wait postgres prometheus otel-collector
    $env:SENTINEL_GIT_SHA = git rev-parse --short HEAD
-   docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.gemini-model.yml --env-file .env up -d --build sentinel-api sentinel-worker sentinel-seed
-   .\scripts\demo-reset.ps1 -SkipGitHub -SkipDeploy     # clean slate; ignore the final sandbox-image error
+   docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml --env-file .env up -d --build sentinel-api sentinel-worker sentinel-seed
+   .\scripts\demo-reset.ps1 -SkipGitHub -SkipDeploy     # clean slate
    ```
 3. Make the seeded password available to Playwright in this terminal only:
    ```powershell
@@ -41,7 +41,7 @@ Sign-in: `approver@acme.test` or `viewer@acme.test`, password `SENTINEL_SEED_PAS
 In a second terminal, from `frontend/sentinel-web` (with `SENTINEL_SEED_PASSWORD` set as in step 3):
 
 ```powershell
-npm run test:e2e:live                                  # flows 1-3
+npm run test:e2e:live                                  # flows 1-3 and 5-7
 npm run test:e2e:live -- -g "Happy path"               # one flow
 npm run test:e2e:live -- --headed                      # watch the browser while it runs
 npx playwright show-report playwright-report/live      # videos, traces and the step list per flow
@@ -88,7 +88,7 @@ Playwright: flow 3.
 Switch the simulated recovery check to fail, then recreate the API and worker:
 
 ```powershell
-docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.gemini-model.yml -f frontend/sentinel-web/e2e/live/compose.regression.yml --env-file .env up -d --force-recreate --no-deps sentinel-api sentinel-worker
+docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.regression.yml --env-file .env up -d --force-recreate --no-deps sentinel-api sentinel-worker
 ```
 
 Run the happy path to the approval. On Deployments, staging fails its recovery check and production is
@@ -100,21 +100,60 @@ Playwright: `$env:LIVE_VARIANT = 'regression'; npm run test:e2e:live -- -g "Stag
 
 Back to normal: run the same compose command without `-f frontend/sentinel-web/e2e/live/compose.regression.yml`.
 
-This is the least rehearsed path: check what the orchestrator does after the failed gate on a first
-run (rollback proposal, escalation) before showing it.
+After the failed check the incident goes straight to *Escalated*: production was never touched, so there is
+nothing to roll back. On Investigation the approver can then **Close incident**.
 
 ### 5. Recorded AI instead of the live model (no API key, no cost, no internet)
 
 Set `SENTINEL_LLM_ADAPTER=Fake` in `.env` and recreate the worker:
 
 ```powershell
-docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.gemini-model.yml --env-file .env up -d --force-recreate --no-deps sentinel-worker
+docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml --env-file .env up -d --force-recreate --no-deps sentinel-worker
 ```
 
 Every flow above works the same, with recorded agent answers. Use it for rehearsals, or when the
 Gemini quota or the venue network is a risk. `Real` again for the live model.
 
-### 6. Offline fallback: the dashboard on mock data
+### 6. Accounts: sign up, change password, become an Approver
+
+Open `/signup` and create an account: it is signed in as a Viewer. The account menu (bottom left) has
+**Change password**. As `approver@acme.test`, the same menu has **Users**, where **Make Approver** raises the
+role. It ends their sessions, so they sign in again with the new role. Sign-up needs `SENTINEL_REGISTRATION_ENABLED=true`.
+
+Playwright: flow 5.
+
+### 7. By hand
+
+The approver changes an alert rule (**Alert rules** on Overview) and changes it back, reports an incident
+(**Report an incident** on Overview), ships its fix, then proposes a rollback on Deployments and approves it. A rollback
+needs an earlier version that passed its recovery check, so on an empty database run flow 1 first.
+
+Playwright: flow 6.
+
+### 8. Set up people and services
+
+As the approver, **Users** → **Add a user** creates an account and shows a temporary password once. Its owner signs in,
+must choose a new password, and then reaches Overview. **Turn off** ends their session at once. **Services** in the account
+menu edits a service and connects a repository. Close a reported incident from *Detected* to dismiss a false alarm.
+
+On **Services** → **Fix settings**, clear the sandbox image: the card reads *Diagnosis only*. Put it back afterwards.
+
+Playwright: flow 7 (without the fix settings).
+
+### 9. Failed deployment: GitHub fails, a person decides
+
+```powershell
+docker compose -f deploy/compose.sentinel.yml -f deploy/compose.ai.yml -f frontend/sentinel-web/e2e/live/compose.failed-deployment.yml --env-file .env up -d --force-recreate --no-deps sentinel-worker
+```
+
+Run the happy path to the approval. The first staging deployment fails and the incident goes to *Escalated*, with the
+reason and a link to the run on Investigation. The approver can **Close incident**. Leave it alone and the simulated
+GitHub re-runs the deployment 40 seconds later: the incident picks up where it was and ends *Resolved*.
+
+Playwright: `$env:LIVE_VARIANT = 'failed-deployment'; npm run test:e2e:live -- -g "Failed deployment"`, then
+`Remove-Item Env:LIVE_VARIANT`. Back to normal: the same compose command without that file.
+
+### 10. Offline fallback: the dashboard on mock data
 
 When the backend is unavailable, set `VITE_ENABLE_MSW=true` in `frontend/sentinel-web/.env.local` and
 restart `npm run dev`. The dashboard replays the recorded INC-1042 incident from start to resolution;
@@ -126,20 +165,9 @@ These layer on `deploy/compose.sentinel.yml` + `deploy/compose.ai.yml` without c
 
 | File | What it changes |
 | --- | --- |
-| `compose.gemini-model.yml` | Passes `GEMINI_MODEL` from `.env` to the worker (otherwise the code default, `gemini-2.0-flash`) |
 | `compose.real-telemetry.yml` | `Telemetry: Real`: reads PaymentsApi metrics from Prometheus instead of sample data |
 | `compose.regression.yml` | The simulated recovery check fails (variation 4) |
-
-### Note for Dev 1
-
-`deploy/compose.ai.yml` passes `GEMINI_API_KEY` but not the model, so the worker can only run `gemini-2.0-flash`.
-Proposed one-line addition under `Sentinel__Gemini__cfgApiKey`, plus `GEMINI_MODEL=` in `.env.example`:
-
-```yaml
-      Sentinel__Gemini__cfgModel: ${GEMINI_MODEL:-gemini-2.0-flash}
-```
-
-Once that is in `deploy/compose.ai.yml`, `compose.gemini-model.yml` can be deleted.
+| `compose.failed-deployment.yml` | The first staging deployment of each fix fails, then is re-run (variation 9) |
 
 ## Between runs
 
@@ -147,9 +175,7 @@ Once that is in `deploy/compose.ai.yml`, `compose.gemini-model.yml` can be delet
 .\scripts\demo-reset.ps1 -SkipGitHub -SkipDeploy
 ```
 
-Empties incidents and pipeline state and re-seeds the history, so the next run starts clean. The
-script ends with an error about `sentinel-sandbox-payments` on Windows PowerShell 5.1; the reset itself
-has finished by then.
+Empties incidents and pipeline state and re-seeds the history, so the next run starts clean.
 
 ## When a flow fails
 

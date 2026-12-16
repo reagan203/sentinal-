@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Sentinel.Api.Hubs;
 using Sentinel.Api.Ingest;
 using Sentinel.Contracts;
 using Sentinel.Domain;
@@ -25,6 +27,15 @@ public sealed class AuthOptions
     public const string Issuer = "sentinel";
     public const string Audience = "sentinel-web";
 
+    /// <summary>HS256 needs a key as long as its hash.</summary>
+    public const int MinJwtKeyBytes = 32;
+
+    /// <summary>Shortest token a pipeline or the Collector may sign in with.</summary>
+    public const int MinSharedTokenLength = 16;
+
+    /// <summary>How far the clocks of two machines may be apart.</summary>
+    public static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
+
     /// <summary>HS256 key (env SENTINEL_JWT_KEY), at least 32 bytes.</summary>
     public string JwtKey { get; set; } = string.Empty;
 
@@ -33,6 +44,15 @@ public sealed class AuthOptions
 
     /// <summary>8 h: a demo convenience so nobody is logged out mid-demo (documented in auth.md).</summary>
     public TimeSpan Lifetime { get; set; } = TimeSpan.FromHours(8);
+
+    /// <summary>Sentinel:Auth:RegistrationEnabled. Off = only seeded users and people an operator adds.</summary>
+    public bool RegistrationEnabled { get; set; } = true;
+
+    /// <summary>Sentinel:Auth:RegistrationEmailDomains, e.g. ["acme.test"]. Empty = any domain.</summary>
+    public string[] RegistrationEmailDomains { get; set; } = [];
+
+    public bool AllowsEmail(string email) => RegistrationEmailDomains.Length == 0
+        || RegistrationEmailDomains.Contains(email.Trim().Split('@')[^1], StringComparer.OrdinalIgnoreCase);
 
     public SymmetricSecurityKey SigningKey() => new(Encoding.UTF8.GetBytes(JwtKey));
 }
@@ -49,7 +69,16 @@ public static class Policies
     public const string Approver = "Approver";
 }
 
-/// <summary>Issues HS256 JWTs with sub, name, email and role claims.</summary>
+public static class TokenClaims
+{
+    /// <summary>User.TokenVersion when the token was issued; a token with an older one is refused.</summary>
+    public const string Version = "ver";
+
+    /// <summary>The token only reaches /auth until the temporary password is replaced.</summary>
+    public const string MustChangePassword = "pwd_change";
+}
+
+/// <summary>Issues HS256 JWTs with sub, name, email, role and version claims.</summary>
 public sealed class JwtTokenIssuer(IOptions<AuthOptions> options, IClock clock)
 {
     private static readonly JsonWebTokenHandler Handler = new();
@@ -72,6 +101,8 @@ public sealed class JwtTokenIssuer(IOptions<AuthOptions> options, IClock clock)
                 [JwtRegisteredClaimNames.Name] = user.Name,
                 [JwtRegisteredClaimNames.Email] = user.Email,
                 ["role"] = user.Role.ToString(),
+                [TokenClaims.Version] = user.TokenVersion,
+                [TokenClaims.MustChangePassword] = user.MustChangePassword,
             },
         };
         return (Handler.CreateToken(descriptor), expires);
@@ -180,13 +211,12 @@ public sealed class ProblemAuthorizationResultHandler(IProblemDetailsService pro
 
 public static class AuthSetup
 {
+    /// <summary>
+    /// Every request, reads included, checks the user's row: a token stops working as soon as the account is turned off,
+    /// its role or password changes, or it is reset. One primary-key lookup per request.
+    /// </summary>
     internal static async Task EnsureUserStillValidAsync(TokenValidatedContext ctx)
     {
-        if (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method) || HttpMethods.IsOptions(ctx.Request.Method))
-        {
-            return;
-        }
-
         if (!Guid.TryParse(ctx.Principal?.FindFirst("sub")?.Value, out var userId))
         {
             ctx.Fail("The token has no user id.");
@@ -194,26 +224,51 @@ public static class AuthSetup
         }
 
         var contexts = ctx.HttpContext.RequestServices.GetRequiredService<IDbContextFactory<SentinelDbContext>>();
-        await using var db = await contexts.CreateDbContextAsync(ctx.HttpContext.RequestAborted);
-        var role = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => (UserRole?)u.Role).FirstOrDefaultAsync(ctx.HttpContext.RequestAborted);
-        if (role is null || !string.Equals(role.ToString(), ctx.Principal!.FindFirst("role")?.Value, StringComparison.Ordinal))
+        // Not RequestAborted: the handler logs a cancelled read as an error each time a browser leaves a page early.
+        await using var db = await contexts.CreateDbContextAsync(CancellationToken.None);
+        var user = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.Role, u.TokenVersion, u.DisabledAt }).FirstOrDefaultAsync(CancellationToken.None);
+        if (user is null || user.DisabledAt is not null
+            || !string.Equals(user.Role.ToString(), ctx.Principal!.FindFirst("role")?.Value, StringComparison.Ordinal)
+            || !string.Equals(user.TokenVersion.ToString(CultureInfo.InvariantCulture), ctx.Principal!.FindFirst(TokenClaims.Version)?.Value, StringComparison.Ordinal))
         {
-            ctx.Fail("The user no longer exists or their role changed.");
+            ctx.Fail("The user no longer exists, or their role, password or access changed.");
         }
     }
+
+    /// <summary>A temporary password opens /auth only (who am I, change it); everything else is 403 until it is replaced.</summary>
+    public static IApplicationBuilder UseTemporaryPasswordGate(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    {
+        if (string.Equals(context.User.FindFirst(TokenClaims.MustChangePassword)?.Value, "true", StringComparison.OrdinalIgnoreCase)
+            && !context.Request.Path.StartsWithSegments("/api/v1/auth"))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = context,
+                ProblemDetails = { Status = 403, Title = "Forbidden", Detail = "Replace your temporary password first." },
+            });
+            return;
+        }
+
+        await next(context);
+    });
 
     public static IServiceCollection AddSentinelAuth(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<AuthOptions>()
             .Configure(o =>
             {
+                var section = configuration.GetSection("Sentinel:Auth");
+                o.RegistrationEnabled = section.GetValue(nameof(AuthOptions.RegistrationEnabled), o.RegistrationEnabled);
+                o.RegistrationEmailDomains = section.GetSection(nameof(AuthOptions.RegistrationEmailDomains)).Get<string[]>() ?? [];
                 o.JwtKey = configuration["SENTINEL_JWT_KEY"] ?? configuration["Sentinel:Auth:JwtKey"] ?? string.Empty;
                 o.PipelineToken = configuration["SENTINEL_PIPELINE_TOKEN"] ?? configuration["Sentinel:Auth:PipelineToken"] ?? string.Empty;
             })
-            .Validate(o => Encoding.UTF8.GetByteCount(o.JwtKey) >= 32, "SENTINEL_JWT_KEY must be at least 32 bytes.")
-            .Validate(o => o.PipelineToken.Length is 0 or >= 16, "SENTINEL_PIPELINE_TOKEN must be at least 16 characters.")
+            .Validate(o => Encoding.UTF8.GetByteCount(o.JwtKey) >= AuthOptions.MinJwtKeyBytes, $"SENTINEL_JWT_KEY must be at least {AuthOptions.MinJwtKeyBytes} bytes.")
+            .Validate(o => o.PipelineToken.Length is 0 or >= AuthOptions.MinSharedTokenLength, $"SENTINEL_PIPELINE_TOKEN must be at least {AuthOptions.MinSharedTokenLength} characters.")
             .ValidateOnStart();
         services.AddSingleton<JwtTokenIssuer>();
+        services.AddSingleton<UserConnections>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, ProblemAuthorizationResultHandler>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -230,7 +285,7 @@ public static class AuthSetup
                     ValidAudience = AuthOptions.Audience,
                     IssuerSigningKey = auth.Value.SigningKey(),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
-                    ClockSkew = TimeSpan.FromSeconds(30),
+                    ClockSkew = AuthOptions.ClockSkew,
                     NameClaimType = "name",
                     RoleClaimType = "role",
                 };

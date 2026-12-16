@@ -11,7 +11,7 @@ public sealed class IncidentStateTests
     public void IncidentState_Always_Has25States() => Enum.GetValues<IncidentState>().Length.ShouldBe(25);
 
     [Fact]
-    public void IncidentTransitions_Always_Has37Allowed() => IncidentTransitions.Count.ShouldBe(37);
+    public void IncidentTransitions_Always_Has49Allowed() => IncidentTransitions.Count.ShouldBe(49);
 
     [Fact]
     public void TransitionTo_NotAllowed_ThrowsInvalidTransition()

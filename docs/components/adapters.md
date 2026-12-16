@@ -19,8 +19,7 @@ implementation replaces it by configuration only after it passes the same contra
 | Store | IIncidentStore | InMemoryIncidentStore | PL-04 |
 | Events | IEventPublisher | RecordingEventPublisher | PL-09 |
 
-`IClock` is `SystemClock` in the app; tests use `ManualClock.Advance(...)`. `ConfigurableVerifier` (CT-13) is a
-stand-in for Dev 2's verifier fake. Fixture location: `Sentinel:Fixtures:Path`, or found by searching upwards
+`IClock` is `SystemClock` in the app; tests use `ManualClock.Advance(...)`. Fixture location: `Sentinel:Fixtures:Path`, or found by searching upwards
 for `fixtures/inc-1042`.
 
 ## Contract tests
@@ -37,9 +36,9 @@ one more subclass, so the same test bodies prove both behave identically.
 | CT-07 | PipelineGatewayContract | PR number + url, idempotent per branch; status walk |
 | CT-08, CT-09 | IncidentStoreContract | round trip, evidence immutable, unknown evidence rejected; stale write throws |
 | CT-10 | EventPublisherContract | per-incident gap-free sequence; 50 parallel; 16 KB cap |
-| CT-11, CT-12 | placeholders | Dev 2 (AI-01, AI-02) |
+| CT-11, CT-12 | DevTwoContracts | replayed answers are the same every time; starting an investigation twice starts it once |
 | CT-13 | DeploymentVerifierContract | Pending until the 60 s window elapses |
-| CT-14 | OpenApiRouteTests | 42 routes in the spec (live diff in PL-05) |
+| CT-14 | OpenApiRouteTests | 52 routes in the spec (live diff in PL-05) |
 
 ```powershell
 dotnet test --filter Category=Contract

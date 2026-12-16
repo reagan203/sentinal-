@@ -1,8 +1,10 @@
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import type { Approval } from '@/api/generated/model'
 import { approveRemediation, rejectRemediation } from '@/api/generated/remediations/remediations'
 import { ApiError } from '@/api/http'
+import { newIdempotencyKey } from '@/lib/idempotency'
+import { invalidatePaths } from '@/lib/query-paths'
 
 /**
  * Approve and reject for one remediation. Orval generated these POSTs as query hooks, so the plain
@@ -14,15 +16,11 @@ import { ApiError } from '@/api/http'
 export function useRemediationDecision(remediationId: string) {
   const queryClient = useQueryClient()
   const inFlight = useRef(false)
+  // One key per visit: if the answer to an approval is lost on the way, approving again returns it.
+  const [idempotencyKey] = useState(newIdempotencyKey)
 
   // Everything about this fix and its incident (by id or key) may have changed.
-  const refresh = () =>
-    queryClient.invalidateQueries({
-      predicate: ({ queryKey }: { queryKey: QueryKey }) => {
-        const path = typeof queryKey[0] === 'string' ? queryKey[0] : ''
-        return path.startsWith(`/remediations/${remediationId}`) || path.startsWith('/incidents')
-      },
-    })
+  const refresh = () => invalidatePaths(queryClient, `/remediations/${remediationId}`, '/incidents')
 
   const settle = {
     onSettled: (_data: Approval | undefined, error: unknown) => {
@@ -33,7 +31,8 @@ export function useRemediationDecision(remediationId: string) {
   }
 
   const approve = useMutation({
-    mutationFn: () => approveRemediation(remediationId, {}),
+    mutationFn: (comment: string) =>
+      approveRemediation(remediationId, comment ? { comment } : {}, { headers: { 'Idempotency-Key': idempotencyKey } }),
     ...settle,
   })
   const reject = useMutation({
@@ -54,7 +53,7 @@ export function useRemediationDecision(remediationId: string) {
     reject,
     /** True while either request is running. */
     busy: approve.isPending || reject.isPending,
-    submitApprove: () => guarded(() => approve.mutate()),
+    submitApprove: (comment: string) => guarded(() => approve.mutate(comment)),
     submitReject: (reason: string, onSuccess?: () => void) =>
       guarded(() => reject.mutate(reason, { onSuccess: () => onSuccess?.() })),
   }

@@ -27,14 +27,13 @@ public sealed class OrchestratorWiringTests
     }
 
     [Fact]
-    public void AddSentinelWorker_RealOrchestratorWithReplayLlm_ResolvesWithoutAnApiKey()
+    public void AddSentinelWorker_ReplayLlm_ResolvesTheOrchestratorWithoutAnApiKey()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Sentinel"] = "Host=localhost;Database=unused;Username=unused;Password=unused",
             ["Sentinel:Adapters:Store"] = "Real",
             ["Sentinel:Adapters:Events"] = "Real",
-            ["Sentinel:Adapters:Orchestrator"] = "Real",
             ["Sentinel:Adapters:Llm"] = "Fake",
         }).Build();
         var services = new ServiceCollection();

@@ -1,6 +1,11 @@
 import { ChevronRight, Clock } from 'lucide-react'
 import { Link } from 'react-router'
-import type { HealthStatus, ServiceHealth } from '@/api/generated/model'
+import {
+  getServiceHealthParamsEnvironmentDefault as ENVIRONMENT,
+  type DetectionRule,
+  type HealthStatus,
+  type ServiceHealth,
+} from '@/api/generated/model'
 import {
   useGetServiceHealth,
   useGetServiceMetrics,
@@ -10,20 +15,23 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import QueryPanel from '@/components/QueryPanel'
 import { formatDateTime, formatPercent } from '@/lib/format'
+import { REFRESH_MS } from '@/lib/refresh'
 import { cn } from '@/lib/utils'
-import { CHART_POINTS, errorRateThreshold, latestPoints } from './error-rate-chart-data'
+import { CHART_POINTS, latestPoints, ruleThreshold } from './error-rate-chart-data'
 import ErrorRateChart from './ErrorRateChart'
 
 /** The hub's overview group carries no telemetry, so health and metrics are polled. */
-const polling = { query: { refetchInterval: 15_000 } }
+const polling = { query: { refetchInterval: REFRESH_MS.idle } }
 
 const healthTones = {
+  Unknown: 'none',
   Healthy: 'healthy',
   Degraded: 'degraded',
   Critical: 'critical',
 } as const satisfies Record<HealthStatus, string>
 
 const dotColour = {
+  none: 'bg-muted-foreground',
   healthy: 'bg-status-healthy',
   degraded: 'bg-status-degraded',
   critical: 'bg-status-critical',
@@ -31,26 +39,41 @@ const dotColour = {
 
 const simulatedBadge = <Badge variant="secondary">Simulated data</Badge>
 
-/** Where a reading sits on its meter, 0..1, and the colour that says how worried to be. */
+/** An empty meter keeps a sliver, so it still reads as a meter. */
+const MIN_METER = 0.02
+/** From this share of the alert threshold on, a meter turns amber. */
+const WARN_FROM = 0.5
+
+/**
+ * Where a reading sits on its meter, 0..1, and the colour that says how worried to be. A meter is
+ * full at the alert threshold, so a full meter means the rule is firing.
+ */
 function level(fraction: number): { width: number; colour: string } {
-  const width = Math.max(0.02, Math.min(1, fraction))
-  const colour = width >= 0.8 ? 'bg-status-critical' : width >= 0.5 ? 'bg-status-degraded' : 'bg-status-healthy'
+  const width = Math.max(MIN_METER, Math.min(1, fraction))
+  const colour = fraction > 1 ? 'bg-status-critical' : width >= WARN_FROM ? 'bg-status-degraded' : 'bg-status-healthy'
   return { width, colour }
 }
 
 interface Meter {
   label: string
   value: string
-  /** 0..1 position on the meter; null for readings without a natural ceiling. */
+  /** Reading / alert threshold; null when no enabled rule gives the reading a ceiling. */
   fraction: number | null
 }
 
-function meters(health: ServiceHealth, threshold: number | null): Meter[] {
+function meters(health: ServiceHealth, rules: readonly DetectionRule[]): Meter[] {
+  // Its readings are all 0 then, and a zero would look like good news.
+  if (health.status === 'Unknown') return ['Errors', 'p95', 'Pool', 'Traffic'].map((label) => ({ label, value: '–', fraction: null }))
+  const of = (reading: number, kind: DetectionRule['kind']) => {
+    const threshold = ruleThreshold(rules, kind)
+    return threshold ? reading / threshold : null
+  }
+  // The pool reading is a percentage and its rule a ratio. Without a rule the pool still ends at 100%.
+  const pool = health.poolPct / 100
   return [
-    // Error rate fills its meter at the alert threshold (10% when no rule is set).
-    { label: 'Errors', value: formatPercent(health.errorRate), fraction: health.errorRate / (threshold ?? 0.1) },
-    { label: 'p95', value: `${Math.round(health.p95Ms)} ms`, fraction: health.p95Ms / 1000 },
-    { label: 'Pool', value: `${health.poolPct.toFixed(1)}%`, fraction: health.poolPct / 100 },
+    { label: 'Errors', value: formatPercent(health.errorRate), fraction: of(health.errorRate, 'ErrorRate') },
+    { label: 'p95', value: `${Math.round(health.p95Ms)} ms`, fraction: of(health.p95Ms, 'LatencyP95') },
+    { label: 'Pool', value: `${health.poolPct.toFixed(1)}%`, fraction: of(pool, 'PoolUsage') ?? pool },
     { label: 'Traffic', value: `${health.requestRate.toFixed(1)}/s`, fraction: null },
   ]
 }
@@ -63,12 +86,12 @@ function PatrolBar({
   serviceId,
   serviceName,
   health,
-  threshold,
+  rules,
 }: {
   serviceId: string
   serviceName: string
   health: ServiceHealth
-  threshold: number | null
+  rules: readonly DetectionRule[]
 }) {
   const tone = healthTones[health.status]
   return (
@@ -77,7 +100,7 @@ function PatrolBar({
         <div className="flex min-w-0 items-center gap-3 lg:w-72 lg:shrink-0">
           <span
             aria-hidden="true"
-            className={cn('size-2.5 shrink-0 rounded-full', dotColour[tone], tone !== 'healthy' && 'animate-pulse motion-reduce:animate-none')}
+            className={cn('size-2.5 shrink-0 rounded-full', dotColour[tone], (tone === 'degraded' || tone === 'critical') && 'animate-pulse motion-reduce:animate-none')}
           />
           <div className="min-w-0 flex-1">
             <h3 className="truncate">
@@ -88,15 +111,15 @@ function PatrolBar({
                 {serviceName}
               </Link>
             </h3>
-            <p className="text-xs text-muted-foreground">production</p>
+            <p className="text-xs text-muted-foreground">{health.environment}</p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <Badge variant={tone}>{health.status}</Badge>
+            <Badge variant={tone === 'none' ? 'outline' : tone}>{health.status === 'Unknown' ? 'No data' : health.status}</Badge>
             {health.simulated ? simulatedBadge : null}
           </div>
         </div>
         <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-          {meters(health, threshold).map(({ label, value, fraction }) => {
+          {meters(health, rules).map(({ label, value, fraction }) => {
             const meter = fraction === null ? null : level(fraction)
             return (
               // A <dl> group may hold only <dt> and <dd>, so the meter is a hidden <dd> that wraps
@@ -107,7 +130,7 @@ function PatrolBar({
                 <dd className="mt-1.5 h-1.5 basis-full rounded-full bg-muted" aria-hidden="true">
                   {meter ? (
                     <div className={cn('h-full rounded-full', meter.colour)} style={{ width: `${meter.width * 100}%` }} />
-                  ) : (
+                  ) : health.status === 'Unknown' ? null : (
                     <div className="h-full w-full rounded-full bg-chart/40" />
                   )}
                 </dd>
@@ -134,29 +157,40 @@ function PatrolBar({
 }
 
 export default function ServiceOverview({ serviceId, serviceName }: { serviceId: string; serviceName: string }) {
-  const health = useGetServiceHealth(serviceId, { environment: 'production' }, polling)
+  const health = useGetServiceHealth(serviceId, { environment: ENVIRONMENT }, polling)
   const metrics = useGetServiceMetrics(serviceId, { name: 'error_rate' }, polling)
   const rules = useListDetectionRules(serviceId)
-  const threshold = rules.data ? errorRateThreshold(rules.data) : null
+  const threshold = rules.data ? ruleThreshold(rules.data, 'ErrorRate') : null
 
   return (
     <div className="space-y-4">
       <QueryPanel name="service health" query={health}>
-        {(data) => <PatrolBar serviceId={serviceId} serviceName={serviceName} health={data} threshold={threshold} />}
+        {(data) => <PatrolBar serviceId={serviceId} serviceName={serviceName} health={data} rules={rules.data ?? []} />}
       </QueryPanel>
       <Card className="min-w-0">
         <CardHeader className="flex-row items-start justify-between gap-4 pb-2">
           <div className="space-y-1">
             <CardTitle as="h3">Error rate</CardTitle>
-            <p className="text-xs text-muted-foreground">{serviceName} · production</p>
+            <p className="text-xs text-muted-foreground">{serviceName} · {ENVIRONMENT}</p>
           </div>
-          <Link
-            to={`/deployments?service=${encodeURIComponent(serviceId)}`}
-            className="flex items-center gap-1 text-xs font-medium text-shift-accent hover:underline"
-          >
-            Deployments
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap justify-end gap-x-4 gap-y-1">
+            {(
+              [
+                ['/alert-rules', 'Alert rules'],
+                ['/deployments', 'Deployments'],
+              ] as const
+            ).map(([path, label]) => (
+              <Link
+                key={path}
+                to={`${path}?service=${encodeURIComponent(serviceId)}`}
+                // At least 24px tall, so neighbouring links are easy to tap (WCAG 2.5.8).
+                className="flex min-h-6 items-center gap-1 text-xs font-medium text-shift-accent hover:underline"
+              >
+                {label}
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
         </CardHeader>
         <CardContent>
           <QueryPanel name="error rate" query={metrics}>

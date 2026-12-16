@@ -39,7 +39,7 @@ function expiryMs(session: Session): number {
   return Date.parse(session.expiresAt)
 }
 
-export function isExpired(session: Session, now: number = Date.now()): boolean {
+function isExpired(session: Session, now: number = Date.now()): boolean {
   const expires = expiryMs(session)
   return Number.isNaN(expires) || expires <= now
 }

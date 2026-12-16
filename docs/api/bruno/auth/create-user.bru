@@ -1,0 +1,23 @@
+meta {
+  name: Create user
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}
+
+body:json {
+  {
+    "name": "Nia New",
+    "email": "nia@acme.test",
+    "role": "Viewer"
+  }
+}

@@ -26,6 +26,8 @@ public sealed partial class IncidentEventListener(
     IIncidentEventBroadcaster broadcaster,
     ILogger<IncidentEventListener> logger) : BackgroundService
 {
+    private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(2);
+
     private readonly Channel<(Guid Incident, int Sequence)> _queue = System.Threading.Channels.Channel.CreateUnbounded<(Guid, int)>(new() { SingleReader = true });
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -48,7 +50,7 @@ public sealed partial class IncidentEventListener(
             catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or TimeoutException)
             {
                 LogListenFailed(logger, ex);
-                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await Task.Delay(ReconnectDelay, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
 

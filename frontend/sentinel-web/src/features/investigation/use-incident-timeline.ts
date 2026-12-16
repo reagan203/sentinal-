@@ -7,9 +7,9 @@ import {
   getGetIncidentRemediationsQueryKey,
   useGetIncidentTimeline,
 } from '@/api/generated/incidents/incidents'
+import { REFRESH_MS } from '@/lib/refresh'
 import {
   createAppIncidentStream,
-  FALLBACK_REFRESH_MS,
   type CreateStream,
   type LiveStatus,
 } from '@/realtime/app-incident-stream'
@@ -79,7 +79,7 @@ export function useIncidentTimeline(
         // Still disconnected a whole interval later: poll the timeline too (SignalR may have given up).
         setStatus((current) => (current === 'disconnected' ? 'unavailable' : current))
         refetch(incidentKey, evidenceKey, findingsKey, remediationsKey)
-      }, FALLBACK_REFRESH_MS)
+      }, REFRESH_MS.fallback)
     }
     const startPolling = () => {
       setStatus('unavailable')
@@ -146,7 +146,7 @@ export function useIncidentTimeline(
   }, [idOrKey, incidentId, createStream, queryClient])
 
   const polled = useGetIncidentTimeline(idOrKey, undefined, {
-    query: { enabled: status === 'unavailable', refetchInterval: FALLBACK_REFRESH_MS },
+    query: { enabled: status === 'unavailable', refetchInterval: REFRESH_MS.fallback },
   })
 
   const { events, unreadable } = useMemo(() => {

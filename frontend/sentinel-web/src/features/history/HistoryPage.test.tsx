@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import type { IncidentState, IncidentSummary, Severity } from '@/api/generated/model'
-import { incidentReportMarkdown, incidentSummary } from '@/mocks/fixtures'
+import { environments, IDS, incidentReportMarkdown, incidentSummary } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import HistoryPage from './HistoryPage'
 import { readHistoryQuery, writeHistoryQuery } from './history-query'
@@ -52,11 +52,12 @@ function serveIncidents(count = 45) {
     http.get(api('/incidents'), ({ request }) => {
       const params = new URL(request.url).searchParams
       requests.push(params)
-      const status = params.get('status')
+      const statuses = params.getAll('status')
       const severity = params.get('severity')
+      const q = params.get('q')
       const page = Number(params.get('page') ?? 1)
       const pageSize = Number(params.get('pageSize') ?? 20)
-      const items = all.filter((i) => (!status || i.state === status) && (!severity || i.severity === severity))
+      const items = all.filter((i) => (statuses.length === 0 || statuses.includes(i.state)) && (!severity || i.severity === severity) && (!q || i.title.includes(q)))
       return HttpResponse.json({ items: items.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: items.length })
     }),
   )
@@ -145,6 +146,23 @@ describe('filters and pagination (UI-T31)', () => {
     await waitFor(() => expect(rows()).toEqual(['INC-2000', 'INC-2004', 'INC-2008', 'INC-2012', 'INC-2016', 'INC-2020', 'INC-2024', 'INC-2028', 'INC-2032', 'INC-2036', 'INC-2040', 'INC-2044']))
   })
 
+  it('searches on the server, starts at page 1, keeps the text in the URL, and reset clears the box', async () => {
+    const { last } = serveIncidents()
+    renderPage('/history?page=2')
+    await screen.findByRole('table')
+    const box = () => screen.getByRole('searchbox', { name: 'Search' })
+    fireEvent.change(box(), { target: { value: '  Case 7 ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    await waitFor(() => expect(rows()).toEqual(['INC-2006']))
+    expect(last().get('q')).toBe('Case 7')
+    expect(last().get('page')).toBe('1')
+    expect(currentUrl()).toBe('/history?q=Case+7')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+    await waitFor(() => expect(currentUrl()).toBe('/history'))
+    expect(box()).toHaveValue('')
+  })
+
   it('UI-T31: says "No matches" for an empty filtered result, and reset clears the filters', async () => {
     server.use(http.get(api('/incidents'), ({ request }) => {
       const filtered = new URL(request.url).searchParams.has('status')
@@ -226,16 +244,63 @@ describe('filters and pagination (UI-T31)', () => {
     expect(table.parentElement).toHaveClass('relative', 'overflow-x-auto')
   })
 
+  it('filters by a group of statuses and names it in the filter', async () => {
+    const api = serveIncidents()
+    renderPage()
+    await screen.findByRole('table')
+    fireEvent.change(statusSelect(), { target: { value: 'group:human' } })
+    await waitFor(() => expect(api.last().getAll('status')).toEqual(['NeedsHumanInvestigation', 'Escalated']))
+    expect(currentUrl()).toBe('/history?status=NeedsHumanInvestigation&status=Escalated')
+    expect(statusSelect()).toHaveDisplayValue('Needs a person')
+  })
+
+  it('names a set of statuses that is no group', async () => {
+    const api = serveIncidents()
+    renderPage('/history?status=Resolved&status=Escalated&status=Nope')
+    await screen.findByRole('table')
+    expect(api.last().getAll('status')).toEqual(['Resolved', 'Escalated'])
+    expect(statusSelect()).toHaveDisplayValue('Resolved, Escalated')
+    expect(screen.getByText(/^Ignored .*status=Nope/)).toBeInTheDocument()
+  })
+
+  it('filters by service once there are several', async () => {
+    const other = { ...environments[0], id: '5e6d0a2b-0000-4000-8000-000000000299', serviceId: '5e6d0a2b-0000-4000-8000-000000000199', serviceName: 'orders-api' }
+    server.use(http.get(api('/environments'), () => HttpResponse.json([...environments, other])))
+    const incidents = serveIncidents()
+    renderPage()
+    const select = await screen.findByRole('combobox', { name: 'Service' })
+    fireEvent.change(select, { target: { value: other.serviceId } })
+    await waitFor(() => expect(incidents.last().get('serviceId')).toBe(other.serviceId))
+    expect(currentUrl()).toBe(`/history?service=${other.serviceId}`)
+    expect(select).toHaveDisplayValue('orders-api')
+  })
+
+  it('has no service filter for a single service', async () => {
+    renderPage()
+    await screen.findByRole('table')
+    expect(screen.queryByRole('combobox', { name: 'Service' })).not.toBeInTheDocument()
+    expect(readHistoryQuery(new URLSearchParams({ service: IDS.service })).service).toBe(IDS.service)
+    expect(readHistoryQuery(new URLSearchParams({ service: 'payments' })).ignored).toEqual(['service=payments'])
+  })
+
   it('UI-T31: query helpers round-trip and drop defaults', () => {
-    const params = writeHistoryQuery({ status: 'Resolved', severity: 'Critical', page: 3, pageSize: 50, report: 'INC-7' })
+    const params = writeHistoryQuery({ status: ['Resolved'], severity: 'Critical', page: 3, pageSize: 50, report: 'INC-7' })
     expect(params.toString()).toBe('status=Resolved&severity=Critical&page=3&pageSize=50&report=INC-7')
     const read = readHistoryQuery(params)
-    expect(read).toMatchObject({ status: 'Resolved', severity: 'Critical', page: 3, pageSize: 50, report: 'INC-7', ignored: [] })
+    expect(read).toMatchObject({ status: ['Resolved'], severity: 'Critical', page: 3, pageSize: 50, report: 'INC-7', ignored: [] })
     expect(writeHistoryQuery({ page: 1, pageSize: 20 }).toString()).toBe('')
+    expect(readHistoryQuery(writeHistoryQuery({ q: 'pool & more' }))).toMatchObject({ q: 'pool & more', ignored: [] })
+    expect(readHistoryQuery(new URLSearchParams({ q: 'x'.repeat(201) }))).toMatchObject({ q: undefined })
   })
 })
 
 describe('incident report (UI-T32)', () => {
+  // The viewer is a lazy chunk with the Markdown renderer; on a busy machine its first import can
+  // take longer than a findBy waits.
+  beforeAll(async () => {
+    await import('./ReportPanel')
+  }, 30_000)
+
   const unsafe = [
     '# Heading one',
     '## Root cause',

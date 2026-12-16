@@ -26,6 +26,13 @@ public static class DemoSeeder
     public const string ApproverEmail = "approver@acme.test";
     public const string ViewerEmail = "viewer@acme.test";
 
+    /// <summary>How the demo service is fixed and shipped: demo/PaymentsApi, its sandbox image and .github/workflows.</summary>
+    public static ServiceDelivery PaymentsDelivery() => new()
+    {
+        CodePath = "demo/PaymentsApi", PatchFolders = ["src", "tests"], SandboxImage = "sentinel-sandbox-payments:current", DatabaseConnectionName = "Payments",
+        CiWorkflow = "payments-ci", CdWorkflow = "payments-cd", RollbackWorkflow = "rollback.yml",
+    };
+
     /// <summary>Additional seeding steps registered by later tasks (PL-06 adds users).</summary>
     public static async Task SeedAsync(SentinelDbContext db, IConfiguration configuration, IClock clock, ILogger logger, CancellationToken ct)
     {
@@ -40,14 +47,14 @@ public static class DemoSeeder
 
         if (!await db.Services.AnyAsync(s => s.Id == ServiceId, ct))
         {
-            db.Services.Add(new Service { Id = ServiceId, ProjectId = ProjectId, Name = "payments-api", Language = "C#", CreatedAt = now });
+            db.Services.Add(new Service { Id = ServiceId, ProjectId = ProjectId, Name = "payments-api", Language = "C#", CreatedAt = now, Delivery = PaymentsDelivery() });
             created++;
         }
 
         foreach (var (id, name, url, approval) in new[]
                  {
-                     (StagingId, "staging", configuration["Sentinel:Seed:StagingUrl"] ?? "http://localhost:5101", false),
-                     (ProductionId, "production", configuration["Sentinel:Seed:ProductionUrl"] ?? "http://localhost:5201", true),
+                     (StagingId, EnvironmentNames.Staging, configuration["Sentinel:Seed:StagingUrl"] ?? "http://localhost:5101", false),
+                     (ProductionId, EnvironmentNames.Production, configuration["Sentinel:Seed:ProductionUrl"] ?? "http://localhost:5201", true),
                  })
         {
             if (!await db.Environments.AnyAsync(e => e.Id == id, ct))
@@ -57,16 +64,18 @@ public static class DemoSeeder
             }
         }
 
-        foreach (var (id, kind, threshold, minRequests) in new[]
-                 {
-                     (ErrorRateRuleId, DetectionRuleKind.ErrorRate, 0.10, 100),
-                     (LatencyRuleId, DetectionRuleKind.LatencyP95, 2000.0, 0),
-                     (PoolRuleId, DetectionRuleKind.PoolUsage, 0.90, 0),
-                 })
+        foreach (var rule in DetectionRuleDefaults.For(ServiceId))
         {
-            if (!await db.DetectionRules.AnyAsync(r => r.Id == id, ct))
+            rule.Id = rule.Kind switch
             {
-                db.DetectionRules.Add(new DetectionRule { Id = id, ServiceId = ServiceId, Kind = kind, Threshold = threshold, MinRequests = minRequests, Windows = 2, Enabled = true });
+                DetectionRuleKind.ErrorRate => ErrorRateRuleId,
+                DetectionRuleKind.LatencyP95 => LatencyRuleId,
+                DetectionRuleKind.PoolUsage => PoolRuleId,
+                _ => rule.Id,
+            };
+            if (!await db.DetectionRules.AnyAsync(r => r.Id == rule.Id, ct))
+            {
+                db.DetectionRules.Add(rule);
                 created++;
             }
         }
@@ -75,10 +84,10 @@ public static class DemoSeeder
         {
             db.Repositories.Add(new Repository
             {
-                Id = RepositoryId, ProjectId = ProjectId, Provider = "github",
+                Id = RepositoryId, ProjectId = ProjectId, Provider = Repository.GitHubProvider,
                 Owner = configuration["Sentinel:Seed:RepositoryOwner"] ?? "acme",
                 Name = configuration["Sentinel:Seed:RepositoryName"] ?? "sentinel-demo",
-                DefaultBranch = "main",
+                DefaultBranch = Repository.UsualBranch,
                 InstallationId = long.TryParse(configuration["Sentinel:GitHub:InstallationId"], out var installation) ? installation : null,
             });
             created++;

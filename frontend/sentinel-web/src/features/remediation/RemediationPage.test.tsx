@@ -201,6 +201,20 @@ describe('sandbox validation', () => {
     expect(screen.getByText('Sandbox log')).toBeInTheDocument()
   })
 
+  it('names the failing tests once each', async () => {
+    const failing = 'PaymentsApi.Tests.PoolTests.Create_ManyRequests_ReturnsConnections'
+    server.use(
+      http.get(api('/remediations/:id/validation'), () =>
+        HttpResponse.json(
+          validationRuns.map((run) => ({ ...run, outcome: 'Failed', failed: 1, report: { failedTests: [failing, failing] } })),
+        ),
+      ),
+    )
+    renderPage()
+    const list = await screen.findByRole('list', { name: 'Failing tests' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([failing])
+  })
+
   it('says when the fix has not been validated', async () => {
     server.use(http.get(api('/remediations/:id/validation'), () => HttpResponse.json([])))
     renderPage()
@@ -278,6 +292,21 @@ describe('approve', () => {
     expect(calls[0]).toEqual({})
   })
 
+  it('sends the comment and an idempotency key', async () => {
+    const calls = countApprovals()
+    const keys: (string | null)[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.endsWith('/approve')) keys.push(request.headers.get('Idempotency-Key'))
+    })
+    await readyToDecide()
+    fireEvent.change(screen.getByLabelText('Comment (optional)'), { target: { value: ' Checked the diff. ' } })
+    fireEvent.click(approveButton())
+    await screen.findByText('Approval recorded.')
+    server.events.removeAllListeners()
+    expect(calls).toEqual([{ comment: 'Checked the diff.' }])
+    expect(keys).toEqual([expect.stringMatching(/.{8,}/)])
+  })
+
   it('disables both buttons while the request is in flight', async () => {
     countApprovals()
     await readyToDecide()
@@ -301,6 +330,27 @@ describe('approve', () => {
     expect(await screen.findByText('Decision recorded:')).toBeInTheDocument()
     expect(remediationReads).toBeGreaterThan(1)
   })
+
+  it('keeps both buttons disabled and keeps reading until the worker has acted on the decision', async () => {
+    const calls = countApprovals()
+    let decided = false
+    server.use(
+      http.get(api('/remediations/:id'), () =>
+        HttpResponse.json({ ...remediation, status: decided ? 'PullRequestOpened' : 'Validated' }),
+      ),
+    )
+    await readyToDecide()
+    fireEvent.click(approveButton())
+    await screen.findByText('Approval recorded.')
+    // The API has answered, but the fix still reads Validated and the incident AwaitingApproval.
+    expect(approveButton()).toBeDisabled()
+    expect(rejectButton()).toBeDisabled()
+    fireEvent.click(approveButton())
+    expect(calls).toHaveLength(1)
+
+    decided = true
+    expect(await screen.findByText('Approved, pull request opened', undefined, { timeout: 6_000 })).toBeInTheDocument()
+  }, 15_000)
 
   it('explains a 409 and reloads the page data', async () => {
     countApprovals(() =>

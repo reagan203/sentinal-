@@ -7,12 +7,12 @@ export function latestPoints(points: readonly MetricPoint[]): MetricPoint[] {
   return [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).slice(-CHART_POINTS)
 }
 
-/** The enabled ErrorRate rule's threshold (a 0..1 fraction, like the error_rate metric). */
-export function errorRateThreshold(rules: readonly DetectionRule[]): number | null {
-  return rules.find((rule) => rule.kind === 'ErrorRate' && rule.enabled)?.threshold ?? null
+/** The enabled rule's threshold: a 0..1 ratio for ErrorRate and PoolUsage, milliseconds for LatencyP95. */
+export function ruleThreshold(rules: readonly DetectionRule[], kind: DetectionRule['kind']): number | null {
+  return rules.find((rule) => rule.kind === kind && rule.enabled)?.threshold ?? null
 }
 
-export interface ChartGeometry {
+interface ChartGeometry {
   yMax: number
   /** Position of each point as a percentage of the plot, from the top left. */
   positions: { x: number; y: number }[]

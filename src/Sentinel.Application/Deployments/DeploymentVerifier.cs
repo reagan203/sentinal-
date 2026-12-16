@@ -65,11 +65,11 @@ public sealed partial class DeploymentVerifier : IDeploymentVerifier
 
         try
         {
-            await CollectAsync(depFacts.ServiceName, tsBaselineStart, depFacts.DeployedAt, metBaseline, ct);
+            await CollectAsync(depFacts, tsBaselineStart, depFacts.DeployedAt, metBaseline, ct);
             if (depIsProduction)
                 return await JudgeStreakAsync(depFacts, metBaseline, tsNow, ct);
 
-            await CollectAsync(depFacts.ServiceName, tsPostStart, tsPostEnd, metPost, ct);
+            await CollectAsync(depFacts, tsPostStart, tsPostEnd, metPost, ct);
         }
         catch (TelemetryUnavailableException ex)
         {
@@ -130,7 +130,7 @@ public sealed partial class DeploymentVerifier : IDeploymentVerifier
             if (tsStart < tsEarliest) break;
 
             var metMinute = new Dictionary<string, double>();
-            await CollectAsync(depFacts.ServiceName, tsStart, tsEnd, metMinute, ct);
+            await CollectAsync(depFacts, tsStart, tsEnd, metMinute, ct);
             metMinutes.Add(Judge(metBaseline, metMinute));
         }
 
@@ -154,19 +154,19 @@ public sealed partial class DeploymentVerifier : IDeploymentVerifier
             Invariant($"Healthy streak reset at {metStreak} of {metNeeded} minutes: {metBreak.Reason}"));
     }
 
-    private async Task CollectAsync(string svcName, DateTimeOffset tsFrom, DateTimeOffset tsTo, Dictionary<string, double> metBucket, CancellationToken ct)
+    private async Task CollectAsync(DeploymentFacts depFacts, DateTimeOffset tsFrom, DateTimeOffset tsTo, Dictionary<string, double> metBucket, CancellationToken ct)
     {
-        var metErr = await _metTelemetry.GetMetricSeriesAsync(svcName, MetricNames.ErrorRate, tsFrom, tsTo, ct);
+        var metErr = await _metTelemetry.GetMetricSeriesAsync(depFacts.ServiceName, MetricNames.ErrorRate, tsFrom, tsTo, depFacts.Environment, ct);
         if (metErr.Count > 0) metBucket[metKeyErrorRate] = metErr.Average(p => p.Value);
 
-        var metP95 = await _metTelemetry.GetMetricSeriesAsync(svcName, MetricNames.P95LatencyMs, tsFrom, tsTo, ct);
+        var metP95 = await _metTelemetry.GetMetricSeriesAsync(depFacts.ServiceName, MetricNames.P95LatencyMs, tsFrom, tsTo, depFacts.Environment, ct);
         if (metP95.Count > 0) metBucket[metKeyP95] = metP95.Average(p => p.Value);
 
-        var metPool = await _metTelemetry.GetMetricSeriesAsync(svcName, MetricNames.PoolUsagePct, tsFrom, tsTo, ct);
+        var metPool = await _metTelemetry.GetMetricSeriesAsync(depFacts.ServiceName, MetricNames.PoolUsagePct, tsFrom, tsTo, depFacts.Environment, ct);
         if (metPool.Count > 0) metBucket[metKeyPool] = metPool.Average(p => p.Value);
 
-        var metReq = await _metTelemetry.GetMetricSeriesAsync(svcName, MetricNames.RequestCount, tsFrom, tsTo, ct);
-        if (metReq.Count > 0) metBucket[metKeyRequests] = metReq.Sum(p => p.Value);
+        var metReq = await _metTelemetry.GetMetricSeriesAsync(depFacts.ServiceName, MetricNames.RequestCount, tsFrom, tsTo, depFacts.Environment, ct);
+        if (metReq.Count > 0) metBucket[metKeyRequests] = Math.Round(metReq.Sum(p => p.Value));
     }
 
     private static string Was(IReadOnlyDictionary<string, double> metBaseline, string metKey, string txtFormat) =>

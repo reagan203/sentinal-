@@ -3,7 +3,7 @@ using Sentinel.Infrastructure.Jobs;
 
 namespace Sentinel.Worker.Jobs;
 
-/// <summary>"incident.run": hands the incident to the orchestrator (Dev 2's state machine; a logging placeholder until AI-02).</summary>
+/// <summary>"incident.run": hands the incident to the orchestrator.</summary>
 public sealed class IncidentRunHandler(IOrchestrator orchestrator) : IJobHandler
 {
     public string Kind => JobKinds.IncidentRun;

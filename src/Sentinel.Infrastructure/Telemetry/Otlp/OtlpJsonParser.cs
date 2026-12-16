@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -85,7 +86,7 @@ public sealed class OtlpJsonParser(ISecretRedactor redactor)
                             SpanId = HexId(span, "spanId", 16) ?? throw new FormatException("span has no spanId"),
                             ParentSpanId = HexId(span, "parentSpanId", 16),
                             ServiceName = service,
-                            Name = Truncate(redactor.Redact(Str(span, "name") ?? string.Empty), 300),
+                            Name = redactor.Redact(Str(span, "name") ?? string.Empty).Truncate(FieldLimits.SpanName),
                             StartTime = start,
                             DurationMs = Math.Max(0, (end - start).TotalMilliseconds),
                             Status = SpanStatus(span),
@@ -117,7 +118,7 @@ public sealed class OtlpJsonParser(ISecretRedactor redactor)
         static string? Text(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
         var service = Text(resource, "service.name") ?? Unknown;
         var environment = Text(resource, "deployment.environment") ?? Text(resource, "deployment.environment.name") ?? Unknown;
-        return (Truncate(service, 100), Truncate(environment, 50));
+        return (service.Truncate(FieldLimits.ServiceName), environment.Truncate(FieldLimits.TelemetryEnvironment));
     }
 
     /// <summary>Resource attributes other than the ones stored in their own columns go under "resource".</summary>
@@ -259,7 +260,7 @@ public sealed class OtlpJsonParser(ISecretRedactor redactor)
         var text = Str(record, "severityText");
         if (!string.IsNullOrWhiteSpace(text))
         {
-            return Truncate(text, 20);
+            return text.Truncate(FieldLimits.LogSeverity);
         }
 
         var number = record.TryGetProperty("severityNumber", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : 0;
@@ -294,5 +295,4 @@ public sealed class OtlpJsonParser(ISecretRedactor redactor)
     private static string? Str(JsonElement owner, string name) =>
         owner.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

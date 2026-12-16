@@ -8,22 +8,31 @@ public sealed class PatchRejectedException(string reason) : InvalidOperationExce
 
 /// <summary>
 /// Which files a generated patch may touch (PL-17, deep-end S1 and S2). Defence in depth behind Dev 2's patch guard:
-/// a patch may change C# source and tests of the PaymentsApi, never its packages, build files, the pipeline or
-/// anything outside demo/PaymentsApi/src and demo/PaymentsApi/tests.
+/// a patch may change source and tests of the incident's own service, never its packages, build files, the pipeline or
+/// anything outside the folders chosen for that service (CodeProject.AllowedRoots).
 /// </summary>
 public static class DiffPolicy
 {
     public const int MaxDiffBytes = 256 * 1024;
 
-    private static readonly string[] AllowedPrefixes = ["demo/PaymentsApi/src/", "demo/PaymentsApi/tests/"];
+    private static readonly string[] BlockedExtensions = [".csproj", ".props", ".targets", ".sln", ".slnx", ".nupkg", ".dll", ".exe", ".so", ".sh", ".ps1", ".bat", ".cmd", ".gradle", ".gradle.kts", ".jar", ".whl"];
 
-    private static readonly string[] BlockedExtensions = [".csproj", ".props", ".targets", ".sln", ".slnx", ".nupkg", ".dll", ".exe", ".so", ".sh"];
-
-    private static readonly string[] BlockedNames = ["packages.lock.json", "nuget.config", "global.json", "dockerfile", ".editorconfig"];
+    private static readonly string[] BlockedNames =
+    [
+        "packages.lock.json", "nuget.config", "global.json", "dockerfile", "makefile", ".editorconfig",
+        "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "pom.xml", "go.mod", "go.sum",
+        "requirements.txt", "pyproject.toml", "poetry.lock", "setup.py", "cargo.toml", "cargo.lock",
+    ];
 
     /// <summary>Returns null when the diff may be applied, otherwise a short reason.</summary>
-    public static string? Check(string unifiedDiff)
+    /// <param name="allowedRoots">Path prefixes the diff may touch. Empty allows nothing.</param>
+    public static string? Check(string unifiedDiff, IReadOnlyList<string> allowedRoots)
     {
+        if (allowedRoots.Count == 0)
+        {
+            return "no folders are set for this service, so nothing may be changed";
+        }
+
         if (string.IsNullOrWhiteSpace(unifiedDiff))
         {
             return "the diff is empty";
@@ -88,7 +97,7 @@ public static class DiffPolicy
 
         foreach (var path in paths)
         {
-            var reason = CheckPath(path);
+            var reason = CheckPath(path, allowedRoots);
             if (reason is not null)
             {
                 return reason;
@@ -98,7 +107,7 @@ public static class DiffPolicy
         return null;
     }
 
-    private static string? CheckPath(string path)
+    private static string? CheckPath(string path, IReadOnlyList<string> allowedRoots)
     {
         if (path.Length == 0 || path.StartsWith('"') || path.Contains('\\') || path.StartsWith('/') || path.Contains('\0'))
         {
@@ -111,9 +120,9 @@ public static class DiffPolicy
             return $"path '{path}' is not normalised";
         }
 
-        if (!AllowedPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal)))
+        if (!allowedRoots.Any(p => p.Length > 0 && path.StartsWith(p, StringComparison.Ordinal)))
         {
-            return $"path '{path}' is outside demo/PaymentsApi/src and demo/PaymentsApi/tests";
+            return $"path '{path}' is outside {string.Join(" and ", allowedRoots.Select(r => r.TrimEnd('/')))}";
         }
 
         var name = segments[^1].ToLowerInvariant();

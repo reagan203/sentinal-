@@ -81,6 +81,25 @@ public sealed class DeploymentGateTests(PostgresFixture postgres)
     }
 
     [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Verification_RealVerifier_TheApiMeasuresTheServiceItself()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        await SeedAsync(cs, ct);
+        await using var api = new SentinelApiFactory(cs, new Dictionary<string, string?> { ["Sentinel:Adapters:Verifier"] = "Real" });
+        using var client = PipelineClient(api);
+        var id = (await JsonAsync(await client.PostAsJsonAsync("/api/v1/deployments", Report(null, 42), ct), ct)).GetProperty("id").GetGuid();
+
+        var response = await client.GetAsync($"/api/v1/deployments/{id}/verification", ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var verification = await JsonAsync(response, ct);
+        verification.GetProperty("deploymentId").GetGuid().ShouldBe(id);
+        (verification.GetProperty("reason").GetString() ?? "").ShouldNotContain("[simulated]");
+    }
+
+    [Fact]
     [Trait("Id", "PL-T38")]
     public async Task Post_InvalidReports_400Or404AndNothingStored()
     {

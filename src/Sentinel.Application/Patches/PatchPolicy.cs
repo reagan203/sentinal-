@@ -6,19 +6,23 @@ public static class PatchPolicy
 {
     public const int MaxChangedLines = 200;
 
-    public static IReadOnlyList<string> AllowedRoots { get; } = ["demo/PaymentsApi/src/", "demo/PaymentsApi/tests/"];
+    private static readonly string[] _rpoForbiddenSuffixes = [".csproj", ".props", ".targets", ".sln", ".slnx", ".gradle", ".gradle.kts"];
+    private static readonly string[] _rpoForbiddenNames =
+    [
+        "packages.lock.json", "nuget.config", "global.json", "directory.packages.props", "dockerfile", "makefile",
+        "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "pom.xml", "go.mod", "go.sum",
+        "requirements.txt", "pyproject.toml", "poetry.lock", "setup.py", "cargo.toml", "cargo.lock",
+    ];
 
-    private static readonly string[] _rpoForbiddenSuffixes = [".csproj", ".props", ".targets", ".sln", ".slnx"];
-    private static readonly string[] _rpoForbiddenNames = ["packages.lock.json", "nuget.config", "global.json", "directory.packages.props"];
-
-    public static PatchVerdict Evaluate(string? rpoDiff)
+    /// <param name="rpoRoots">The service's <see cref="Sentinel.Contracts.CodeProject.AllowedRoots"/>. None allows nothing.</param>
+    public static PatchVerdict Evaluate(string? rpoDiff, IReadOnlyList<string>? rpoRoots)
     {
         var rpoParsed = UnifiedDiff.Parse(rpoDiff);
         var rpoReasons = new List<string>(rpoParsed.Problems);
 
         foreach (var rpoFile in rpoParsed.Files)
         {
-            if (WhyPathIsRejected(rpoFile) is { } rpoWhy)
+            if (WhyPathIsRejected(rpoFile, rpoRoots) is { } rpoWhy)
                 rpoReasons.Add($"{rpoFile}: {rpoWhy}");
         }
 
@@ -28,9 +32,12 @@ public static class PatchPolicy
         return new PatchVerdict(rpoReasons.Count == 0, rpoParsed, rpoReasons);
     }
 
-    public static bool IsAllowedPath(string? rpoPath) => WhyPathIsRejected(rpoPath) is null;
+    public static bool IsAllowedPath(string? rpoPath, IReadOnlyList<string>? rpoRoots) => WhyPathIsRejected(rpoPath, rpoRoots) is null;
 
-    public static string? WhyPathIsRejected(string? rpoPath)
+    /// <summary>The roots as the prompts show them.</summary>
+    public static string Describe(IReadOnlyList<string>? rpoRoots) => string.Join(" or ", (rpoRoots ?? []).Select(r => r + "**"));
+
+    public static string? WhyPathIsRejected(string? rpoPath, IReadOnlyList<string>? rpoRoots)
     {
         if (string.IsNullOrWhiteSpace(rpoPath)) return "path is empty";
         if (rpoPath.Contains('\\', StringComparison.Ordinal)) return "backslashes are not allowed";
@@ -45,8 +52,8 @@ public static class PatchPolicy
         if (rpoSegments.Any(s => s.StartsWith(".git", StringComparison.OrdinalIgnoreCase)))
             return "git metadata is not allowed";
 
-        if (!AllowedRoots.Any(r => rpoPath.StartsWith(r, StringComparison.Ordinal)))
-            return $"outside the allowed roots ({string.Join(", ", AllowedRoots)})";
+        if (rpoRoots is null || !rpoRoots.Any(r => r.Length > 0 && rpoPath.StartsWith(r, StringComparison.Ordinal)))
+            return $"outside the allowed roots ({string.Join(", ", rpoRoots ?? [])})";
 
         var rpoName = rpoSegments[^1].ToLowerInvariant();
         if (_rpoForbiddenNames.Contains(rpoName) || _rpoForbiddenSuffixes.Any(s => rpoName.EndsWith(s, StringComparison.Ordinal)))

@@ -14,6 +14,7 @@ public sealed partial class RemediationAgent : AgentBase
 {
     private const int rpoFileLimit = 12_000;
     private const int evtFeedbackLimit = 6;
+    private const int evtFeedbackChars = 4000;
 
     private readonly IRepositoryReader _rpoReader;
 
@@ -36,7 +37,7 @@ public sealed partial class RemediationAgent : AgentBase
 
         if (rpoLocation is null)
             return Fail("No code location finding to fix");
-        if (PatchPolicy.WhyPathIsRejected(rpoLocation.Path) is { } rpoWhy)
+        if (PatchPolicy.WhyPathIsRejected(rpoLocation.Path, ctx.Project?.AllowedRoots) is { } rpoWhy)
             return Fail($"Code location '{rpoLocation.Path}' rejected: {rpoWhy}");
 
         var rpoFile = await _rpoReader.GetFileAsync(ctx.RepositoryId, rpoLocation.Path, null, ct);
@@ -60,7 +61,7 @@ public sealed partial class RemediationAgent : AgentBase
             .Where(e => EvidenceSources.Feedback.Contains(e.Source))
             .OrderByDescending(e => e.ObservedAt)
             .Take(evtFeedbackLimit)
-            .Select(e => $"- [{e.Source}] {Truncate(e.Content, 4000)}")
+            .Select(e => $"- [{e.Source}] {Truncate(e.Content, evtFeedbackChars)}")
             .ToList();
 
         var llmPrompt = RenderPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] }, new Dictionary<string, string>
@@ -68,7 +69,7 @@ public sealed partial class RemediationAgent : AgentBase
             ["FILE_PATH"] = rpoLocation.Path,
             ["FILE_CONTENT"] = Untrusted(Truncate(rpoFile.Content, rpoFileLimit)),
             ["FEEDBACK"] = Untrusted(evtFeedback.Count == 0 ? "(none: this is the first attempt)" : string.Join("\n", evtFeedback)),
-            ["ALLOWED_ROOTS"] = string.Join(" or ", PatchPolicy.AllowedRoots.Select(r => r + "**")),
+            ["ALLOWED_ROOTS"] = PatchPolicy.Describe(ctx.Project?.AllowedRoots),
             ["MAX_LINES"] = PatchPolicy.MaxChangedLines.ToString(System.Globalization.CultureInfo.InvariantCulture),
         });
 
@@ -76,7 +77,7 @@ public sealed partial class RemediationAgent : AgentBase
         if (!agtResult.Succeeded) return agtResult;
 
         var remProposal = RemediationProposal.TryParse(agtResult.Summary);
-        var remVerdict = PatchPolicy.Evaluate(remProposal?.Diff);
+        var remVerdict = PatchPolicy.Evaluate(remProposal?.Diff, ctx.Project?.AllowedRoots);
         if (remProposal is null || !remVerdict.IsAllowed)
         {
             var remWhy = string.Join("; ", remVerdict.Reasons);

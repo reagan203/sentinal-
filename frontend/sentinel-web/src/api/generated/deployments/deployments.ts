@@ -33,6 +33,7 @@ import type {
   ForbiddenResponse,
   ListServiceDeploymentsParams,
   NotFoundResponse,
+  RejectRequest,
   RollbackRequest,
   UnauthorizedResponse
 } from '../model';
@@ -784,6 +785,128 @@ export function useApproveRollback<TData = Awaited<ReturnType<typeof approveRoll
   const queryOptions = getApproveRollbackQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof approveRollback>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getRejectRollbackUrl = (id: string,) => {
+
+
+
+
+  return `/rollbacks/${id}/reject`
+}
+
+/**
+ * Nothing is dispatched. A new rollback can be proposed afterwards.
+ * @summary Turn down a proposed rollback
+ */
+export const rejectRollback = async (id: string,
+    rejectRequest: RejectRequest, options?: Parameters<typeof customFetch>[1]): Promise<Rollback> => {
+
+  return customFetch<Rollback>(getRejectRollbackUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(rejectRequest),
+    schema: Rollback
+  }
+);}
+
+
+
+
+
+export const getRejectRollbackQueryKey = (id: string,
+    rejectRequest?: RejectRequest,) => {
+    const queryKey = [
+    'POST', `/rollbacks/${id}/reject`, rejectRequest
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof rejectRollback>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>;
+    }
+
+
+export const getRejectRollbackQueryOptions = <TData = Awaited<ReturnType<typeof rejectRollback>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(id: string,
+    rejectRequest: RejectRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rejectRollback>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRejectRollbackQueryKey(id,rejectRequest);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof rejectRollback>>> = ({ signal }) => rejectRollback(id,rejectRequest, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof rejectRollback>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof rejectRollback>>, TError> }
+}
+
+export type RejectRollbackQueryResult = NonNullable<Awaited<ReturnType<typeof rejectRollback>>>
+export type RejectRollbackQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse
+
+
+/**
+ * Nothing is dispatched. A new rollback can be proposed afterwards.
+ * @summary Turn down a proposed rollback
+ */
+export function useRejectRollback<TData = Awaited<ReturnType<typeof rejectRollback>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    rejectRequest: RejectRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof rejectRollback>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof rejectRollback>>,
+          TError,
+          Awaited<ReturnType<typeof rejectRollback>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof rejectRollback>>, TError> }
+/**
+ * Nothing is dispatched. A new rollback can be proposed afterwards.
+ * @summary Turn down a proposed rollback
+ */
+export function useRejectRollback<TData = Awaited<ReturnType<typeof rejectRollback>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    rejectRequest: RejectRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rejectRollback>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof rejectRollback>>,
+          TError,
+          Awaited<ReturnType<typeof rejectRollback>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof rejectRollback>>, TError> }
+/**
+ * Nothing is dispatched. A new rollback can be proposed afterwards.
+ * @summary Turn down a proposed rollback
+ */
+export function useRejectRollback<TData = Awaited<ReturnType<typeof rejectRollback>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    rejectRequest: RejectRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rejectRollback>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof rejectRollback>>, TError> }
+/**
+ * Nothing is dispatched. A new rollback can be proposed afterwards.
+ * @summary Turn down a proposed rollback
+ */
+export function useRejectRollback<TData = Awaited<ReturnType<typeof rejectRollback>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>(
+ id: string,
+    rejectRequest: RejectRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rejectRollback>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof rejectRollback>>, TError> } {
+
+  const queryOptions = getRejectRollbackQueryOptions(id,rejectRequest,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof rejectRollback>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

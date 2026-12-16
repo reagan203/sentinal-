@@ -66,22 +66,3 @@ public sealed partial class PlatformGaugeRefresher(IDbContextFactory<SentinelDbC
     [LoggerMessage(Level = LogLevel.Debug, Message = "Platform gauge refresh failed: {Error}")]
     private static partial void LogRefreshFailed(ILogger logger, string error);
 }
-
-/// <summary>`dotnet Sentinel.Worker.dll healthcheck [url]` for the compose healthcheck (no curl in the image).</summary>
-internal static class WorkerHealthProbe
-{
-    public static async Task<int> RunAsync(string url)
-    {
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            using var response = await http.GetAsync(new Uri(url));
-            return response.IsSuccessStatusCode ? 0 : 1;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException)
-        {
-            await Console.Error.WriteLineAsync($"healthcheck {url}: {ex.Message}");
-            return 1;
-        }
-    }
-}

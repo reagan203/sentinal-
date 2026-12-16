@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { Evidence } from '@/api/generated/model'
+import { AuthProvider } from '@/auth/AuthProvider'
 import { buildTimeline, evidence, findings, IDS, incidentDetail, remediation } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
-import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
+import { REFRESH_MS } from '@/lib/refresh'
+import { type CreateStream } from '@/realtime/app-incident-stream'
 import { createIncidentStream } from '@/realtime/create-incident-stream'
 import { parseIncidentEvent, type IncidentEventEnvelope } from '@/realtime/events.schema'
 import { controllableStream } from '@/test/controllable-stream'
@@ -29,7 +31,7 @@ function escalated(sequence: number, reason = 'Retries exhausted'): IncidentEven
 function stateChanged(
   sequence: number,
   from: 'Diagnosing' | 'ValidationFailed' | 'Escalated',
-  to: 'NeedsHumanInvestigation' | 'Escalated' | 'Closed',
+  to: 'NeedsHumanInvestigation' | 'Escalated' | 'Closed' | 'DeployingStaging',
   reason: string | null = null,
 ): IncidentEventEnvelope {
   return { ...bySequence(1), sequence, type: 'IncidentStateChanged', payload: { from, to, reason } }
@@ -39,11 +41,13 @@ function page(createStream?: CreateStream, path = '/incidents/INC-1042') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return (
     <QueryClientProvider client={queryClient}>
+      <AuthProvider>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/incidents/:incidentId" element={<InvestigationPage createStream={createStream} />} />
         </Routes>
       </MemoryRouter>
+      </AuthProvider>
     </QueryClientProvider>
   )
 }
@@ -297,7 +301,7 @@ describe('live timeline', () => {
     expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
 
     events = recorded.slice(0, 4)
-    await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS.fallback))
     await eventually(() => expect(timelineItems()).toHaveLength(4))
   })
 
@@ -457,6 +461,24 @@ describe('escalation', () => {
     )
     await renderLive()
     expect(screen.getByRole('alert')).toHaveTextContent(/^Escalated: Sentinel has handed this incident to a human$/)
+  })
+
+  it('links a failed deployment to its run, and drops the banner when a re-run carries on', async () => {
+    const { send } = await renderLive()
+    const run = 'https://github.com/acme/payments/actions/runs/99'
+    await send(escalated(1, `The staging deployment failed in GitHub (payments-cd, ${run}). Re-run it to carry on, or close the incident.`))
+    expect(within(screen.getByRole('alert')).getByRole('link', { name: run })).toHaveAttribute('href', run)
+    await send(stateChanged(2, 'Escalated', 'DeployingStaging'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('PL-24: links a run on the company\'s own server, but never an http address', async () => {
+    const { send } = await renderLive()
+    const run = 'https://git.acme.example/payments/actions/runs/7'
+    await send(escalated(1, `Failed, see ${run}. Mirror: http://git.acme.example/7`))
+    const links = within(screen.getByRole('alert')).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([run])
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
   it('removes the banner once the incident is closed', async () => {

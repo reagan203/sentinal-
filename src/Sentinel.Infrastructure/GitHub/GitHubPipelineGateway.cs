@@ -27,17 +27,20 @@ public sealed partial class GitHubPipelineGateway(
     IClock clock,
     ILogger<GitHubPipelineGateway> logger) : IPipelineGateway
 {
-    /// <summary>The only refs Sentinel may create or force-update.</summary>
-    public const string FixBranchPrefix = "sentinel/fix-";
+    /// <summary>The operation name of a stored pull request in IdempotencyKeys.</summary>
+    public const string OpenPullRequestOperation = "OpenPullRequest";
 
     /// <summary>Hidden marker cd.yml reads to link a merged PR to its remediation (PL-12).</summary>
     public const string RemediationMarkerPrefix = "<!-- sentinel:remediation=";
 
+    /// <summary>Between two looks for the run a dispatch started; <see cref="GitHubOptions.DispatchRunLookup"/> bounds them.</summary>
+    private static readonly TimeSpan DispatchLookupInterval = TimeSpan.FromSeconds(2);
+
     public async Task<PullRequestInfo> OpenPullRequestAsync(OpenPrRequest request, CancellationToken ct)
     {
-        if (!request.BranchName.StartsWith(FixBranchPrefix, StringComparison.Ordinal) || request.BranchName.Contains("..", StringComparison.Ordinal))
+        if (!request.BranchName.StartsWith(FixBranches.Prefix, StringComparison.Ordinal) || request.BranchName.Contains("..", StringComparison.Ordinal))
         {
-            throw new ArgumentException($"Sentinel only writes branches named {FixBranchPrefix}*; got '{request.BranchName}'.", nameof(request));
+            throw new ArgumentException($"Sentinel only writes branches named {FixBranches.Prefix}*; got '{request.BranchName}'.", nameof(request));
         }
 
         if (!request.Body.Contains(RemediationMarkerPrefix, StringComparison.Ordinal))
@@ -45,10 +48,10 @@ public sealed partial class GitHubPipelineGateway(
             LogNoMarker(logger, request.IncidentKey);
         }
 
-        var (owner, repo) = await ResolveRepositoryAsync(request.RepositoryId, ct);
+        var (owner, repo, baseBranch) = await ResolveRepositoryAsync(request.RepositoryId, ct);
         // One key per attempt: the same diff on the same base is the same attempt (the contract carries no attempt number).
         var key = $"pr:{request.IncidentKey}:{Hash(request.BaseSha + "\n" + request.UnifiedDiff)}";
-        await using var scope = await idempotency.BeginAsync(key, "OpenPullRequest", ct);
+        await using var scope = await idempotency.BeginAsync(key, OpenPullRequestOperation, ct);
 
         if (scope.GetInt64("number") is { } doneNumber)
         {
@@ -68,7 +71,7 @@ public sealed partial class GitHubPipelineGateway(
             await PointBranchAsync(owner, repo, request.BranchName, commitSha, ct);
         }
 
-        var pr = open ?? await CreatePullRequestAsync(owner, repo, request, ct);
+        var pr = open ?? await CreatePullRequestAsync(owner, repo, baseBranch, request, ct);
         var number = pr.GetProperty("number").GetInt32();
         await AddLabelsAsync(owner, repo, number, request.Labels, ct);
 
@@ -78,20 +81,20 @@ public sealed partial class GitHubPipelineGateway(
         return info;
     }
 
-    public async Task DispatchWorkflowAsync(string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
+    public async Task DispatchWorkflowAsync(string? repository, string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
     {
         if (!inputs.TryGetValue("idempotency_key", out var idempotencyKey) || string.IsNullOrWhiteSpace(idempotencyKey))
         {
             throw new ArgumentException("Workflow dispatches need inputs[\"idempotency_key\"] (deep-end O1).", nameof(inputs));
         }
 
-        var (owner, repo) = ParseRepository(options.Value.Repository);
+        var (owner, repo, branch) = await ResolveRepositoryAsync(repository, ct);
         await using var scope = await idempotency.BeginAsync($"dispatch:{workflow}:{idempotencyKey}", "DispatchWorkflow", ct);
         if (scope.GetString("dispatchedAt") is null)
         {
             var since = clock.UtcNow.AddSeconds(-5);
             await github.PostAsync($"repos/{owner}/{repo}/actions/workflows/{Uri.EscapeDataString(workflow)}/dispatches",
-                new { @ref = options.Value.BaseBranch, inputs }, ct);
+                new { @ref = branch, inputs }, ct);
             await scope.SetAsync(new Dictionary<string, object> { ["dispatchedAt"] = since.ToString("O", CultureInfo.InvariantCulture) }, ct);
             LogDispatched(logger, workflow, idempotencyKey);
         }
@@ -102,9 +105,9 @@ public sealed partial class GitHubPipelineGateway(
         }
     }
 
-    public async Task<PipelineRunInfo> GetRunAsync(long runId, CancellationToken ct)
+    public async Task<PipelineRunInfo> GetRunAsync(string? repository, long runId, CancellationToken ct)
     {
-        var (owner, repo) = ParseRepository(options.Value.Repository);
+        var (owner, repo, _) = await ResolveRepositoryAsync(repository, ct);
         var run = await github.TryGetAsync($"repos/{owner}/{repo}/actions/runs/{runId}", ct) ?? throw new NotFoundException("PipelineRun", runId);
         var jobs = await github.GetAsync($"repos/{owner}/{repo}/actions/runs/{runId}/jobs?per_page=100", ct);
 
@@ -121,7 +124,7 @@ public sealed partial class GitHubPipelineGateway(
         var runStatus = Str(run, "status");
         return new PipelineRunInfo(runId, Str(run, "name") ?? "", GitHubPayloadParser.MapStatus(runStatus),
             runStatus == "waiting" ? PipelineConclusion.ActionRequired : GitHubPayloadParser.MapConclusion(Str(run, "conclusion")),
-            Str(run, "html_url") ?? "", list);
+            Str(run, "html_url") ?? "", list, run.TryGetProperty("run_attempt", out var attempt) && attempt.TryGetInt32(out var n) && n > 0 ? n : 1);
     }
 
     private async Task<string> CreateCommitAsync(string owner, string repo, OpenPrRequest request, CancellationToken ct)
@@ -133,7 +136,7 @@ public sealed partial class GitHubPipelineGateway(
         }
 
         // Full new file contents come from a workspace with the patch applied (PL-17 rules: DiffPolicy, git apply --check).
-        await using var workspace = await workspaces.CreateAsync(request.RepositoryId, request.BaseSha, request.UnifiedDiff, ct);
+        await using var workspace = await workspaces.CreateAsync(request.RepositoryId, request.BaseSha, request.UnifiedDiff, request.Project?.AllowedRoots ?? [], ct);
         var baseCommit = await github.GetAsync($"repos/{owner}/{repo}/git/commits/{request.BaseSha}", ct);
         var baseTree = baseCommit.GetProperty("tree").GetProperty("sha").GetString()!;
 
@@ -163,9 +166,9 @@ public sealed partial class GitHubPipelineGateway(
 
     private async Task PointBranchAsync(string owner, string repo, string branch, string sha, CancellationToken ct)
     {
-        if (!branch.StartsWith(FixBranchPrefix, StringComparison.Ordinal))
+        if (!branch.StartsWith(FixBranches.Prefix, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException($"Refusing to write ref {branch}: only {FixBranchPrefix}* may be created or force-updated.");
+            throw new InvalidOperationException($"Refusing to write ref {branch}: only {FixBranches.Prefix}* may be created or force-updated.");
         }
 
         var refPath = $"repos/{owner}/{repo}/git/refs/heads/{EscapePath(branch)}";
@@ -185,12 +188,12 @@ public sealed partial class GitHubPipelineGateway(
         return list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0] : null;
     }
 
-    private async Task<JsonElement> CreatePullRequestAsync(string owner, string repo, OpenPrRequest request, CancellationToken ct)
+    private async Task<JsonElement> CreatePullRequestAsync(string owner, string repo, string baseBranch, OpenPrRequest request, CancellationToken ct)
     {
         try
         {
             return await github.PostAsync($"repos/{owner}/{repo}/pulls",
-                new { title = request.Title, head = request.BranchName, @base = options.Value.BaseBranch, body = request.Body, maintainer_can_modify = false }, ct);
+                new { title = request.Title, head = request.BranchName, @base = baseBranch, body = request.Body, maintainer_can_modify = false }, ct);
         }
         catch (GitHubApiException ex) when (ex.Status == System.Net.HttpStatusCode.UnprocessableEntity)
         {
@@ -246,23 +249,25 @@ public sealed partial class GitHubPipelineGateway(
                 return null;
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(2), ct); // a short, bounded wait inside one call; not a timer
+            await Task.Delay(DispatchLookupInterval, ct); // a short, bounded wait inside one call; not a timer
         }
     }
 
-    private async Task<(string Owner, string Repo)> ResolveRepositoryAsync(string repositoryId, CancellationToken ct)
+    /// <summary>A connected repository by id, "owner/name", or the configured one, with the branch fixes go to.</summary>
+    private async Task<(string Owner, string Repo, string Branch)> ResolveRepositoryAsync(string? repository, CancellationToken ct)
     {
-        if (Guid.TryParse(repositoryId, out var id))
+        if (Guid.TryParse(repository, out var id))
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
-            var row = await db.Repositories.AsNoTracking().Where(r => r.Id == id).Select(r => new { r.Owner, r.Name }).FirstOrDefaultAsync(ct);
+            var row = await db.Repositories.AsNoTracking().Where(r => r.Id == id).Select(r => new { r.Owner, r.Name, r.DefaultBranch }).FirstOrDefaultAsync(ct);
             if (row is not null && row.Owner.Length > 0 && row.Name.Length > 0)
             {
-                return (row.Owner, row.Name);
+                return (row.Owner, row.Name, string.IsNullOrWhiteSpace(row.DefaultBranch) ? options.Value.BaseBranch : row.DefaultBranch);
             }
         }
 
-        return ParseRepository(options.Value.Repository);
+        var (owner, name) = ParseRepository(repository?.Contains('/', StringComparison.Ordinal) == true ? repository : options.Value.Repository);
+        return (owner, name, options.Value.BaseBranch);
     }
 
     private static (string Owner, string Repo) ParseRepository(string value)

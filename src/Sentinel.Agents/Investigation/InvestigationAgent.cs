@@ -10,6 +10,15 @@ namespace Sentinel.Agents.Investigation;
 
 public sealed partial class InvestigationAgent : AgentBase
 {
+    private static readonly TimeSpan durIngestLag = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan durLookBack = TimeSpan.FromMinutes(10);
+    private const int evtLogLimit = 50;
+    private const int evtLogSample = 10;
+    private const int evtLogChars = 500;
+    private const int evtPoolLogLimit = 20;
+    private const int evtTraceLimit = 10;
+    private const int evtSample = 5;
+
     private static readonly string[] _metNames = [MetricNames.ErrorRate, MetricNames.P95LatencyMs, MetricNames.PoolUsagePct, MetricNames.RequestRate];
 
     private readonly ITelemetryQuery _metTelemetry;
@@ -26,8 +35,8 @@ public sealed partial class InvestigationAgent : AgentBase
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var tsTo = _tsClock.UtcNow.AddSeconds(-10);
-        var tsFrom = tsTo.AddMinutes(-10);
+        var tsTo = _tsClock.UtcNow - durIngestLag;
+        var tsFrom = tsTo - durLookBack;
         var evtItems = new List<EvidenceItem>();
 
         foreach (var metName in _metNames)
@@ -60,26 +69,26 @@ public sealed partial class InvestigationAgent : AgentBase
 
         await CollectAsync("logs", async () =>
         {
-            var evtLogs = await _metTelemetry.SearchLogsAsync(ctx.ServiceName, null, tsFrom, tsTo, 50, ct);
+            var evtLogs = await _metTelemetry.SearchLogsAsync(ctx.ServiceName, null, tsFrom, tsTo, evtLogLimit, ct);
             if (evtLogs.Count > 0)
                 evtItems.Add(MakeEvidence(ctx, EvidenceType.Log, "postgres:TelemetryLogs", "logs:recent",
-                    new { count = evtLogs.Count, sample = evtLogs.TakeLast(10).Select(l => new { l.Timestamp, l.Severity, Body = Truncate(l.Body, 500) }) }));
+                    new { count = evtLogs.Count, sample = evtLogs.TakeLast(evtLogSample).Select(l => new { l.Timestamp, l.Severity, Body = Truncate(l.Body, evtLogChars) }) }));
         });
 
         await CollectAsync("logs:pool", async () =>
         {
-            var evtPoolLogs = await _metTelemetry.SearchLogsAsync(ctx.ServiceName, "connection pool", tsFrom, tsTo, 20, ct);
+            var evtPoolLogs = await _metTelemetry.SearchLogsAsync(ctx.ServiceName, "connection pool", tsFrom, tsTo, evtPoolLogLimit, ct);
             if (evtPoolLogs.Count > 0)
                 evtItems.Add(MakeEvidence(ctx, EvidenceType.Log, "postgres:TelemetryLogs", "logs:pool",
-                    new { count = evtPoolLogs.Count, messages = evtPoolLogs.Select(l => Truncate(l.Body, 500)).Distinct().Take(5) }));
+                    new { count = evtPoolLogs.Count, messages = evtPoolLogs.Select(l => Truncate(l.Body, evtLogChars)).Distinct().Take(evtSample) }));
         });
 
         await CollectAsync("traces", async () =>
         {
-            var metTraces = await _metTelemetry.GetSlowTracesAsync(ctx.ServiceName, tsFrom, tsTo, 10, ct);
+            var metTraces = await _metTelemetry.GetSlowTracesAsync(ctx.ServiceName, tsFrom, tsTo, evtTraceLimit, ct);
             if (metTraces.Count > 0)
                 evtItems.Add(MakeEvidence(ctx, EvidenceType.Trace, "postgres:TelemetrySpans", "traces:slow",
-                    new { count = metTraces.Count, slowestMs = metTraces.Max(t => t.DurationMs), sample = metTraces.Take(5).Select(t => new { t.TraceId, t.RootName, t.DurationMs, t.SlowestSpanName }) }));
+                    new { count = metTraces.Count, slowestMs = metTraces.Max(t => t.DurationMs), sample = metTraces.Take(evtSample).Select(t => new { t.TraceId, t.RootName, t.DurationMs, t.SlowestSpanName }) }));
         });
 
         var ctxEnriched = ctx with { Evidence = [.. ctx.Evidence, .. evtItems] };

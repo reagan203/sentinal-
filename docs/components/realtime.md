@@ -26,8 +26,8 @@ API IncidentEventListener <──LISTEN── loads the stored row ──> Signa
 
 ## Hub
 
-URL: `/hubs/incidents` (JSON protocol). Anonymous for now; PL-06 adds `[Authorize]` and reads the JWT from the
-`access_token` query string.
+URL: `/hubs/incidents` (JSON protocol). Signed-in users only: the hub reads the JWT from the `Authorization` header or,
+for WebSockets, from the `access_token` query string. Proxies must not log that query string.
 
 | Client calls | Effect |
 | --- | --- |

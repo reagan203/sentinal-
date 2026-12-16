@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
@@ -204,7 +205,7 @@ public sealed class GitHubWebhookTests(PostgresFixture postgres)
         (await CountAsync(cs, """SELECT count(*) FROM "Jobs" WHERE "Kind" = 'pipeline.poll' AND "Status" = 'Queued'""", ct)).ShouldBe(1);
 
         var gateway = Substitute.For<IPipelineGateway>();
-        gateway.GetRunAsync(9001001, Arg.Any<CancellationToken>()).Returns(new PipelineRunInfo(
+        gateway.GetRunAsync(Arg.Any<string?>(), 9001001, Arg.Any<CancellationToken>()).Returns(new PipelineRunInfo(
             9001001, "payments-ci", PipelineRunStatus.Completed, PipelineConclusion.Success, "https://github.com/example-org/sentinel-demo/actions/runs/9001001",
             [new PipelineJobInfo("build-test", PipelineRunStatus.Completed, PipelineConclusion.Success, null)]));
 
@@ -213,7 +214,37 @@ public sealed class GitHubWebhookTests(PostgresFixture postgres)
         stillOpen.ShouldBeFalse();
         (await CountAsync(cs, """SELECT count(*) FROM "PipelineRuns" WHERE "Status" = 'Completed'""", ct)).ShouldBe(2);
         (await StageStatusesAsync(cs, incident, ct)).ShouldBe(["Queued", "Completed", "Completed"]);
-        (await ScalarAsync<string>(cs, """SELECT "DeliveryId" FROM "PipelineRuns" WHERE "Job" IS NULL""", ct)).ShouldStartWith("poll:9001001:-:Completed");
+        (await ScalarAsync<string>(cs, """SELECT "DeliveryId" FROM "PipelineRuns" WHERE "Job" IS NULL""", ct)).ShouldStartWith("poll:9001001:1:-:Completed");
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Poll_ManyOpenRuns_NewestBatchOnlyAndNoneGitHubHasEnded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        await SeedRemediationAsync(cs, ct);
+        var limits = new PipelineOptions { PollBatchSize = 2 };
+        var (sut, _, _) = Processor(cs, AdapterMode.Real, limits);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            var now = DateTimeOffset.UtcNow;
+            PipelineRun Run(long id, DateTimeOffset? started) => new()
+            {
+                Id = Guid.NewGuid(), ExternalRunId = id, Workflow = "payments-ci", Status = PipelineRunStatus.InProgress,
+                StartedAt = started, Url = $"https://github.com/example-org/sentinel-demo/actions/runs/{id}", DeliveryId = $"d-{id}",
+            };
+            db.PipelineRuns.AddRange(Run(1, now), Run(2, now.AddDays(-20)), Run(3, null), Run(4, now - limits.PollGiveUpAfter - TimeSpan.FromHours(1)));
+            await db.SaveChangesAsync(ct);
+        }
+
+        var asked = new List<long>();
+        var gateway = Substitute.For<IPipelineGateway>();
+        gateway.GetRunAsync(Arg.Any<string?>(), Arg.Do<long>(asked.Add), Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException("offline"));
+
+        (await sut.PollAsync(gateway, ct)).ShouldBeTrue();
+
+        asked.ShouldBe([3, 2]);
     }
 
     [Fact]
@@ -226,16 +257,148 @@ public sealed class GitHubWebhookTests(PostgresFixture postgres)
         var gateway = Substitute.For<IPipelineGateway>();
 
         (await sut.PollAsync(gateway, ct)).ShouldBeFalse();
-        await gateway.DidNotReceiveWithAnyArgs().GetRunAsync(default, default);
+        await gateway.DidNotReceiveWithAnyArgs().GetRunAsync(default, default, default);
     }
 
-    private static (PipelineEventProcessor Sut, IEventPublisher Events, RecordingOrchestrator Orchestrator) Processor(string cs, AdapterMode pipeline = AdapterMode.Fake)
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Process_FailedRunRerunInGitHub_MovesOnToTheNewAttemptAndIgnoresTheOldOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var (incident, _) = await SeedRemediationAsync(cs, ct);
+        var (sut, _, orchestrator) = Processor(cs);
+        var failed = Payload("workflow_run.completed.json").Replace("\"conclusion\": \"success\"", "\"conclusion\": \"failure\"");
+
+        await StoreAsync(cs, "d-failed", "workflow_run", failed, ct);
+        await sut.ProcessDeliveryAsync("d-failed", ct);
+        await StoreAsync(cs, "d-rerun", "workflow_run", Attempt2(Payload("workflow_run.in_progress.json")), ct);
+        await sut.ProcessDeliveryAsync("d-rerun", ct);
+        await StoreAsync(cs, "d-late", "workflow_run", failed.Replace("\"failure\"", "\"cancelled\""), ct);
+        await sut.ProcessDeliveryAsync("d-late", ct); // attempt 1, arriving after attempt 2 started
+
+        (await CountAsync(cs, """SELECT count(*) FROM "PipelineRuns" """, ct)).ShouldBe(1);
+        (await ScalarAsync<int>(cs, """SELECT "Attempt" FROM "PipelineRuns" """, ct)).ShouldBe(2);
+        (await ScalarAsync<string>(cs, """SELECT "Status" FROM "PipelineRuns" """, ct)).ShouldBe("InProgress");
+        (await CountAsync(cs, """SELECT count(*) FROM "PipelineRuns" WHERE "CompletedAt" IS NULL AND "Conclusion" IS NULL""", ct)).ShouldBe(1);
+        (await StageStatusesAsync(cs, incident, ct)).ShouldBe(["Completed", "InProgress"]);
+        orchestrator.Events.Select(e => (e.Attempt, e.Conclusion)).ShouldBe([(1, PipelineConclusion.Failure), (2, null)]);
+
+        static string Attempt2(string body)
+        {
+            var changed = System.Text.RegularExpressions.Regex.Replace(body, "\"run_attempt\": ?1", "\"run_attempt\": 2");
+            changed.ShouldContain("\"run_attempt\": 2");
+            return changed;
+        }
+    }
+
+    [Theory]
+    [InlineData("Example-Org", "sentinel-demo", true)]
+    [InlineData("example-org", "another-repo", false)]
+    [Trait("Id", "PL-24")]
+    public async Task Process_FixBranchName_CountsOnlyInTheServicesOwnRepository(string owner, string name, bool linked)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var (_, remediation) = await SeedRemediationAsync(cs, ct);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            db.Repositories.Add(new Repository { Id = Guid.NewGuid(), ProjectId = db.Projects.Single().Id, Owner = owner, Name = name, DefaultBranch = "main" });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var (sut, _, orchestrator) = Processor(cs);
+        await StoreAsync(cs, "d-run", "workflow_run", Payload("workflow_run.completed.json"), ct);
+        await sut.ProcessDeliveryAsync("d-run", ct);
+        await StoreAsync(cs, "d-merged", "pull_request", Payload("pull_request.closed_merged.json"), ct);
+        await sut.ProcessDeliveryAsync("d-merged", ct);
+
+        orchestrator.Events[0].RemediationId.ShouldBe(linked ? remediation : null);
+        (await CountAsync(cs, """SELECT count(*) FROM "Remediations" WHERE "MergeCommitSha" IS NOT NULL""", ct)).ShouldBe(linked ? 1 : 0);
+        orchestrator.Events.Count.ShouldBe(linked ? 2 : 1);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Process_WorkflowNamedOnAService_TrackedWithoutConfiguration()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var (_, remediation) = await SeedRemediationAsync(cs, ct);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            db.Services.Single().Delivery.CiWorkflow = "orders-ci";
+            await db.SaveChangesAsync(ct);
+        }
+
+        var (sut, _, orchestrator) = Processor(cs);
+        await StoreAsync(cs, "d-old", "workflow_run", Payload("workflow_run.completed.json"), ct);
+        await sut.ProcessDeliveryAsync("d-old", ct);
+        await StoreAsync(cs, "d-new", "workflow_run", Payload("workflow_run.completed.json").Replace("\"payments-ci\"", "\"orders-ci\""), ct);
+        await sut.ProcessDeliveryAsync("d-new", ct);
+
+        var seen = orchestrator.Events.ShouldHaveSingleItem();
+        seen.Workflow.ShouldBe("orders-ci");
+        seen.RemediationId.ShouldBe(remediation);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-T37")]
+    [Trait("Id", "PL-24")]
+    public async Task Process_RollbackRun_LinkedByTheKeyInItsRunName()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var (incident, _) = await SeedRemediationAsync(cs, ct);
+        var rollback = Guid.NewGuid();
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            db.Remediations.Add(new Remediation { Id = rollback, IncidentId = incident, Kind = RemediationKind.Rollback, Status = RemediationStatus.Approved, CreatedAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var (sut, _, orchestrator) = Processor(cs);
+        var body = Payload("workflow_run.completed.json")
+            .Replace("\"name\": \"payments-ci\"", $"\"name\": \"any-rollback\", \"display_title\": \"rollback:{rollback} INC-1042 to production\"")
+            .Replace("\"success\"", "\"failure\"").Replace(FixBranch, "main");
+        await StoreAsync(cs, "d-rollback", "workflow_run", body, ct);
+        await sut.ProcessDeliveryAsync("d-rollback", ct);
+
+        var seen = orchestrator.Events.ShouldHaveSingleItem();
+        seen.RemediationId.ShouldBe(rollback);
+        seen.Conclusion.ShouldBe(PipelineConclusion.Failure);
+        (await StageStatusesAsync(cs, incident, ct)).ShouldBe(["Completed"]);
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    public async Task Process_FixPullRequestClosedUnmerged_ReportedAsCancelled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await postgres.CreateMigratedDatabaseAsync();
+        var (_, remediation) = await SeedRemediationAsync(cs, ct);
+        var (sut, _, orchestrator) = Processor(cs);
+        var body = Payload("pull_request.closed_merged.json").Replace("\"merged\": true", "\"merged\": false");
+
+        await StoreAsync(cs, "d-closed", "pull_request", body, ct);
+        await sut.ProcessDeliveryAsync("d-closed", ct);
+        await StoreAsync(cs, "d-someone", "pull_request", body.Replace(FixBranch, "feature/x"), ct);
+        await sut.ProcessDeliveryAsync("d-someone", ct);
+
+        var seen = orchestrator.Events.ShouldHaveSingleItem();
+        (seen.Workflow, seen.Conclusion, seen.RemediationId).ShouldBe((PipelineWorkflows.PullRequest, PipelineConclusion.Cancelled, remediation));
+        (await CountAsync(cs, """SELECT count(*) FROM "Remediations" WHERE "MergeCommitSha" IS NOT NULL""", ct)).ShouldBe(0);
+        (await CountAsync(cs, """SELECT count(*) FROM "WebhookDeliveries" WHERE "Status" = 'Ignored'""", ct)).ShouldBe(1);
+    }
+
+    private static (PipelineEventProcessor Sut, IEventPublisher Events, RecordingOrchestrator Orchestrator) Processor(
+        string cs, AdapterMode pipeline = AdapterMode.Fake, PipelineOptions? options = null)
     {
         var factory = PostgresFixture.CreateFactory(cs);
         var clock = new SystemClock();
         var events = new PersistingEventPublisher(factory, Options.Create(new EventOptions { ValidateSchema = true }), clock);
         var orchestrator = new RecordingOrchestrator();
-        var sut = new PipelineEventProcessor(factory, events, orchestrator, Options.Create(new PipelineOptions()),
+        var sut = new PipelineEventProcessor(factory, events, orchestrator, Options.Create(options ?? new PipelineOptions()),
             Options.Create(new SentinelAdapterOptions { Pipeline = pipeline }), clock, NullLogger<PipelineEventProcessor>.Instance);
         return (sut, events, orchestrator);
     }

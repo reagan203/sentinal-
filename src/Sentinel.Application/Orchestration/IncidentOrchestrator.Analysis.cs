@@ -45,6 +45,8 @@ public sealed partial class IncidentOrchestrator
 
     private async Task RunRemediationAsync(Incident incData, CancellationToken ct)
     {
+        var svcCtx = await _svcDirectory.GetAsync(incData.ServiceId, ct);
+        var rpoBase = WhyNotFixable(svcCtx) is null ? await ResolveBaseAsync(svcCtx, ct) : _cfgOpts.cfgBaseRef;
         var agtOutcome = await RunAgentAsync(incData, AgentNames.Remediation, ct);
         if (agtOutcome is null) return;
 
@@ -64,7 +66,7 @@ public sealed partial class IncidentOrchestrator
             return;
         }
 
-        var remVerdict = PatchPolicy.Evaluate(remProposal.Diff);
+        var remVerdict = PatchPolicy.Evaluate(remProposal.Diff, svcCtx.Project?.AllowedRoots);
         if (!remVerdict.IsAllowed)
         {
             await HaltAsync(incData, evtPending, $"Generated patch violates the patch policy: {string.Join("; ", remVerdict.Reasons)}", ct);
@@ -81,6 +83,7 @@ public sealed partial class IncidentOrchestrator
             IncidentId = incData.Id,
             Kind = RemediationKind.CodePatch,
             BranchName = FixBranch(incData),
+            BaseSha = rpoBase,
             Diff = remProposal.Diff,
             Explanation = string.IsNullOrWhiteSpace(remProposal.Explanation) ? remProposal.Summary : remProposal.Explanation,
             Risks = remProposal.Risks,
@@ -111,7 +114,8 @@ public sealed partial class IncidentOrchestrator
             return;
         }
 
-        var remVerdict = PatchPolicy.Evaluate(remLatest.Diff);
+        var svcCtx = await _svcDirectory.GetAsync(incData.ServiceId, ct);
+        var remVerdict = PatchPolicy.Evaluate(remLatest.Diff, svcCtx.Project?.AllowedRoots);
         if (!remVerdict.IsAllowed)
         {
             remLatest.Status = RemediationStatus.ValidationFailed;
@@ -122,13 +126,13 @@ public sealed partial class IncidentOrchestrator
         remLatest.Status = RemediationStatus.Validating;
         await CommitAsync(incData, evtPending, ct);
 
-        var svcCtx = await _svcDirectory.GetAsync(incData.ServiceId, ct);
         var sbxResult = await _sbxRunner.RunAsync(new SandboxRequest(
             RepositoryId: svcCtx.RepositoryId,
-            BaseSha: _cfgOpts.cfgBaseRef,
+            BaseSha: remLatest.BaseSha ?? _cfgOpts.cfgBaseRef,
             UnifiedDiff: remLatest.Diff,
             TestFilter: null,
-            Timeout: TimeSpan.FromSeconds(_cfgOpts.cfgSandboxTimeoutSecs)), ct);
+            Timeout: TimeSpan.FromSeconds(_cfgOpts.cfgSandboxTimeoutSecs),
+            Project: svcCtx.Project), ct);
 
         var vldRun = new ValidationRun
         {
@@ -169,9 +173,9 @@ public sealed partial class IncidentOrchestrator
                     attempt = remLatest.Attempt,
                     outcome = sbxResult.Outcome.ToString(),
                     failed = sbxResult.Failed,
-                    failedTests = sbxResult.FailedTests.Take(20),
-                    logsTail = Tail(sbxResult.Logs, 2000),
-                    rejectedDiff = Clip(remLatest.Diff, 3000),
+                    failedTests = sbxResult.FailedTests.Take(fbkTestsMax),
+                    logsTail = Tail(sbxResult.Logs, fbkLogMax),
+                    rejectedDiff = Clip(remLatest.Diff, fbkDiffMax),
                 });
                 Transition(incData, evtPending, IncidentState.ValidationFailed,
                     $"Sandbox failed ({sbxResult.Failed} failing tests) on attempt {remLatest.Attempt}");
@@ -202,6 +206,33 @@ public sealed partial class IncidentOrchestrator
         await HaltAsync(incData, evtPending, $"{incData.State} after {remAttempts} of {_cfgOpts.cfgMaxAttempts} attempt(s)", ct);
     }
 
+    /// <summary>
+    /// The commit this attempt is written against. Fixed once per attempt, so the sandbox tests and the pull request
+    /// starts from the same code; a branch name would move in between, and git apply and the GitHub API need a sha.
+    /// </summary>
+    private async Task<string> ResolveBaseAsync(ServiceContext svcCtx, CancellationToken ct)
+    {
+        if (_rpoReader is null || _cfgOpts.cfgBaseRef != OrchestrationOptions.HeadRef) return _cfgOpts.cfgBaseRef;
+        var rpoNewest = await _rpoReader.GetRecentCommitsAsync(svcCtx.RepositoryId, 1, ct);
+        return rpoNewest.Count > 0 ? rpoNewest[0].Sha : _cfgOpts.cfgBaseRef;
+    }
+
+    /// <summary>What a fix needs before work on it starts: code to read, both environments, and a way to test and ship it.</summary>
+    private string? WhyNotFixable(ServiceContext svcCtx)
+    {
+        if (svcCtx.RepositoryId.Length == 0)
+            return $"No repository is chosen for {svcCtx.ServiceName}; connect one to its project or pick one for the service";
+
+        var envMissing = new[] { _cfgOpts.cfgStagingEnvironment, _cfgOpts.cfgProductionEnvironment }
+            .Where(envName => svcCtx.Environments?.Contains(envName, StringComparer.OrdinalIgnoreCase) == false)
+            .ToList();
+        if (envMissing.Count > 0)
+            return $"{svcCtx.ServiceName} has no {string.Join(" or ", envMissing)} environment, so a fix cannot be shipped";
+
+        var svcMissing = (svcCtx.Delivery ?? new ServiceDelivery()).Missing();
+        return svcMissing.Count == 0 ? null : $"{svcCtx.ServiceName} is not set up for fixes yet: set its {string.Join(", ", svcMissing)} on the Services page";
+    }
+
     private async Task<AgentOutcome?> RunAgentAsync(Incident incData, string agtName, CancellationToken ct)
     {
         var evtPending = new List<PendingEvent>();
@@ -223,13 +254,20 @@ public sealed partial class IncidentOrchestrator
             ?? throw new InvalidOperationException($"Agent '{agtName}' is not registered");
 
         var svcCtx = await _svcDirectory.GetAsync(incData.ServiceId, ct);
+        if (agtName is AgentNames.CodeAnalysis or AgentNames.Remediation && WhyNotFixable(svcCtx) is { } evtReason)
+        {
+            await HaltAsync(incData, evtPending, evtReason, ct);
+            return null;
+        }
+
         var agtCtx = new AgentContext(
             IncidentId: incData.Id,
             ServiceName: svcCtx.ServiceName,
             RepositoryId: svcCtx.RepositoryId,
             Evidence: incData.Evidence.ToList(),
             PreviousFindings: incData.Findings.Select(f => new AgentFinding(f.Kind, f.Description, f.Confidence, f.EvidenceIds, f.Disproof)).ToList(),
-            Attempt: CodePatches(incData).Count() + 1);
+            Attempt: CodePatches(incData).Count() + 1,
+            Project: svcCtx.Project);
 
         var invCurrent = incData.Investigations.OrderByDescending(i => i.StartedAt).FirstOrDefault()
             ?? OpenInvestigation(incData, evtPending);
@@ -274,13 +312,13 @@ public sealed partial class IncidentOrchestrator
         var llmUsage = _llmMeter.Take();
         agtRun.Status = agtResult.Succeeded ? AgentRunStatus.Succeeded : AgentRunStatus.Failed;
         agtRun.DurationMs = (long)Stopwatch.GetElapsedTime(durStart).TotalMilliseconds;
-        agtRun.Model = Clip(llmUsage.Model, agtModelMax);
+        agtRun.Model = Clip(llmUsage.Model, FieldLimits.ModelName);
         agtRun.InputTokens = llmUsage.InputTokens;
         agtRun.OutputTokens = llmUsage.OutputTokens;
         agtRun.Output = JsonSerializer.Serialize(new
         {
             agtResult.Succeeded,
-            summary = Clip(agtResult.Summary, 8000),
+            summary = Clip(agtResult.Summary, agtSummaryMax),
             evidenceIds = agtResult.NewEvidence.Select(e => e.Id),
             agtResult.Findings,
             agtResult.NextActions,

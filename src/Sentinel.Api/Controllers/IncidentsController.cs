@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Sentinel.Api.Http;
 using Sentinel.Infrastructure.Persistence.Queries;
 using Sentinel.Infrastructure.Remediations;
@@ -22,7 +23,7 @@ public sealed class IncidentsController(IncidentQueries incidents) : ControllerB
             return invalid;
         }
 
-        return Ok(await incidents.ListAsync(query.Status, query.Severity, query.Page, query.PageSize, ct));
+        return Ok(await incidents.ListAsync(new(query.Status, query.Severity, query.ServiceId, query.Q), query.Page, query.PageSize, ct));
     }
 
     /// <summary>Manual create (PL-18): a Detected incident with the next INC-#### key. Approver only (convention).</summary>
@@ -54,15 +55,30 @@ public sealed class IncidentsController(IncidentQueries incidents) : ControllerB
     public async Task<IActionResult> Investigate(string id, [FromServices] IncidentCommands commands, CancellationToken ct) =>
         Accepted(await commands.InvestigateAsync(id, ct));
 
-    /// <summary>Closes from Resolved, Escalated or NeedsHumanInvestigation; otherwise 409 invalid-state.</summary>
+    /// <summary>Closes from Detected, Resolved, Escalated or NeedsHumanInvestigation; otherwise 409 invalid-state. The reason goes on the timeline.</summary>
     [HttpPost("{id}/close")]
     [ProducesResponseType<IncidentDetailDto>(StatusCodes.Status200OK)]
+    [ProblemResponse(400)]
     [ProblemResponse(401)]
     [ProblemResponse(403)]
     [ProblemResponse(404)]
     [ProblemResponse(409)]
-    public async Task<IncidentDetailDto> Close(string id, [FromServices] IncidentCommands commands, CancellationToken ct) =>
-        await commands.CloseAsync(id, ct);
+    public async Task<IActionResult> Close(string id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CloseIncidentRequest? request,
+        [FromServices] IValidator<CloseIncidentRequest> validator, [FromServices] IncidentCommands commands, CancellationToken ct)
+    {
+        if (request is not null && await this.ValidateAsync(validator, request, ct) is { } invalid)
+        {
+            return invalid;
+        }
+
+        return Ok(await commands.CloseAsync(id, CurrentUser.Id(User), request?.Reason, ct));
+    }
+
+    /// <summary>Counts per state and severity plus the newest incidents, for the Overview screen.</summary>
+    [HttpGet("overview")]
+    [ProducesResponseType<IncidentOverviewDto>(StatusCodes.Status200OK)]
+    [ProblemResponse(401)]
+    public async Task<IncidentOverviewDto> Overview(CancellationToken ct) => await incidents.OverviewAsync(ct);
 
     [HttpGet("{id}")]
     [ProducesResponseType<IncidentDetailDto>(StatusCodes.Status200OK)]

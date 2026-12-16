@@ -35,6 +35,41 @@ public sealed class IncidentOrchestratorTests
         h.Jobs.Scheduled.ShouldContain(j => j.Kind == JobKinds.IncidentRun && j.IncidentId == id);
     }
 
+    [Theory]
+    [Trait("Id", "PL-24")]
+    [InlineData(IncidentState.AnalyzingCode)]
+    [InlineData(IncidentState.Remediating)]
+    public async Task CodeStep_ServiceWithoutRepository_EscalatesWithoutCallingTheAgent(IncidentState state)
+    {
+        var h = new OrchestrationHarness(services: new DemoService("orders-api", repositoryId: ""));
+        var id = await h.NewIncidentAsync(state);
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.Escalated);
+        h.Get(id).Investigations.SelectMany(i => i.AgentRuns).ShouldBeEmpty();
+        Payload(h.Events.OfType(IncidentEventTypes.IncidentEscalated).ShouldHaveSingleItem()).GetProperty("reason").GetString()!.ShouldContain("orders-api");
+    }
+
+    [Theory]
+    [Trait("Id", "PL-24")]
+    [InlineData("staging", "production")]
+    [InlineData("production", "staging")]
+    public async Task CodeStep_ServiceWithoutBothEnvironments_EscalatesBeforeAnyFix(string has, string missing)
+    {
+        var h = new OrchestrationHarness(services: new OneService(new ServiceContext("orders-api", Guid.NewGuid().ToString(), [has])));
+        var id = await h.NewIncidentAsync(IncidentState.AnalyzingCode);
+        await h.RunAsync(id);
+
+        h.State(id).ShouldBe(IncidentState.Escalated);
+        h.Get(id).Investigations.SelectMany(i => i.AgentRuns).ShouldBeEmpty();
+        Payload(h.Events.OfType(IncidentEventTypes.IncidentEscalated).ShouldHaveSingleItem()).GetProperty("reason").GetString()!.ShouldContain($"orders-api has no {missing} environment");
+    }
+
+    private sealed class OneService(ServiceContext service) : IServiceDirectory
+    {
+        public Task<ServiceContext> GetAsync(Guid serviceId, CancellationToken ct) => Task.FromResult(service);
+    }
+
     [Fact]
     [Trait("Id", "AI-T72")]
     public async Task HappyPath_ReachesAwaitingApproval_WithValidatedPatch()
@@ -49,7 +84,7 @@ public sealed class IncidentOrchestratorTests
         rem.ValidationRuns.ShouldHaveSingleItem().Outcome.ShouldBe(ValidationOutcome.Passed);
         h.Events.OfType(IncidentEventTypes.ApprovalRequired).ShouldHaveSingleItem();
         h.Events.OfType(IncidentEventTypes.RemediationGenerated).ShouldHaveSingleItem();
-        h.Sandbox.Requests.ShouldHaveSingleItem().RepositoryId.ShouldBe(h.Options.cfgRepositoryId);
+        h.Sandbox.Requests.ShouldHaveSingleItem().RepositoryId.ShouldBe(DemoService.RepositoryId);
     }
 
     [Fact]
@@ -333,7 +368,7 @@ public sealed class IncidentOrchestratorTests
         var h = new OrchestrationHarness();
         var id = await h.AwaitingApprovalAsync();
         await h.ApproveAsync(id);
-        await h.PipelineAsync(id, h.Options.cfgCiWorkflow, PipelineRunStatus.InProgress, null);
+        await h.PipelineAsync(id, DemoService.CiWorkflow, PipelineRunStatus.InProgress, null);
         h.State(id).ShouldBe(IncidentState.CIRunning);
         await h.CiAsync(id, PipelineConclusion.Success);
         await h.CiAsync(id, PipelineConclusion.Success);
@@ -347,7 +382,7 @@ public sealed class IncidentOrchestratorTests
         var h = new OrchestrationHarness();
         var id = await h.AwaitingApprovalAsync();
         await h.ApproveAsync(id);
-        await h.PipelineAsync(id, h.Options.cfgCiWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Failure, "lint");
+        await h.PipelineAsync(id, DemoService.CiWorkflow, PipelineRunStatus.Completed, PipelineConclusion.Failure, "lint");
         h.State(id).ShouldBe(IncidentState.PullRequestOpened);
     }
 
@@ -437,7 +472,7 @@ public sealed class IncidentOrchestratorTests
         await h.CiAsync(id, PipelineConclusion.Success);
         await h.DeployAsync(id, "staging");
         await h.RunAsync(id);
-        await h.PipelineAsync(id, h.Options.cfgCdWorkflow, PipelineRunStatus.InProgress, null, h.Options.cfgProductionJob);
+        await h.PipelineAsync(id, DemoService.CdWorkflow, PipelineRunStatus.InProgress, null, h.Options.cfgProductionJob);
         await h.DeployAsync(id, "production");
         h.Verifier.Then(VerificationResultKind.Failed);
         await h.RunAsync(id);

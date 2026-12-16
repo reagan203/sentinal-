@@ -19,10 +19,12 @@ import type {
   Finding,
   IncidentDetail,
   IncidentEvent,
+  IncidentOverview,
   IncidentSummary,
   LoginResponse,
   MetricPoint,
   MetricSeries,
+  ProjectDetail,
   Remediation,
   RemediationPipeline,
   Service,
@@ -44,6 +46,7 @@ export const IDS = {
   service: '5e6d0a2b-0000-4000-8000-000000000101',
   envStaging: '5e6d0a2b-0000-4000-8000-000000000201',
   envProduction: '5e6d0a2b-0000-4000-8000-000000000202',
+  repository: '5e6d0a2b-0000-4000-8000-000000000301',
   incident: '7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042',
 } as const
 
@@ -58,32 +61,60 @@ export const approver: User = {
   name: 'Asha Approver',
   email: 'approver@acme.test',
   role: 'Approver',
+  disabled: false,
+  mustChangePassword: false,
 }
 export const viewer: User = {
   id: '15e00000-0000-4000-8000-000000000002',
   name: 'Victor Viewer',
   email: 'viewer@acme.test',
   role: 'Viewer',
+  disabled: false,
+  mustChangePassword: false,
 }
 export const users: readonly User[] = [approver, viewer]
 
-/** Accounts created through the mock sign-up (POST /auth/register). Lives until reload or reset. */
+/** Accounts created through the mock sign-up or POST /users. Lives until reload or reset. */
 const registeredUsers: User[] = []
 
 export function findUserByEmail(email: string): User | undefined {
   const wanted = email.trim().toLowerCase()
-  return [...users, ...registeredUsers].find((u) => u.email.toLowerCase() === wanted)
+  return allUsers().find((u) => u.email.toLowerCase() === wanted)
 }
 
-/** New accounts are always Viewers; approvers are assigned, never self-chosen. */
-export function registerMockUser(name: string, email: string): User {
-  const user: User = { id: crypto.randomUUID(), name: name.trim(), email: email.trim(), role: 'Viewer' }
+/** Sign-up always makes a Viewer; an Approver can create any role, with a temporary password. */
+export function registerMockUser(name: string, email: string, created: Partial<User> = {}): User {
+  const user: User = {
+    id: crypto.randomUUID(),
+    name: name.trim(),
+    email: email.trim(),
+    role: 'Viewer',
+    disabled: false,
+    mustChangePassword: false,
+    ...created,
+  }
   registeredUsers.push(user)
   return user
 }
 
+/** Accounts changed through the mocks (role, access, password). Lives until reload or reset. */
+const changedUsers = new Map<string, Partial<User>>()
+
 export function resetRegisteredUsers(): void {
   registeredUsers.length = 0
+  changedUsers.clear()
+}
+
+export function allUsers(): User[] {
+  return [...users, ...registeredUsers]
+    .map((user) => ({ ...user, ...changedUsers.get(user.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function changeMockUser(id: string, change: Partial<User>): User | undefined {
+  if (!allUsers().some((user) => user.id === id)) return undefined
+  changedUsers.set(id, { ...changedUsers.get(id), ...change })
+  return allUsers().find((user) => user.id === id)
 }
 
 /** Mock bearer token encoding the role; parsed back by the /auth/me handler. */
@@ -93,7 +124,7 @@ export function mockTokenFor(user: User): string {
 export function userFromToken(token: string | null): User | undefined {
   if (!token) return undefined
   const id = token.split('.')[2]
-  return [...users, ...registeredUsers].find((u) => u.id === id)
+  return allUsers().find((u) => u.id === id)
 }
 
 export function loginResponseFor(user: User): LoginResponse {
@@ -156,6 +187,17 @@ export const incidentSummary: IncidentSummary = {
   state: incidentDetail.state,
   startedAt: incidentDetail.startedAt,
   resolvedAt: incidentDetail.resolvedAt,
+}
+
+/** What GET /incidents/overview answers for these incidents: a count per state and severity, and the newest five. */
+export function buildIncidentOverview(incidents: readonly IncidentSummary[]): IncidentOverview {
+  const groups = new Map<string, IncidentOverview['counts'][number]>()
+  for (const { state, severity } of incidents) {
+    const key = `${state}/${severity}`
+    groups.set(key, { state, severity, count: (groups.get(key)?.count ?? 0) + 1 })
+  }
+  const newest = [...incidents].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+  return { counts: [...groups.values()], recent: newest.slice(0, 5) }
 }
 
 /** Matches an incident path param against the incident's UUID or its key (case-insensitive). */
@@ -322,9 +364,39 @@ export const service: Service = {
   name: SERVICE_NAME,
   language: 'C#',
   createdAt: '2026-11-28T09:00:00Z',
+  repositoryId: null,
   environments: [
     { id: IDS.envStaging, serviceId: IDS.service, name: 'staging', baseUrl: 'http://localhost:5101', requiresApproval: false },
     { id: IDS.envProduction, serviceId: IDS.service, name: 'production', baseUrl: 'http://localhost:5201', requiresApproval: true },
+  ],
+  delivery: {
+    codePath: 'demo/PaymentsApi',
+    patchFolders: ['src', 'tests'],
+    sandboxImage: 'sentinel-sandbox-payments:current',
+    databaseConnectionName: 'Payments',
+    ciWorkflow: 'payments-ci',
+    cdWorkflow: 'payments-cd',
+    rollbackWorkflow: 'rollback.yml',
+    missing: [],
+  },
+}
+
+/** The seeded project (docs/components/api.md §Seed). The repository's owner is the contract's example. */
+export const project: ProjectDetail = {
+  id: IDS.project,
+  name: 'Acme Payments',
+  createdAt: '2026-11-28T09:00:00Z',
+  services: [service],
+  repositories: [
+    {
+      id: IDS.repository,
+      projectId: IDS.project,
+      provider: 'github',
+      owner: 'acme',
+      name: 'sentinel-demo',
+      defaultBranch: 'main',
+      installationId: null,
+    },
   ],
 }
 
@@ -339,6 +411,24 @@ export const detectionRules: DetectionRule[] = [
     kind: 'ErrorRate',
     threshold: 0.1,
     minRequests: 100,
+    windows: 2,
+    enabled: true,
+  },
+  {
+    id: 'de7ec700-0000-4000-8000-000000000002',
+    serviceId: IDS.service,
+    kind: 'LatencyP95',
+    threshold: 2000,
+    minRequests: 0,
+    windows: 2,
+    enabled: true,
+  },
+  {
+    id: 'de7ec700-0000-4000-8000-000000000003',
+    serviceId: IDS.service,
+    kind: 'PoolUsage',
+    threshold: 0.9,
+    minRequests: 0,
     windows: 2,
     enabled: true,
   },

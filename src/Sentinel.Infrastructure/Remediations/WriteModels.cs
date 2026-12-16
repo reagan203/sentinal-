@@ -27,10 +27,13 @@ public sealed class InvalidStateException(string message, string? currentState) 
 /// <summary>POST /incidents body (contracts/openapi.yaml CreateIncidentRequest).</summary>
 public sealed record CreateIncidentRequest(Guid? ServiceId, string? Title, Severity? Severity, string? Fingerprint);
 
+/// <summary>POST /incidents/{id}/close body (optional).</summary>
+public sealed record CloseIncidentRequest(string? Reason);
+
 /// <summary>POST /remediations/{id}/approve body.</summary>
 public sealed record ApproveRequest(string? Comment);
 
-/// <summary>POST /remediations/{id}/reject body.</summary>
+/// <summary>POST /remediations/{id}/reject and /rollbacks/{id}/reject body.</summary>
 public sealed record RejectRequest(string? Reason);
 
 /// <summary>POST /services/{id}/rollback body.</summary>
@@ -46,6 +49,7 @@ public enum RollbackStatus
 {
     Proposed,
     Approved,
+    Rejected,
     Dispatched,
     Completed,
     Failed,

@@ -14,8 +14,8 @@
 #>
 param(
     [string]$Path = (Join-Path $HOME 'sentinal'),
-    [string]$Repo = $(if ($env:SENTINEL_REPO) { $env:SENTINEL_REPO } else { 'reagan203/sentinal-' }),
-    [string]$Owner = $(if ($env:GH_OWNER) { $env:GH_OWNER } else { 'reagan203' }),
+    [string]$Repo = $(. (Join-Path $PSScriptRoot 'lib/repo.ps1'); Get-SentinelRepo),
+    [string]$Owner = $(. (Join-Path $PSScriptRoot 'lib/repo.ps1'); Get-SentinelOwner),
     [string]$PaymentsTag = $env:PAYMENTS_GOOD_TAG
 )
 $ErrorActionPreference = 'Stop'

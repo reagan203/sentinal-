@@ -15,6 +15,8 @@ public sealed partial class VerificationAgent : AgentBase
     public const string VerdictFailed = "Failed";
     public const string VerdictInconclusive = "Inconclusive";
 
+    private static readonly TimeSpan durIngestLag = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan durLookBack = TimeSpan.FromMinutes(5);
     private static readonly string[] _metNames = [MetricNames.ErrorRate, MetricNames.P95LatencyMs, MetricNames.PoolUsagePct];
 
     private readonly ITelemetryQuery _metTelemetry;
@@ -31,8 +33,8 @@ public sealed partial class VerificationAgent : AgentBase
 
     public override async Task<AgentResult> ExecuteAsync(AgentContext ctx, CancellationToken ct)
     {
-        var tsTo = _tsClock.UtcNow.AddSeconds(-10);
-        var tsFrom = tsTo.AddMinutes(-5);
+        var tsTo = _tsClock.UtcNow - durIngestLag;
+        var tsFrom = tsTo - durLookBack;
         var evtItems = new List<EvidenceItem>();
 
         foreach (var metName in _metNames)

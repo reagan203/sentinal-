@@ -1,12 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import { register } from '@/api/generated/auth/auth'
+import { registerRequestPasswordMin as MIN_PASSWORD_LENGTH, RegisterRequest } from '@/api/generated/model'
 import { ApiError, ResponseValidationError } from '@/api/http'
-import { MIN_PASSWORD_LENGTH, register, type RegisterRequest } from '@/api/register'
 import { useAuth } from '@/auth/auth-context'
 import { returnPath } from '@/auth/return-path'
 import { Button } from '@/components/ui/button'
 import { PasswordInput } from '@/components/ui/password-input'
+import { fieldErrorsOf } from '@/lib/api-error'
 import { AuthShell, authInputClass, FormAlert } from './AuthShell'
 
 type Field = 'name' | 'email' | 'password' | 'confirm'
@@ -20,13 +22,11 @@ const FIELDS: readonly { field: Field; label: string; autoComplete: string }[] =
   { field: 'confirm', label: 'Confirm password', autoComplete: 'new-password' },
 ]
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
 function validate(values: Values): FieldErrors {
   const errors: FieldErrors = {}
   if (!values.name.trim()) errors.name = 'Enter your name.'
   if (!values.email.trim()) errors.email = 'Enter your email address.'
-  else if (!EMAIL.test(values.email.trim())) errors.email = 'Enter a valid email address.'
+  else if (!RegisterRequest.shape.email.safeParse(values.email.trim()).success) errors.email = 'Enter a valid email address.'
   if (values.password.length < MIN_PASSWORD_LENGTH) {
     errors.password = `Use at least ${MIN_PASSWORD_LENGTH} characters.`
   }
@@ -35,25 +35,15 @@ function validate(values: Values): FieldErrors {
   return errors
 }
 
-/** Maps a 400 problem's `errors` (camel or Pascal case keys) onto the form fields. */
-function serverFieldErrors(error: ApiError): FieldErrors {
-  const errors: FieldErrors = {}
-  for (const [key, messages] of Object.entries(error.fieldErrors ?? {})) {
-    const field = FIELDS.find((f) => f.field === key.toLowerCase())?.field
-    if (field && messages.length > 0) errors[field] = messages.join(' ')
-  }
-  return errors
-}
-
 function formMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.isConflict) return 'An account with this email already exists. Sign in instead.'
-    // The endpoint is not in the contract yet (src/api/register.ts); a server without it says 404.
-    if (error.isNotFound || error.status === 405) {
-      return 'Sign-up is not available on this server yet. Ask an administrator for an account.'
+    // The server can turn sign-up off (Sentinel:Auth:RegistrationEnabled); its detail says who to ask.
+    if (error.isForbidden) {
+      return error.problem?.detail ?? 'Sign-up is turned off on this server. Ask an Approver for an account.'
     }
     if (error.isRateLimited) return 'Too many attempts. Wait a minute and try again.'
-    if (error.status === 400) return error.problem?.detail ?? 'Check the highlighted fields.'
+    if (error.isInvalid) return error.problem?.detail ?? 'Check the highlighted fields.'
     return 'Sign-up failed because of a server error. Try again shortly.'
   }
   if (error instanceof ResponseValidationError) return 'The server sent an unexpected response. Try again shortly.'
@@ -76,7 +66,7 @@ export default function SignupPage() {
       navigate(returnPath(location.state), { replace: true })
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 400) setFieldErrors(serverFieldErrors(error))
+      setFieldErrors(fieldErrorsOf(error, FIELDS.map(({ field }) => field)))
       setValues((current) => ({ ...current, password: '', confirm: '' }))
       setShowPassword(false)
     },

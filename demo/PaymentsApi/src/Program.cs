@@ -11,6 +11,11 @@ using PaymentsApi.Payments;
 using PaymentsApi.Services;
 using PaymentsApi.Telemetry;
 
+if (args is [HealthProbe.Command, ..])
+{
+    return await HealthProbe.RunAsync(args.Length > 1 ? args[1] : HealthProbe.DefaultUrl);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var version = AppVersion.Resolve(builder.Configuration);
 
@@ -77,6 +82,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
         .LogInformation("Application started. Version {Version} ({Commit})", version.Version, version.Commit ?? "unknown commit"));
 
 app.Run();
+return 0;
 
 // Health probes, version checks and the toggle are not payment traffic; keep them out of the traces Sentinel reads.
 static bool IsPaymentTraffic(PathString path) =>

@@ -7,7 +7,7 @@ namespace Sentinel.Infrastructure.Fakes;
 /// <summary>Copies the fixture snapshot to a temp dir, initialises git and applies the diff with git apply.</summary>
 public sealed class TempDirWorkspace(IOptions<FixtureOptions> options) : IPatchWorkspace
 {
-    public async Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, CancellationToken ct)
+    public async Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, IReadOnlyList<string> allowedRoots, CancellationToken ct)
     {
         var source = Path.Combine(FixturePaths.Incident(options.Value), "repo", "files");
         var dir = Path.Combine(Path.GetTempPath(), "sentinel-ws-" + Guid.NewGuid().ToString("N")[..12]);

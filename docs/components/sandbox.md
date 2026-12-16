@@ -1,8 +1,9 @@
 # Sandbox runner and patch workspace (PL-17)
 
 The sandbox lets Sentinel claim "the fix was proven" and mean it. Before a PR is opened, the generated patch is
-applied to the commit that is running in production, built, and tested against a real Postgres. All of that runs in
-a container that cannot reach the internet, cannot write outside its own work volume and cannot outlive 180 s.
+applied to the newest commit of the service's repository, built, and tested against a real Postgres. The pull request
+starts from that same commit. All of that runs in
+a container that cannot reach the internet, cannot write outside its own work volume and cannot outlive 180 s. Those limits can be set lower, never higher.
 
 | Piece | Where | Adapter switch |
 |---|---|---|
@@ -10,7 +11,7 @@ a container that cannot reach the internet, cannot write outside its own work vo
 | `DockerSandboxRunner` (real `ISandboxRunner`) | `src/Sentinel.Infrastructure/Sandbox/DockerSandboxRunner.cs` | `Sentinel:Adapters:Sandbox = Real` |
 | `DiffPolicy` (which files a patch may touch) | `src/Sentinel.Infrastructure/Sandbox/DiffPolicy.cs` | always on in the real workspace |
 | `SandboxJanitor` (startup cleanup in the worker) | `src/Sentinel.Infrastructure/Sandbox/SandboxJanitor.cs` | registered when Sandbox = Real |
-| Sandbox image | `deploy/sandbox/` built by `scripts/build-sandbox-image.ps1` (or `.sh`) | `Sentinel:Sandbox:Image` |
+| Sandbox image | `deploy/sandbox/` built by `scripts/build-sandbox-image.ps1` (or `.sh`) | per service: Services > Fix settings ([add-a-service.md](add-a-service.md)) |
 
 ## Threat model
 
@@ -23,11 +24,11 @@ this container do?". The answer has to be: nothing that matters.
 |---|---|
 | Exfiltrate secrets or source over the network | Per-run Docker network with `Internal = true`: no route out, no DNS beyond the run's own containers (S3). A probe test checks this on every fixture run. |
 | Pull a malicious package at build time | Packages are restored **once, at image build** (S1). The run restores with `--locked-mode` from `/nuget` only (`deploy/sandbox/NuGet.Config`), and `/nuget` is read-only. The diff policy also rejects any change to `*.csproj`, `*.props`, `*.targets`, `packages.lock.json`, `NuGet.Config` and `global.json`. |
-| Escape to the host through Docker | The sandbox has **no Docker socket** and no bind mounts. Only the worker holds the socket (S4), and the worker never takes an image name or a flag from the request: they are constants in `DockerSandboxRunner`. |
+| Escape to the host through Docker | The sandbox has **no Docker socket** and no bind mounts. Only the worker holds the socket (S4), and every flag is a constant in `DockerSandboxRunner`. The image name comes from the service's settings, which only an Approver can change, and must be a local `sentinel-sandbox-*` name: no registry, no path. The LLM sees and sets neither. |
 | Escalate inside the container | User `10001:10001`, `CapDrop: ALL`, `no-new-privileges`, not privileged, read-only root filesystem. |
 | Exhaust the host | 1 GB memory with no swap, 2 CPUs, 512 pids, 512 MB `/tmp`, 180 s wall clock, then kill. |
 | Leave things behind | `finally` removes both containers, the volume and the network, even on cancellation. The worker's startup janitor removes anything labelled `sentinel.sandbox=true` older than 10 minutes. |
-| Change the pipeline, deploy scripts or other services | The diff policy allows only `demo/PaymentsApi/src/**` and `demo/PaymentsApi/tests/**`. It also rejects symlinks, submodules, binary patches, hidden paths, `..` and paths outside those folders. Rejected diffs never start a container. |
+| Change the pipeline, deploy scripts or other services | The diff policy allows only the folders set for the service (for payments-api `demo/PaymentsApi/src/**` and `demo/PaymentsApi/tests/**`); with none set, nothing. It also rejects symlinks, submodules, binary patches, hidden paths, `..` and paths outside those folders. Rejected diffs never start a container. |
 | Leak secrets in logs | Logs are capped at 1 MB and passed through `ISecretRedactor` before they are stored or shown. |
 
 ## One run, step by step
@@ -36,17 +37,17 @@ this container do?". The answer has to be: nothing that matters.
 worker (holds docker.sock)
  │ 1 GitPatchWorkspace: git fetch (bare mirror) → git worktree add <baseSha> → DiffPolicy → git apply --check → git apply
  │ 2 docker network create sbx-<run> --internal
- │ 3 postgres:16-alpine  alias "db", tmpfs data dir, random password, healthcheck pg_isready -h 127.0.0.1
+ │ 3 only with a test database name: postgres:16-alpine  alias "db", tmpfs data dir, random password, healthcheck pg_isready -h 127.0.0.1
  │ 4 docker volume create sbx-<run>-work
  │ 5 create (not start) sbx-<run> from the sandbox image with the fixed flags below
- │ 6 PUT /containers/sbx-<run>/archive  ← tar of demo/PaymentsApi (owner 10001, no bin/obj/.git)
+ │ 6 PUT /containers/sbx-<run>/archive  ← tar of the service's code folder (owner 10001, no bin/obj/.git)
  │ 7 start; wait ≤ timeout (default 180 s); on timeout: kill → Inconclusive "timeout after 180 s"
  │ 8 logs (≤ 1 MB, redacted) + GET /containers/sbx-<run>/archive?path=/work/TestResults → parse *.trx
  └ 9 finally: rm -f both containers, rm volume, rm network; dispose the worktree
 ```
 
 Inside the container, `/sandbox/run-tests.sh` (baked into the image) does an offline `dotnet restore --locked-mode`,
-then `dotnet build --no-restore -c Release` and `dotnet test --no-build --logger trx`. If `demo/PaymentsApi/global.json`
+then `dotnet build --no-restore -c Release` and `dotnet test --no-build --logger trx`. If the `global.json` in the code folder
 selects Microsoft.Testing.Platform, it uses `--report-trx` instead.
 
 ### Verdict
@@ -66,14 +67,14 @@ Failing tests are a result, never an exception (CT-06). Only cancellation of the
 
 | Flag (`DockerSandboxRunner`) | Value | Why |
 |---|---|---|
-| `Image` | `Sentinel:Sandbox:Image`, must be a local `sentinel-sandbox-*` name | Validated at startup; never from the request (S4) |
+| `Image` | The service's sandbox image, must be a local `sentinel-sandbox-*` name | Checked when it is saved and again before each run (S4) |
 | `User` | `10001:10001` | Non-root; owns `/work` in the image |
 | `NetworkMode` | `sbx-<run>` (internal) | Database reachable, internet not (S3). `--network none` would also cut off the database. |
 | `ReadonlyRootfs` | `true` | Nothing outside `/work` and `/tmp` is writable |
 | `Tmpfs` | `/tmp: rw,size=512m` | `HOME=/tmp`: the SDK's first-run files and NuGet scratch |
 | `Mounts` | named volume `sbx-<run>-work` at `/work` | Fresh per run; no host paths |
-| `Memory` / `MemorySwap` | 1 GB / 1 GB | No swap: an over-limit run is OOM-killed, which counts as Inconclusive |
-| `NanoCPUs` | 2 000 000 000 | 2 CPUs |
+| `Memory` / `MemorySwap` | 1 GB / 1 GB (`MemoryMb`) | No swap: an over-limit run is OOM-killed, which counts as Inconclusive |
+| `NanoCPUs` | 2 000 000 000 (`Cpus`) | 2 CPUs |
 | `PidsLimit` | 512 | Stops fork bombs |
 | `CapDrop` | `ALL` | No capabilities |
 | `SecurityOpt` | `no-new-privileges` | setuid binaries cannot raise privileges |
@@ -83,7 +84,7 @@ Failing tests are a result, never an exception (CT-06). Only cancellation of the
 
 ## The offline restore trick (S1)
 
-`scripts/build-sandbox-image.ps1` copies **only** the restore inputs of `demo/PaymentsApi` into a temporary build
+`scripts/build-sandbox-image.ps1` copies **only** the restore inputs of the code folder (`-Source`, default `demo/PaymentsApi`) into a temporary build
 context: `*.sln`, `*.slnx`, `*.csproj`, `Directory.Build.props`, `Directory.Packages.props`, `global.json` and
 `packages.lock.json`. No source code goes in. The Dockerfile runs `dotnet restore --locked-mode` with
 `NUGET_PACKAGES=/nuget`, then `chmod -R a-w /nuget`. At run time the same restore runs against
@@ -91,8 +92,8 @@ context: `*.sln`, `*.slnx`, `*.csproj`, `Directory.Build.props`, `Directory.Pack
 and a lock file mismatch fails the run instead of downloading anything.
 
 The image tag is a hash of those inputs plus the Dockerfile, `NuGet.Config` and `run-tests.sh`. The `.ps1` and `.sh`
-scripts compute the same hash. The image is also tagged `sentinel-sandbox-payments:current`, which is the default
-`Sentinel:Sandbox:Image`, and the hashed tag is written to `deploy/sandbox/current-tag.txt`.
+scripts compute the same hash. The image is also tagged `sentinel-sandbox-payments:current`, which is what
+the seeded payments-api uses, and the hashed tag is written to `deploy/sandbox/current-tag.txt`.
 
 **When to rebuild:** whenever a PaymentsApi package, lock file or SDK version changes.
 
@@ -115,10 +116,13 @@ filesystem), and the results come back the same way (`GET /containers/{id}/archi
 | Key | Default | Notes |
 |---|---|---|
 | `DockerEndpoint` | empty: resolved like the docker CLI (`DOCKER_HOST`, then the current context) | e.g. `unix:///var/run/docker.sock` |
-| `Image` | `sentinel-sandbox-payments:current` | Must start with `sentinel-sandbox-` |
 | `DatabaseImage` | `postgres:16-alpine` | |
 | `DatabaseReadyTimeout` | `00:00:45` | |
-| `RepositoryUrl` | (required for Workspace = Real) | HTTPS URL; a local path works for tests |
+| `MemoryMb` | `1024` | 256 to 1024. The design rule's 1 GB is the maximum: a higher value stops the worker at start |
+| `Cpus` | `2` | 0.5 to 2 |
+| `RunTimeout` | `00:03:00` | 10 s to 180 s. A longer timeout in a request is cut to this |
+| `RepositoryUrl` | empty | Clone URL of the configured repository (`SENTINEL_GITHUB_REPOSITORY`) only; a local path works for tests |
+| `CloneBaseUrl` | `https://github.com` | Every other connected repository is cloned from `{CloneBaseUrl}/{owner}/{name}.git` |
 | `RepoCacheDir` | `%TEMP%/sentinel-repo-cache`; `/var/cache/sentinel-repo` in the worker image (named volume in compose) | Bare mirror, fetched before each run |
 | `WorktreeRoot` | `%TEMP%/sentinel-worktrees` | One worktree per run, removed on dispose |
 | `JanitorMaxAge` | `00:10:00` | |
@@ -129,6 +133,7 @@ App installation token. The token reaches git through `GIT_CONFIG_COUNT/KEY/VALU
 
 **In compose** (`deploy/compose.sentinel.yml`):
 - Set `SANDBOX_ADAPTER=Real` and `SENTINEL_REPO_URL` in `.env`.
+- On a small machine, lower `SANDBOX_MEMORY_MB`, `SANDBOX_CPUS` or `SANDBOX_TIMEOUT`.
 - The worker joins group `DOCKER_GID` (default `0`, which is right for Docker Desktop's socket, `root:root 0660`) so
   the non-root `app` user can use the socket.
 - The worker image is now `aspnet:10.0` (Ubuntu, with git) instead of chiseled, because the workspace runs git.

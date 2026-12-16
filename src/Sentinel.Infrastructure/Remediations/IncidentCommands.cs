@@ -28,10 +28,10 @@ public sealed class IncidentCommands(
         IncidentState.Resolved, IncidentState.Closed, IncidentState.Escalated, IncidentState.NeedsHumanInvestigation, IncidentState.RolledBack,
     };
 
-    /// <summary>The only states a human may close from (SRS 6).</summary>
+    /// <summary>The only states a human may close from (SRS 6; Detected since PL-24, for false alarms and duplicates).</summary>
     public static readonly IReadOnlySet<IncidentState> Closable = new HashSet<IncidentState>
     {
-        IncidentState.Resolved, IncidentState.Escalated, IncidentState.NeedsHumanInvestigation,
+        IncidentState.Detected, IncidentState.Resolved, IncidentState.Escalated, IncidentState.NeedsHumanInvestigation,
     };
 
     /// <summary>Creates a Detected incident with the next INC-#### key and publishes IncidentDetected.</summary>
@@ -98,15 +98,18 @@ public sealed class IncidentCommands(
         return new AcceptedDto(jobId.ToString(), "queued");
     }
 
-    /// <summary>Closes from Resolved, Escalated or NeedsHumanInvestigation; anything else is 409.</summary>
-    public async Task<IncidentDetailDto> CloseAsync(string idOrKey, CancellationToken ct)
+    /// <summary>
+    /// Closes from <see cref="Closable"/>; anything else is 409. The reason and who closed it go on the timeline. A queued
+    /// investigation of a Detected incident finds it closed and does nothing.
+    /// </summary>
+    public async Task<IncidentDetailDto> CloseAsync(string idOrKey, Guid userId, string? reason, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         var id = await IncidentQueries.ResolveAsync(db, idOrKey, ct);
         var from = await db.Incidents.Where(i => i.Id == id).Select(i => i.State).SingleAsync(ct);
         if (!Closable.Contains(from))
         {
-            throw new InvalidStateException($"Only Resolved, Escalated or NeedsHumanInvestigation incidents can be closed; this one is {from}.", from.ToString());
+            throw new InvalidStateException($"Only Detected, Resolved, Escalated or NeedsHumanInvestigation incidents can be closed; this one is {from}.", from.ToString());
         }
 
         IncidentTransitions.EnsureAllowed(from, IncidentState.Closed);
@@ -125,7 +128,11 @@ public sealed class IncidentCommands(
         {
             IncidentId = id,
             Type = IncidentEventTypes.IncidentStateChanged,
-            Payload = JsonSerializer.Serialize(new { from = from.ToString(), to = nameof(IncidentState.Closed), reason = "closed by an approver" }),
+            Payload = JsonSerializer.Serialize(new
+            {
+                from = from.ToString(), to = nameof(IncidentState.Closed), userId,
+                reason = string.IsNullOrWhiteSpace(reason) ? "closed by an approver" : reason.Trim(),
+            }),
         }, ct);
         return await queries.GetAsync(id.ToString(), ct);
     }

@@ -9,10 +9,7 @@ COPY src/ src/
 RUN dotnet publish src/PaymentsApi.csproj --no-restore -c Release -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
-# curl is used by the deploy stacks' healthcheck (deploy/compose.*.yml).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+# No packages are installed: the app probes itself for the deploy stacks' healthcheck (Operations/HealthProbe.cs).
 WORKDIR /app
 COPY --from=build /app ./
 USER app

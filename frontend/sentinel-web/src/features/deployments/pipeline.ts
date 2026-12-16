@@ -23,7 +23,7 @@ const progress: Record<PipelineRun['status'], number> = { Queued: 0, InProgress:
 
 const stageKey = (runId: string, job: string | null | undefined) => `${runId}:${job ?? ''}`
 
-export interface StageInputs {
+interface StageInputs {
   /** REST rows; undefined while loading or when there is no pipeline. */
   runs: readonly PipelineRun[] | undefined
   /** The incident timeline, already ordered by sequence and free of duplicates. */
@@ -84,18 +84,7 @@ export function isWaitingForApproval(stage: Stage): boolean {
   return stage.status !== 'Completed' && stage.conclusion === 'ActionRequired'
 }
 
-/** The URL, if it is an absolute https: URL; anything else is not linked. */
-export function safeHttpsUrl(value: string | null | undefined): string | null {
-  if (!value) return null
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' ? url.href : null
-  } catch {
-    return null
-  }
-}
-
-export type StageTone = 'healthy' | 'degraded' | 'critical' | 'outline' | 'secondary'
+type StageTone = 'healthy' | 'degraded' | 'critical' | 'outline' | 'secondary'
 
 /** What a stage shows: a short status label and its tone. */
 export function stageStatus(stage: Stage): { label: string; tone: StageTone } {

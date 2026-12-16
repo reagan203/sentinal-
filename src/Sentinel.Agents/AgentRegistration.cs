@@ -15,6 +15,10 @@ namespace Sentinel.Agents;
 
 public static class AgentRegistration
 {
+    /// <summary>
+    /// The state machine, its agents and the LLM provider. The host registers the ports they read through:
+    /// IServiceDirectory, IIncidentLocator and IDeploymentCatalog (the worker's are database-backed).
+    /// </summary>
     public static IServiceCollection AddSentinelOrchestration(
         this IServiceCollection svcColl,
         IConfiguration cfg)
@@ -53,12 +57,7 @@ public static class AgentRegistration
 
         svcColl.TryAddScoped<LlmUsageMeter>();
 
-        svcColl.TryAddSingleton<IServiceDirectory, ConfiguredServiceDirectory>();
-        svcColl.TryAddSingleton<IIncidentLocator, UnwiredIncidentLocator>();
-        svcColl.TryAddSingleton<IDeploymentCatalog, UnwiredDeploymentCatalog>();
-
-        if (cfgAdapters.Orchestrator == AdapterMode.Real)
-            svcColl.TryAddScoped<IOrchestrator, IncidentOrchestrator>();
+        svcColl.TryAddScoped<IOrchestrator, IncidentOrchestrator>();
 
         if (cfgAdapters.Verifier == AdapterMode.Real)
             svcColl.TryAddSingleton<IDeploymentVerifier, DeploymentVerifier>();

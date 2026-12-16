@@ -53,6 +53,7 @@ public sealed class ProjectsController(CatalogQueries catalog) : ControllerBase
     [ProblemResponse(401)]
     [ProblemResponse(403)]
     [ProblemResponse(404)]
+    [ProblemResponse(409)]
     public async Task<IActionResult> CreateService(Guid id, CreateServiceRequest request, [FromServices] IValidator<CreateServiceRequest> validator, CancellationToken ct)
     {
         if (await this.ValidateAsync(validator, request, ct) is { } invalid)
@@ -61,7 +62,7 @@ public sealed class ProjectsController(CatalogQueries catalog) : ControllerBase
         }
 
         var environments = (request.Environments ?? []).Select(e => (e.Name, e.BaseUrl, e.RequiresApproval)).ToList();
-        var service = await catalog.CreateServiceAsync(id, request.Name, request.Language, environments, ct);
+        var service = await catalog.CreateServiceAsync(id, request.Name, request.Language, request.RepositoryId, environments, request.Delivery?.ToEntity(), ct);
         return CreatedAtAction(nameof(ServicesController.Get), "Services", new { id = service.Id }, service);
     }
 
@@ -71,6 +72,7 @@ public sealed class ProjectsController(CatalogQueries catalog) : ControllerBase
     [ProblemResponse(401)]
     [ProblemResponse(403)]
     [ProblemResponse(404)]
+    [ProblemResponse(409)]
     public async Task<IActionResult> ConnectRepository(Guid id, ConnectRepositoryRequest request, [FromServices] IValidator<ConnectRepositoryRequest> validator,
         [FromServices] IRepositoryAccessCheck access, CancellationToken ct)
     {
@@ -99,4 +101,16 @@ public sealed class RepositoriesController(CatalogQueries catalog) : ControllerB
     [ProblemResponse(401)]
     [ProblemResponse(404)]
     public async Task<RepositoryDto> Get(Guid id, CancellationToken ct) => await catalog.GetRepositoryAsync(id, ct);
+
+    /// <summary>Disconnects the repository from Sentinel. Nothing changes on GitHub.</summary>
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProblemResponse(401)]
+    [ProblemResponse(403)]
+    [ProblemResponse(404)]
+    public async Task<IActionResult> Disconnect(Guid id, CancellationToken ct)
+    {
+        await catalog.DisconnectRepositoryAsync(id, ct);
+        return NoContent();
+    }
 }

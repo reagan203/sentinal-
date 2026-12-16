@@ -1,5 +1,5 @@
 import { FileDiff, FlaskConical, Gavel, Wrench } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { useGetIncident, useGetIncidentRemediations } from '@/api/generated/incidents/incidents'
 import type { Remediation } from '@/api/generated/model'
@@ -12,15 +12,17 @@ import {
 import { ApiError } from '@/api/http'
 import { SimulatedTag } from '@/components/LiveStatus'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle, type CardTone } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { formatDateTime } from '@/lib/format'
 import { stateLabel } from '@/lib/incident-state'
 import { screens } from '@/lib/precinct'
+import { REFRESH_MS } from '@/lib/refresh'
 import { usingMockData } from '@/realtime/app-incident-stream'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
+import Section, { sectionIconClass } from '../../components/Section'
 import DecisionPanel from './DecisionPanel'
-import { decisionRules, isDecided, latestRun } from './decision'
+import { decisionRules, isDecided, isMoving, latestRun } from './decision'
 import { displayPath, parseUnifiedDiff, type DiffFile } from './diff'
 import DiffViewer, { ChangeCounts } from './DiffViewer'
 import ValidationPanel from './ValidationPanel'
@@ -30,47 +32,23 @@ export default function RemediationPage() {
   return <RemediationScreen key={remediationId} id={remediationId} />
 }
 
-/** A card whose title is a real h2, so the page has a heading outline under its h1. */
-function Section({
-  title,
-  icon,
-  tone = 'neutral',
-  children,
-  className,
-}: {
-  title: string
-  icon: ReactNode
-  tone?: CardTone
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <Card tone={tone} className={className}>
-      <CardHeader>
-        <CardTitle>
-          <h2 className="flex items-center gap-2 text-base">
-            {icon}
-            {title}
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  )
-}
-
-const iconClass = 'size-4 text-shift-accent'
-
 function RemediationScreen({ id }: { id: string }) {
-  const remediation = useGetRemediation(id)
+  // The decision is stored first and the worker moves the fix on afterwards, so one refetch after
+  // Approve is not enough: keep reading until the fix stops moving.
+  const remediation = useGetRemediation(id, {
+    query: {
+      refetchInterval: ({ state }) => (state.data && isMoving(state.data.status) ? REFRESH_MS.decision : false),
+    },
+  })
+  const refetchInterval = remediation.data && isMoving(remediation.data.status) ? REFRESH_MS.decision : false
   // An empty text/x-diff body decodes to undefined, which a query cannot resolve to; treat it as ''.
   const diff = useGetRemediationDiff(id, {
     query: { queryFn: async ({ signal }) => (await getRemediationDiff(id, { signal })) ?? '' },
   })
-  const validation = useGetRemediationValidation(id)
+  const validation = useGetRemediationValidation(id, { query: { refetchInterval } })
   const incidentId = remediation.data?.incidentId ?? ''
-  const incident = useGetIncident(incidentId, { query: { enabled: incidentId !== '' } })
-  const attempts = useGetIncidentRemediations(incidentId, { query: { enabled: incidentId !== '' } })
+  const incident = useGetIncident(incidentId, { query: { enabled: incidentId !== '', refetchInterval } })
+  const attempts = useGetIncidentRemediations(incidentId, { query: { enabled: incidentId !== '', refetchInterval } })
 
   const files = useMemo(() => (diff.data === undefined ? undefined : parseUnifiedDiff(diff.data)), [diff.data])
 
@@ -105,7 +83,7 @@ function RemediationScreen({ id }: { id: string }) {
     ? decisionRules({
         remediation: remediation.data,
         incidentState: incident.data?.state,
-        latestAttempt: attempts.data ? Math.max(...attempts.data.map((r) => r.attempt), remediation.data.attempt) : undefined,
+        latestAttempt: attempts.data ? Math.max(...attempts.data.filter((r) => r.kind === 'CodePatch').map((r) => r.attempt), remediation.data.attempt) : undefined,
         validation: validation.data === undefined ? undefined : latestRun(validation.data),
       })
     : null
@@ -126,14 +104,14 @@ function RemediationScreen({ id }: { id: string }) {
         </QueryPanel>
 
         <div className="grid items-start gap-4 lg:grid-cols-5">
-          <Section title="Changes" icon={<FileDiff className={iconClass} aria-hidden="true" />} className="min-w-0 lg:col-span-3">
+          <Section title="Changes" icon={<FileDiff className={sectionIconClass} aria-hidden="true" />} className="min-w-0 lg:col-span-3">
             <QueryPanel name="diff" query={diff}>
               {() => <DiffViewer files={files ?? []} />}
             </QueryPanel>
           </Section>
 
           <div className="min-w-0 space-y-4 lg:col-span-2">
-            <Section title="Sandbox validation" icon={<FlaskConical className={iconClass} aria-hidden="true" />}>
+            <Section title="Sandbox validation" icon={<FlaskConical className={sectionIconClass} aria-hidden="true" />}>
               <QueryPanel name="sandbox results" query={validation}>
                 {(data) => <ValidationPanel runs={data} />}
               </QueryPanel>
@@ -141,7 +119,7 @@ function RemediationScreen({ id }: { id: string }) {
 
             <Section
               title="Decision"
-              icon={<Gavel className={iconClass} aria-hidden="true" />}
+              icon={<Gavel className={sectionIconClass} aria-hidden="true" />}
               tone={remediation.data && rules && !isDecided(remediation.data.status) && rules.approveBlockers.length === 0 ? 'action' : 'neutral'}
             >
               {remediation.data && rules ? (
@@ -175,7 +153,7 @@ function Summary({
 }) {
   const counts = new Map((files ?? []).map((file) => [displayPath(file), file]))
   return (
-    <Section title="Proposed fix" icon={<Wrench className={iconClass} aria-hidden="true" />}>
+    <Section title="Proposed fix" icon={<Wrench className={sectionIconClass} aria-hidden="true" />}>
       <div className="space-y-4">
         <dl className="grid grid-cols-2 gap-4 text-sm lg:grid-cols-4">
           {[

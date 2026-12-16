@@ -7,20 +7,20 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 case "${1:?usage: smoke.sh <staging|production>}" in
-  staging)    PROJECT=payments-staging; OTHER=payments-prod;    PORT=5101 ;;
-  production) PROJECT=payments-prod;    OTHER=payments-staging; PORT=5201 ;;
+  staging)    PROJECT=payments-staging; OTHER=payments-prod;    PORT="${PAYMENTS_STAGING_PORT:-5101}" ;;
+  production) PROJECT=payments-prod;    OTHER=payments-staging; PORT="${PAYMENTS_PRODUCTION_PORT:-5201}" ;;
   *) echo "environment must be staging or production" >&2; exit 2 ;;
 esac
 
 fail() { echo "FAIL $1: $2" >&2; exit 1; }
 
-code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://localhost:$PORT/health" || true)"
+code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$PORT/health" || true)"
 [[ "$code" == 200 ]] || fail "$1" "/health returned $code"
 
 api="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=payments-api")"
 [[ -n "$api" ]] || fail "$1" "no payments-api container in project $PROJECT"
 expected="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$api" | sed -n 's/^APP_VERSION=//p')"
-actual="$("$ROOT/deploy/version.sh" "http://localhost:$PORT/version")"
+actual="$("$ROOT/deploy/version.sh" "http://127.0.0.1:$PORT/version")"
 [[ -n "$expected" && "$actual" == "$expected" ]] || fail "$1" "/version is '$actual', container APP_VERSION is '$expected'"
 
 db="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=payments-db")"

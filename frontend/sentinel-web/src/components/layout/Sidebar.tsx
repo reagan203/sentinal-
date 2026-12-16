@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 import { isSectionActive, navItems } from '../../app/navigation'
+import { preloadScreen } from '../../app/screens'
 import { useAuth } from '@/auth/auth-context'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
@@ -83,6 +84,8 @@ export default function Sidebar() {
                   <Link
                     to={item.to}
                     onClick={closeAfterNavigating}
+                    onPointerEnter={() => preloadScreen(item.to)}
+                    onFocus={() => preloadScreen(item.to)}
                     aria-current={active ? 'page' : undefined}
                     title={expanded ? undefined : item.label}
                     className={cn(

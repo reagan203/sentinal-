@@ -67,6 +67,40 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
         production.ShouldNotBeNull();
         production.IncidentId.ShouldBe(incidentId);
         (await catalog.GetAsync(production.Id, ct))!.Environment.ShouldBe("production");
+
+        // PL-24: the worker's own recovery check stores the verdict; nobody has to open the Deployments screen for it.
+        (await provider.GetRequiredService<IDeploymentVerifier>().VerifyAsync(production.Id, ct)).Result.ShouldBe(VerificationResultKind.Passed);
+        await provider.GetRequiredService<IDeploymentVerifier>().VerifyAsync(production.Id, ct);
+        (await db.DeploymentVerifications.AsNoTracking().SingleAsync(v => v.DeploymentId == production.Id, ct)).Result.ShouldBe(VerificationResultKind.Passed);
+    }
+
+    [Fact]
+    public async Task PullRequestOpened_AfterAWorkerRestart_GetsItsOwnRunsAndDeployments()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (before, cs) = await HostAsync(ct);
+        DateTimeOffset stoppedAt;
+        await using (before)
+        {
+            await SeedFixAsync(cs, ct);
+            await DeliverAsync(before, cs, "INC-9001", Branch, ct);
+            stoppedAt = before.GetRequiredService<IClock>().UtcNow;
+        }
+
+        // Same database, new process: the gateway's in-memory state is gone, the stored runs are not.
+        const string secondBranch = "sentinel/fix-INC-9002";
+        await using var after = BuildHost(cs, stoppedAt + TimeSpan.FromSeconds(1)).Provider;
+        var (secondIncident, secondFix) = await SeedFixAsync(cs, ct, "INC-9002", secondBranch);
+        var steps = await DeliverAsync(after, cs, "INC-9002", secondBranch, ct);
+
+        steps.ShouldBe(["ci-queued", "ci-running", "ci-completed", "cd-staging", "cd-gate", "cd-production"]);
+        await using var db = PostgresFixture.CreateContext(cs);
+        var runs = await db.PipelineRuns.AsNoTracking().Where(r => r.RemediationId == secondFix).ToListAsync(ct);
+        runs.ShouldContain(r => r.Workflow == "payments-ci" && r.Job == null && r.Conclusion == PipelineConclusion.Success);
+        runs.ShouldContain(r => r.Workflow == "payments-cd" && r.Job == "production" && r.Conclusion == PipelineConclusion.Success);
+        var catalog = after.GetRequiredService<IDeploymentCatalog>();
+        (await catalog.FindLatestForIncidentAsync(secondIncident, "staging", ct)).ShouldNotBeNull();
+        (await catalog.FindLatestForIncidentAsync(secondIncident, "production", ct)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -104,6 +138,31 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
     }
 
     [Theory]
+    [InlineData("staging", null, 0, new[] { "ci-queued", "ci-running", "ci-completed", "cd-staging" })]
+    [InlineData("staging", "00:00:30", 2, new[] { "ci-queued", "ci-running", "ci-completed", "cd-staging", "cd-staging", "cd-gate", "cd-production" })]
+    [InlineData("production", "00:00:30", 2, new[] { "ci-queued", "ci-running", "ci-completed", "cd-staging", "cd-gate", "cd-production", "cd-production" })]
+    [Trait("Id", "PL-24")]
+    public async Task FailDeploymentTo_FirstDeploymentFails_OnlyARerunDeploysIt(string environment, string? rerunAfter, int deployed, string[] expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (provider, cs) = await HostAsync(ct, new()
+        {
+            ["Sentinel:Fakes:Pipeline:FailDeploymentTo"] = environment,
+            ["Sentinel:Fakes:Pipeline:RerunAfter"] = rerunAfter ?? "00:00:00",
+        });
+        await using var _ = provider;
+        await SeedFixAsync(cs, ct);
+
+        var steps = await DeliverAsync(provider, cs, "INC-9001", Branch, ct);
+
+        steps.ShouldBe(expected);
+        await using var db = PostgresFixture.CreateContext(cs);
+        (await db.Deployments.CountAsync(ct)).ShouldBe(deployed);
+        var run = await db.PipelineRuns.AsNoTracking().SingleAsync(r => r.Workflow == "payments-cd" && r.Job == null, ct);
+        (run.Status, run.Conclusion).ShouldBe((PipelineRunStatus.Completed, deployed == 0 ? PipelineConclusion.Failure : PipelineConclusion.Success));
+    }
+
+    [Theory]
     [InlineData(null, "1.0.1")]
     [InlineData("1.4.1", "1.4.2")]
     [InlineData("2.0.9-rc1", "2.0.10")]
@@ -111,9 +170,18 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
     public void NextPatch_BumpsThePatchOfASemver(string? current, string expected) =>
         SimulatedDeliveryHandler.NextPatch(current).ShouldBe(expected);
 
-    private async Task<(ServiceProvider Provider, string ConnectionString)> HostAsync(CancellationToken ct)
+    private async Task<(ServiceProvider Provider, string ConnectionString)> HostAsync(CancellationToken ct, Dictionary<string, string?>? settings = null)
     {
         var cs = await postgres.CreateMigratedDatabaseAsync();
+        var (provider, configuration) = BuildHost(cs, DateTimeOffset.UtcNow, settings);
+
+        await using var db = PostgresFixture.CreateContext(cs);
+        await DemoSeeder.SeedAsync(db, configuration, provider.GetRequiredService<IClock>(), NullLogger.Instance, ct);
+        return (provider, cs);
+    }
+
+    private static (ServiceProvider Provider, IConfiguration Configuration) BuildHost(string cs, DateTimeOffset now, Dictionary<string, string?>? settings = null)
+    {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Sentinel"] = cs,
@@ -122,34 +190,45 @@ public sealed class SimulatedDeliveryTests(PostgresFixture postgres)
             ["Sentinel:Adapters:Events"] = "Real",
             ["Sentinel:Adapters:Pipeline"] = "Fake",
             ["Sentinel:FakeVerifier:PendingSeconds"] = "0",
-        }).Build();
+        }).AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddSingleton<IClock>(new ManualClock(DateTimeOffset.UtcNow));
+        services.AddSingleton<IClock>(new ManualClock(now));
         services.AddSentinelAdapters(configuration);
         services.AddSentinelWorker(configuration);
-        var provider = services.BuildServiceProvider();
-
-        await using var db = PostgresFixture.CreateContext(cs);
-        await DemoSeeder.SeedAsync(db, configuration, provider.GetRequiredService<IClock>(), NullLogger.Instance, ct);
-        return (provider, cs);
+        return (services.BuildServiceProvider(), configuration);
     }
 
-    private static async Task<(Guid IncidentId, Guid RemediationId)> SeedFixAsync(string cs, CancellationToken ct)
+    /// <summary>Opens the fix PR through the gateway and runs the job chain it queued. Returns the steps.</summary>
+    private static async Task<List<string>> DeliverAsync(ServiceProvider provider, string cs, string key, string branch, CancellationToken ct)
+    {
+        await provider.GetRequiredService<IPipelineGateway>()
+            .OpenPullRequestAsync(new OpenPrRequest("repo", key, branch, "fix", "body", ["sentinel"], "diff --git a/x b/x", "main"), ct);
+        string queued;
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            var payloads = await db.Jobs.AsNoTracking().Where(j => j.Kind == SimulatedDeliveryHandler.JobKind).Select(j => j.Payload!).ToListAsync(ct);
+            queued = payloads.Single(p => p.Contains(key, StringComparison.Ordinal));
+        }
+
+        return await RunChainAsync(provider, JsonDocument.Parse(queued).RootElement, ct);
+    }
+
+    private static async Task<(Guid IncidentId, Guid RemediationId)> SeedFixAsync(string cs, CancellationToken ct, string key = "INC-9001", string branch = Branch)
     {
         var incidentId = Guid.NewGuid();
         var remediationId = Guid.NewGuid();
         await using var db = PostgresFixture.CreateContext(cs);
         db.Incidents.Add(new Incident
         {
-            Id = incidentId, Key = "INC-9001", ServiceId = DemoSeeder.ServiceId, Title = "payments-api error rate 42%", Severity = Severity.Critical,
-            State = IncidentState.PullRequestOpened, Fingerprint = "payments-api:sim", StartedAt = DateTimeOffset.UtcNow,
+            Id = incidentId, Key = key, ServiceId = DemoSeeder.ServiceId, Title = "payments-api error rate 42%", Severity = Severity.Critical,
+            State = IncidentState.PullRequestOpened, Fingerprint = $"payments-api:sim:{key}", StartedAt = DateTimeOffset.UtcNow,
         });
         db.Remediations.Add(new Remediation
         {
             Id = remediationId, IncidentId = incidentId, Kind = RemediationKind.CodePatch, Status = RemediationStatus.PullRequestOpened,
-            BranchName = Branch, Diff = "diff --git a/x b/x", CreatedAt = DateTimeOffset.UtcNow,
+            BranchName = branch, Diff = "diff --git a/x b/x", CreatedAt = DateTimeOffset.UtcNow,
         });
         await db.SaveChangesAsync(ct);
         return (incidentId, remediationId);

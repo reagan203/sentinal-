@@ -25,7 +25,7 @@ const badgeVariants = cva(
   },
 )
 
-export type BadgeProps = ComponentProps<'span'> &
+type BadgeProps = ComponentProps<'span'> &
   VariantProps<typeof badgeVariants> & {
     asChild?: boolean
   }

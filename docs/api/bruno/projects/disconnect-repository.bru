@@ -1,0 +1,15 @@
+meta {
+  name: Disconnect repository
+  type: http
+  seq: 7
+}
+
+delete {
+  url: {{baseUrl}}/repositories/{{repositoryId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}

@@ -1,6 +1,6 @@
 namespace Sentinel.Domain;
 
-/// <summary>Thrown when a state transition is not one of the 37 allowed in SRS section 6.</summary>
+/// <summary>Thrown when a state transition is not one of the 49 in <see cref="IncidentTransitions"/> (SRS section 6).</summary>
 public sealed class InvalidTransitionException : Exception
 {
     /// <summary>Creates the exception for a rejected transition.</summary>

@@ -21,6 +21,11 @@ export function isDecided(status: Remediation['status']): boolean {
   return DECIDED.has(status)
 }
 
+/** True while the fix can still change by itself: validating, waiting for a decision, or approved and not yet in a pull request. */
+export function isMoving(status: Remediation['status']): boolean {
+  return status === 'Proposed' || status === 'Validating' || status === 'Validated' || status === 'Approved'
+}
+
 /** The run that counts: the most recently executed one. */
 export function latestRun(runs: readonly ValidationRun[]): ValidationRun | null {
   return runs.reduce<ValidationRun | null>(
@@ -29,7 +34,7 @@ export function latestRun(runs: readonly ValidationRun[]): ValidationRun | null 
   )
 }
 
-export interface DecisionInputs {
+interface DecisionInputs {
   remediation: Remediation
   /** The incident's current state; undefined while it loads. */
   incidentState: IncidentState | undefined
@@ -84,7 +89,7 @@ export function decisionErrorMessage(error: unknown, action: 'approve' | 'reject
     const state = typeof currentState === 'string' ? ` Incident state is now "${stateLabel(currentState as IncidentState)}".` : ''
     return `This fix can no longer be ${verb === 'approve' ? 'approved' : 'rejected'}: ${detail ?? 'it was already decided or its incident moved on.'}${state} The page has been refreshed.`
   }
-  if (error.status === 400) {
+  if (error.isInvalid) {
     return error.fieldErrors?.reason?.join(' ') ?? error.problem?.detail ?? 'The request was not valid.'
   }
   return `Could not ${verb} the fix (HTTP ${error.status}). Try again.`

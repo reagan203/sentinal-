@@ -9,8 +9,11 @@ name: sentinel
 x-sentinel-env: &sentinel-env
   ConnectionStrings__Sentinel: "Host=postgres;Port=5432;Database=sentinel;Username=${POSTGRES_USER:-sentinel};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
   SENTINEL_JWT_KEY: ${SENTINEL_JWT_KEY:?set SENTINEL_JWT_KEY}
+  Sentinel__Auth__RegistrationEnabled: ${SENTINEL_REGISTRATION_ENABLED:-true}
   SENTINEL_PIPELINE_TOKEN: ${SENTINEL_PIPELINE_TOKEN:?set SENTINEL_PIPELINE_TOKEN}
   SENTINEL_SEED_PASSWORD: ${SENTINEL_SEED_PASSWORD:-}
+  # Extra browser origins, comma-separated (a tunnel, or the web app on another port).
+  SENTINEL_CORS_ORIGINS: ${SENTINEL_CORS_ORIGINS:-}
   Sentinel__Ingest__CollectorToken: ${COLLECTOR_TOKEN:?set COLLECTOR_TOKEN}
   Sentinel__Prometheus__BaseUrl: http://prometheus:9090
   DOTNET_ENVIRONMENT: ${SENTINEL_ENVIRONMENT:-Demo}
@@ -51,7 +54,7 @@ services:
     image: sentinel-api:${SENTINEL_TAG:-local}
     environment: *sentinel-env
     ports:
-      - "8080:8080"
+      - "${SENTINEL_API_PORT:-8080}:8080"
     depends_on:
       sentinel-migrate:
         condition: service_completed_successfully
@@ -81,6 +84,10 @@ services:
       Sentinel__Adapters__Sandbox: ${SANDBOX_ADAPTER:-Fake}
       Sentinel__Adapters__Workspace: ${SANDBOX_ADAPTER:-Fake}
       Sentinel__Sandbox__RepositoryUrl: ${SENTINEL_REPO_URL:-}
+      # One run's limits. These are the maximum; they can only be lowered.
+      Sentinel__Sandbox__MemoryMb: ${SANDBOX_MEMORY_MB:-1024}
+      Sentinel__Sandbox__Cpus: ${SANDBOX_CPUS:-2}
+      Sentinel__Sandbox__RunTimeout: ${SANDBOX_TIMEOUT:-00:03:00}
     depends_on:
       sentinel-api:
         condition: service_healthy
@@ -105,11 +112,25 @@ services:
     networks: [sentinel-net]
 
   sentinel-web:
-    # Dev 3's image. Disabled until it exists: docker compose ... --profile web up -d
+    # The dashboard behind nginx, which also proxies /api and /hubs to sentinel-api, so the browser needs one origin
+    # and no API address is baked into the bundle.
     image: sentinel-web:${SENTINEL_WEB_TAG:-local}
-    profiles: ["web"]
+    build:
+      # The repo root: the source imports the shared fixtures (see the Dockerfile).
+      context: ..
+      dockerfile: frontend/sentinel-web/Dockerfile
+    environment:
+      SENTINEL_API_UPSTREAM: ${SENTINEL_API_UPSTREAM:-http://sentinel-api:8080}
     ports:
-      - "5173:80"
+      - "${SENTINEL_WEB_PORT:-5173}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    read_only: true
+    # nginx runs as uid 101 and writes its config from a template at start, so it must own that directory.
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101,mode=0755"]
     depends_on:
       sentinel-api:
         condition: service_healthy

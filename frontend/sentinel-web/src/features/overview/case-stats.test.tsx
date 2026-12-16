@@ -1,6 +1,9 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { IncidentSummary } from '@/api/generated/model'
+import { buildIncidentOverview } from '@/mocks/fixtures'
+import { statusGroups } from '@/lib/incident-state'
+import { readHistoryQuery } from '../history/history-query'
 import { CaseLists, CaseStats } from './IncidentOverview'
 
 let n = 0
@@ -19,26 +22,27 @@ function incident(overrides: Partial<IncidentSummary>): IncidentSummary {
   } as IncidentSummary
 }
 
+const countsOf = (...incidents: IncidentSummary[]) => buildIncidentOverview(incidents).counts
+
 describe('CaseStats', () => {
-  it('links each tile to where it can be acted on', () => {
-    const critical = incident({ severity: 'Critical' })
+  it('opens History filtered to exactly the cases a tile counts', () => {
     render(
       <MemoryRouter>
-        <CaseStats incidents={[critical]} />
+        <CaseStats counts={countsOf(incident({ severity: 'Critical' }))} />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('link', { name: 'Open critical active' })).toHaveAttribute('href', `/incidents/${critical.key}`)
-    expect(screen.getByRole('link', { name: 'Open active incidents' })).toHaveAttribute('href', '/history')
-    expect(screen.getByRole('link', { name: 'Open awaiting approval' })).toHaveAttribute(
-      'href',
-      '/history',
-    )
+    const query = (name: string) =>
+      readHistoryQuery(new URL(screen.getByRole<HTMLAnchorElement>('link', { name }).href).searchParams)
+    expect(query('Open active incidents')).toMatchObject({ status: statusGroups.active.states, severity: undefined, ignored: [] })
+    expect(query('Open critical active')).toMatchObject({ status: statusGroups.active.states, severity: 'Critical' })
+    expect(query('Open awaiting approval').status).toEqual(['AwaitingApproval', 'AwaitingProductionApproval'])
+    expect(query('Open resolved or closed').status).toEqual(['Resolved', 'Closed'])
   })
 
   it('UI-T31: each status row opens History filtered to that status', () => {
     render(
       <MemoryRouter>
-        <CaseLists incidents={[incident({ state: 'Resolved' }), incident({ state: 'AwaitingApproval' })]} />
+        <CaseLists overview={buildIncidentOverview([incident({ state: 'Resolved' }), incident({ state: 'AwaitingApproval' })])} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('link', { name: 'Open resolved cases' })).toHaveAttribute('href', '/history?status=Resolved')
@@ -51,7 +55,7 @@ describe('CaseStats', () => {
   it('puts the siren on the Critical active tile only while something is critical', () => {
     const { unmount } = render(
       <MemoryRouter>
-        <CaseStats incidents={[incident({ severity: 'Critical' })]} />
+        <CaseStats counts={countsOf(incident({ severity: 'Critical' }))} />
       </MemoryRouter>,
     )
     const tile = () => screen.getByText('Critical active', { selector: 'dt' }).closest('[data-tone]')
@@ -60,7 +64,7 @@ describe('CaseStats', () => {
 
     render(
       <MemoryRouter>
-        <CaseStats incidents={[incident({})]} />
+        <CaseStats counts={countsOf(incident({}))} />
       </MemoryRouter>,
     )
     expect(tile()).not.toHaveClass('siren')

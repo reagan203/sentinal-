@@ -1,6 +1,6 @@
 import { safeParseIncidentEvent, type IncidentEventEnvelope } from './events.schema'
 
-export interface IncidentSequencerOptions {
+interface IncidentSequencerOptions {
   /** Reads persisted events with a sequence greater than `afterSequence`. */
   fetchMissed: (afterSequence: number) => Promise<readonly unknown[]>
   apply: (event: IncidentEventEnvelope) => void

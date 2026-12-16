@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +13,8 @@ namespace Sentinel.Api.Controllers;
 [AllowAnonymous] // Development only.
 public sealed class DevJobsController(IWebHostEnvironment environment, IJobScheduler scheduler) : ControllerBase
 {
+    private const int MaxDelaySeconds = 24 * 60 * 60;
+
     public sealed record EnqueueJobRequest(string Kind, Guid? IncidentId, JsonElement? Payload, int DelaySeconds = 0);
 
     [HttpPost]
@@ -22,9 +25,9 @@ public sealed class DevJobsController(IWebHostEnvironment environment, IJobSched
             return NotFound();
         }
 
-        if (string.IsNullOrWhiteSpace(request.Kind) || request.Kind.Length > 100 || request.DelaySeconds is < 0 or > 86_400)
+        if (string.IsNullOrWhiteSpace(request.Kind) || request.Kind.Length > FieldLimits.JobKind || request.DelaySeconds is < 0 or > MaxDelaySeconds)
         {
-            return Problem(statusCode: 400, title: "Invalid job", detail: "kind is required (max 100 chars); delaySeconds must be 0..86400.");
+            return Problem(statusCode: 400, title: "Invalid job", detail: $"kind is required (max {FieldLimits.JobKind} chars); delaySeconds must be 0..{MaxDelaySeconds}.");
         }
 
         DateTimeOffset? notBefore = request.DelaySeconds > 0 ? DateTimeOffset.UtcNow.AddSeconds(request.DelaySeconds) : null;

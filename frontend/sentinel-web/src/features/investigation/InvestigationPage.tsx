@@ -25,6 +25,7 @@ import EscalationBanner from './EscalationBanner'
 import { evidenceElementId } from './evidence'
 import EvidencePanel from './EvidencePanel'
 import FindingsPanel from './FindingsPanel'
+import IncidentActions from './IncidentActions'
 import { needsHuman, replayStatus } from './timeline'
 import TimelinePanel from './TimelinePanel'
 import { useIncidentTimeline } from './use-incident-timeline'
@@ -112,6 +113,10 @@ function Investigation({ idOrKey, createStream }: { idOrKey: string; createStrea
         <QueryPanel name="incident" query={incident}>
           {(data) => <IncidentHeading incident={data} state={state ?? data.state} />}
         </QueryPanel>
+        {/* The replay is a recording, so there is nothing to act on. */}
+        {incident.data && !usingMockData() ? (
+          <IncidentActions incidentId={incident.data.id} state={state ?? incident.data.state} />
+        ) : null}
         {incident.data ? (
           <div className="grid items-start gap-4 lg:grid-cols-5">
             {/* Left: the live log and the evidence it collects. Right: what the evidence points to. */}

@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -29,32 +30,28 @@ public sealed class AnonymousGitAccess : IGitAccessTokenSource
 /// </summary>
 public sealed partial class GitPatchWorkspace(
     IOptions<SandboxOptions> options,
+    ICloneUrlSource urls,
     IGitAccessTokenSource tokens,
     ILogger<GitPatchWorkspace> logger) : IPatchWorkspace
 {
     private static readonly TimeSpan GitTimeout = TimeSpan.FromMinutes(2);
     private readonly SemaphoreSlim _mirrorLock = new(1, 1);
 
-    public async Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, CancellationToken ct)
+    public async Task<WorkspaceHandle> CreateAsync(string repoId, string baseSha, string unifiedDiff, IReadOnlyList<string> allowedRoots, CancellationToken ct)
     {
         if (!ShaPattern().IsMatch(baseSha))
         {
             throw new PatchRejectedException($"base sha '{baseSha}' is not a hex commit id");
         }
 
-        var rejection = DiffPolicy.Check(unifiedDiff);
+        var rejection = DiffPolicy.Check(unifiedDiff, allowedRoots);
         if (rejection is not null)
         {
             logger.LogWarning("Patch for repository {RepoId} at {BaseSha} rejected: {Reason}", repoId, baseSha, rejection);
             throw new PatchRejectedException(rejection);
         }
 
-        var url = options.Value.RepositoryUrl;
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            throw new InvalidOperationException("Sentinel:Sandbox:RepositoryUrl is not set.");
-        }
-
+        var url = await urls.ResolveAsync(repoId, ct);
         var env = await GitEnvironmentAsync(url, ct);
         var mirror = await UpdateMirrorAsync(url, env, ct);
 
@@ -227,7 +224,7 @@ public sealed partial class GitPatchWorkspace(
     private static string FirstLine(string text)
     {
         var line = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "(no output)";
-        return line.Length > 300 ? line[..300] : line;
+        return line.Truncate(SandboxOptions.MaxMessageLength);
     }
 
     private static string Hash(string value) =>

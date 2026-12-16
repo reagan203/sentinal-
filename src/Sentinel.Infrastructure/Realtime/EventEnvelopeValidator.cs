@@ -7,6 +7,9 @@ namespace Sentinel.Infrastructure.Realtime;
 /// <summary>Validates envelopes against contracts/events.schema.json (CT-15 helper; Development and tests only).</summary>
 public sealed class EventEnvelopeValidator
 {
+    /// <summary>Enough to find the mistake without flooding the log.</summary>
+    private const int MaxReportedErrors = 5;
+
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private readonly JsonSchema _schema;
 
@@ -53,7 +56,7 @@ public sealed class EventEnvelopeValidator
             .Where(d => d.Errors is { Count: > 0 })
             .SelectMany(d => d.Errors!.Select(e => $"{d.InstanceLocation}: {e.Value}"))
             .Distinct()
-            .Take(5);
+            .Take(MaxReportedErrors);
         return string.Join("; ", errors);
     }
 }

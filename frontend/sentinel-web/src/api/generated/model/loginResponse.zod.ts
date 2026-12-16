@@ -14,7 +14,9 @@ export const LoginResponse = zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
   "email": zod.email(),
-  "role": zod.enum(['Approver', 'Viewer'])
+  "role": zod.enum(['Approver', 'Viewer']),
+  "disabled": zod.boolean().describe('True when an Approver turned the account off.'),
+  "mustChangePassword": zod.boolean().describe('True while the password is a temporary one; everything but /auth answers 403 until it is replaced.')
 })
 })
 

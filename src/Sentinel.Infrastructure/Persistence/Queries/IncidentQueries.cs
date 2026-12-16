@@ -2,33 +2,76 @@ using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Sentinel.Domain;
+using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Remediations;
 
 namespace Sentinel.Infrastructure.Persistence.Queries;
+
+/// <summary>GET /incidents filters; they combine with AND, several states with OR.</summary>
+public sealed record IncidentFilter(IReadOnlyCollection<IncidentState> States, Severity? Severity = null, Guid? ServiceId = null, string? Text = null);
 
 /// <summary>Read side of incidents and remediations (PL-05). Incident routes accept the uuid or the key (INC-1042).</summary>
 public sealed class IncidentQueries(IDbContextFactory<SentinelDbContext> contexts)
 {
-    public async Task<Paged<IncidentSummaryDto>> ListAsync(IncidentState? state, Severity? severity, int page, int pageSize, CancellationToken ct)
+    /// <summary>The newest incidents in the overview.</summary>
+    public const int RecentIncidents = 5;
+
+    /// <summary>Counted by the database, so it costs the same to send for ten incidents and for a hundred thousand.</summary>
+    public async Task<IncidentOverviewDto> OverviewAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        {
+            // One snapshot for both reads: an incident is never in the list but missing from the counts.
+            await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+            var counts = await db.Incidents.AsNoTracking()
+                .GroupBy(i => new { i.State, i.Severity })
+                .Select(g => new { g.Key.State, g.Key.Severity, Count = g.LongCount() })
+                .ToListAsync(token);
+            var recent = await Summaries(db, db.Incidents.AsNoTracking()
+                .OrderByDescending(i => i.StartedAt).ThenByDescending(i => i.Key).Take(RecentIncidents)).ToListAsync(token);
+            return new IncidentOverviewDto(
+                [.. counts.OrderBy(c => c.State).ThenBy(c => c.Severity).Select(c => new IncidentCountDto(c.State, c.Severity, c.Count))],
+                recent);
+        }, ct);
+    }
+
+    private static IQueryable<IncidentSummaryDto> Summaries(SentinelDbContext db, IQueryable<Incident> incidents) =>
+        incidents.Join(db.Services, i => i.ServiceId, sv => sv.Id, (i, sv) =>
+            new IncidentSummaryDto(i.Id, i.Key, i.ServiceId, sv.Name, i.Title, i.Severity, i.State, i.StartedAt, i.ResolvedAt));
+
+    public async Task<Paged<IncidentSummaryDto>> ListAsync(IncidentFilter filter, int page, int pageSize, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         var query = db.Incidents.AsNoTracking();
-        if (state is { } s)
+        if (filter.States.Count > 0)
         {
-            query = query.Where(i => i.State == s);
+            var states = filter.States.ToArray();
+            query = query.Where(i => states.Contains(i.State));
         }
 
-        if (severity is { } sev)
+        if (filter.ServiceId is { } serviceId)
+        {
+            query = query.Where(i => i.ServiceId == serviceId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Text))
+        {
+            // %, _ and \ are ordinary characters in a search box.
+            var text = filter.Text.Trim().Replace(@"\", @"\\", StringComparison.Ordinal).Replace("%", @"\%", StringComparison.Ordinal).Replace("_", @"\_", StringComparison.Ordinal);
+            var pattern = $"%{text}%";
+            query = query.Where(i => EF.Functions.ILike(i.Title, pattern, @"\") || EF.Functions.ILike(i.Key, pattern, @"\"));
+        }
+
+        if (filter.Severity is { } sev)
         {
             query = query.Where(i => i.Severity == sev);
         }
 
         var total = await query.LongCountAsync(ct);
-        var items = await query
+        var items = await Summaries(db, query
             .OrderByDescending(i => i.StartedAt).ThenByDescending(i => i.Key)
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Join(db.Services, i => i.ServiceId, sv => sv.Id, (i, sv) =>
-                new IncidentSummaryDto(i.Id, i.Key, i.ServiceId, sv.Name, i.Title, i.Severity, i.State, i.StartedAt, i.ResolvedAt))
-            .ToListAsync(ct);
+            .Skip((page - 1) * pageSize).Take(pageSize)).ToListAsync(ct);
         return new(items, page, pageSize, total);
     }
 
@@ -87,14 +130,16 @@ public sealed class IncidentQueries(IDbContextFactory<SentinelDbContext> context
         await using var db = await contexts.CreateDbContextAsync(ct);
         var id = await ResolveAsync(db, idOrKey, ct);
         var rows = await db.Remediations.AsNoTracking().Where(r => r.IncidentId == id).OrderBy(r => r.Attempt).ThenBy(r => r.CreatedAt).ToListAsync(ct);
-        return rows.Select(ToDto).ToList();
+        var rollbacks = await RollbackReads.LoadAsync(db, rows.Where(r => r.Kind == RemediationKind.Rollback).Select(r => r.Id).ToList(), ct);
+        return rows.Select(r => ToDto(r, rollbacks.GetValueOrDefault(r.Id))).ToList();
     }
 
     public async Task<RemediationDto> RemediationAsync(Guid id, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         var row = await db.Remediations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw new NotFoundException("Remediation", id);
-        return ToDto(row);
+        var rollbacks = row.Kind == RemediationKind.Rollback ? await RollbackReads.LoadAsync(db, [id], ct) : [];
+        return ToDto(row, rollbacks.GetValueOrDefault(id));
     }
 
     public async Task<string> DiffAsync(Guid id, CancellationToken ct)
@@ -194,10 +239,11 @@ public sealed class IncidentQueries(IDbContextFactory<SentinelDbContext> context
         return found ?? throw new NotFoundException("Incident", idOrKey);
     }
 
-    private static RemediationDto ToDto(Domain.Entities.Remediation r)
+    private static RemediationDto ToDto(Domain.Entities.Remediation r, RollbackDto? rollback)
     {
         var (files, lines) = DiffStats(r.Diff);
-        return new(r.Id, r.IncidentId, r.Kind, r.BranchName, r.Explanation, r.Risks, r.Attempt, r.Status, files, lines, r.CreatedAt);
+        return new(r.Id, r.IncidentId, r.Kind, r.BranchName, r.Explanation, r.Risks, r.Attempt, r.Status, files, lines, r.CreatedAt,
+            rollback is null ? null : new(rollback.Environment, rollback.TargetVersion, rollback.TargetImageTag, rollback.Status));
     }
 
     /// <summary>Files from "+++ b/..." headers; changed lines are +/- lines that are not headers.</summary>

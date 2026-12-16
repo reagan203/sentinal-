@@ -37,5 +37,8 @@ public static class EvidenceSources
     public const string Ci = "github-actions";
     public const string Review = "approval";
 
+    /// <summary>A deployment or rollback run that failed. Not feedback: the patch is not to blame.</summary>
+    public const string Delivery = "delivery";
+
     public static IReadOnlyList<string> Feedback { get; } = [Sandbox, Ci, Review];
 }

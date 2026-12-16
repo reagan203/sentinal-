@@ -8,12 +8,12 @@ import {
 } from 'lucide-react'
 import { screens } from '@/lib/precinct'
 
-export interface NavItem {
+interface NavItem {
   /** Screen name shown in the sidebar. */
   label: string
   /** Page heading; the same plain SRS name as the label. */
   title: string
-  /** Destination path. Dynamic sections point at a representative placeholder id. */
+  /** Destination path. Dynamic sections point at a page that opens the latest item. */
   to: string
   /** Path prefix used to decide whether this item is the active section. */
   section: string
@@ -35,7 +35,8 @@ export const navItems: NavItem[] = [
   {
     label: screens.investigation.title,
     title: screens.investigation.title,
-    to: '/incidents/INC-1042',
+    // Incident keys are only known at run time, so this opens the latest incident (LatestIncidentPage).
+    to: '/incidents',
     section: '/incidents',
     description: 'Live case log, sealed evidence and the suspect lineup.',
     icon: FileSearch,
@@ -70,9 +71,4 @@ export const navItems: NavItem[] = [
 /** True when the current path belongs to this nav item's section. */
 export function isSectionActive(pathname: string, section: string): boolean {
   return pathname === section || pathname.startsWith(`${section}/`)
-}
-
-/** The nav item whose section matches the current path, if any. */
-export function activeSection(pathname: string): NavItem | undefined {
-  return navItems.find((item) => isSectionActive(pathname, item.section))
 }

@@ -14,7 +14,7 @@ export const Rollback = zod.object({
   "environment": zod.string(),
   "targetVersion": zod.string(),
   "targetImageTag": zod.string(),
-  "status": zod.enum(['Proposed', 'Approved', 'Dispatched', 'Completed', 'Failed']),
+  "status": zod.enum(['Proposed', 'Approved', 'Rejected', 'Dispatched', 'Completed', 'Failed']),
   "reason": zod.string(),
   "createdAt": zod.iso.datetime({"offset":true})
 })

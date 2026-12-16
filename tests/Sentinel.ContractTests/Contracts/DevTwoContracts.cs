@@ -43,6 +43,9 @@ public sealed class DevTwoContracts
         agent.Name.Returns("InvestigationAgent");
         agent.ExecuteAsync(Arg.Any<AgentContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new AgentResult("InvestigationAgent", true, "ok", [], [], [])));
+        var services = Substitute.For<IServiceDirectory>();
+        services.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new ServiceContext("payments-api", Guid.NewGuid().ToString()));
         var sut = new IncidentOrchestrator(
             store, evts, jobs, [agent],
             Substitute.For<ISandboxRunner>(),
@@ -50,7 +53,7 @@ public sealed class DevTwoContracts
             Substitute.For<IDeploymentVerifier>(),
             Substitute.For<IDeploymentCatalog>(),
             Substitute.For<IIncidentLocator>(),
-            new ConfiguredServiceDirectory(Options.Create(new OrchestrationOptions())),
+            services,
             new LlmUsageMeter(),
             new ManualClock(),
             Options.Create(new OrchestrationOptions()),

@@ -1,6 +1,11 @@
 namespace Sentinel.Domain;
 
-/// <summary>The 37 allowed transitions from SRS 6.1 (16 happy path) and 6.2 (21 branches).</summary>
+/// <summary>
+/// The 37 allowed transitions from SRS 6.1 (16 happy path) and 6.2 (21 branches), plus 12 from PL-24: Detected to
+/// Closed (a false alarm or a duplicate report needs no investigation), Escalated from every state that waits for
+/// GitHub (the run failed, or the pull request was closed or could not be opened), and back when a person re-runs the
+/// deployment.
+/// </summary>
 public static class IncidentTransitions
 {
     private static readonly HashSet<(IncidentState From, IncidentState To)> Allowed =
@@ -43,9 +48,23 @@ public static class IncidentTransitions
         (IncidentState.RollingBack, IncidentState.RolledBack),
         (IncidentState.RolledBack, IncidentState.Escalated),
         (IncidentState.Escalated, IncidentState.Closed),
+
+        (IncidentState.Detected, IncidentState.Closed),
+
+        (IncidentState.Approved, IncidentState.Escalated),
+        (IncidentState.PullRequestOpened, IncidentState.Escalated),
+        (IncidentState.CIRunning, IncidentState.Escalated),
+        (IncidentState.DeployingStaging, IncidentState.Escalated),
+        (IncidentState.AwaitingProductionApproval, IncidentState.Escalated),
+        (IncidentState.DeployingProduction, IncidentState.Escalated),
+        (IncidentState.RollingBack, IncidentState.Escalated),
+        (IncidentState.Escalated, IncidentState.DeployingStaging),
+        (IncidentState.Escalated, IncidentState.AwaitingProductionApproval),
+        (IncidentState.Escalated, IncidentState.DeployingProduction),
+        (IncidentState.Escalated, IncidentState.RollingBack),
     ];
 
-    /// <summary>Number of allowed transitions (37).</summary>
+    /// <summary>Number of allowed transitions (49).</summary>
     public static int Count => Allowed.Count;
 
     /// <summary>True when <paramref name="from"/> may move to <paramref name="to"/>.</summary>

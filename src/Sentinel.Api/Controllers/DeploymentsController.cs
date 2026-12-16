@@ -1,3 +1,4 @@
+using Sentinel.Domain;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -23,11 +24,11 @@ public sealed class DeploymentsController(DeploymentService deployments) : Contr
 
     /// <summary>
     /// POST /deployments: 201 with {id, verificationUrl}. A repeat for the same (pipelineRunId, environment) returns
-    /// 200 with the same body and records nothing, so a re-run job cannot create a second deployment. That 200 is not
-    /// declared, because contracts/openapi.yaml (shared) lists 201 only; report-deployment.sh accepts any 2xx.
+    /// 200 with the same body and records nothing, so a re-run job cannot create a second deployment.
     /// </summary>
     [HttpPost("deployments")]
     [Authorize(AuthenticationSchemes = Schemes, Roles = Roles.Pipeline + "," + Roles.Approver)]
+    [ProducesResponseType<DeploymentCreatedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<DeploymentCreatedDto>(StatusCodes.Status201Created)]
     [ProblemResponse(400)]
     [ProblemResponse(401)]
@@ -79,9 +80,9 @@ public sealed class DeploymentsController(DeploymentService deployments) : Contr
     [ProblemResponse(404)]
     public async Task<IActionResult> List(Guid id, [FromQuery] string? environment, CancellationToken ct)
     {
-        if (environment is not (null or "staging" or "production"))
+        if (environment is not null && !EnvironmentNames.IsKnown(environment))
         {
-            ModelState.AddModelError(nameof(environment), "environment must be staging or production.");
+            ModelState.AddModelError(nameof(environment), "environment " + EnvironmentNames.Rule);
             return ValidationProblem(ModelState);
         }
 
@@ -94,13 +95,13 @@ public sealed class DeploymentReportValidator : AbstractValidator<DeploymentRepo
 {
     public DeploymentReportValidator()
     {
-        RuleFor(x => x.ServiceId).NotEmpty().MaximumLength(200)
+        RuleFor(x => x.ServiceId).NotEmpty().MaximumLength(FieldLimits.ServiceName)
             .Matches("^([a-z0-9][a-z0-9-]*|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$")
             .WithMessage("serviceId must be the service name (e.g. payments-api) or its uuid.");
-        RuleFor(x => x.Environment).NotEmpty().Must(e => e is "staging" or "production").WithMessage("environment must be staging or production.");
-        RuleFor(x => x.Version).NotEmpty().MaximumLength(50);
+        RuleFor(x => x.Environment).NotEmpty().Must(EnvironmentNames.IsKnown).WithMessage("environment " + EnvironmentNames.Rule);
+        RuleFor(x => x.Version).NotEmpty().MaximumLength(FieldLimits.Version);
         RuleFor(x => x.CommitSha).NotEmpty().Matches("^[0-9a-fA-F]{7,40}$").WithMessage("commitSha must be 7 to 40 hex characters.");
-        RuleFor(x => x.ImageTag).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(300)
+        RuleFor(x => x.ImageTag).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(FieldLimits.ImageTag)
             .Must((report, tag) => report.Version is null || tag!.Contains(report.Version, StringComparison.Ordinal))
             .WithMessage("imageTag must contain the version (immutable version-sha tags, SRS A.4).");
         RuleFor(x => x.Type).NotNull().IsInEnum().WithMessage("type must be Normal, Fix or Rollback.");

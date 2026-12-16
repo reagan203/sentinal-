@@ -2,11 +2,11 @@ import { BrowserRouter } from 'react-router'
 import AppRoutes from './app/router'
 import { QueryProvider } from './app/QueryProvider'
 import { AuthProvider } from './auth/AuthProvider'
-import { AppProviders } from './theme/AppProviders'
+import { ThemeProvider } from './theme/ThemeProvider'
 
 export default function App() {
   return (
-    <AppProviders>
+    <ThemeProvider>
       <QueryProvider>
         <AuthProvider>
           <BrowserRouter>
@@ -14,6 +14,6 @@ export default function App() {
           </BrowserRouter>
         </AuthProvider>
       </QueryProvider>
-    </AppProviders>
+    </ThemeProvider>
   )
 }

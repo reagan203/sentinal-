@@ -10,6 +10,8 @@ public sealed class SimulatedPipelineOptions
 {
     public const string SectionName = "Sentinel:Fakes:Pipeline";
 
+    /// <summary>Where the simulated links point.</summary>
+    public string WebBaseUrl { get; set; } = "https://github.com";
     public string Owner { get; set; } = "acme";
     public string Repo { get; set; } = "sentinel-demo";
     public TimeSpan QueuedFor { get; set; } = TimeSpan.FromSeconds(5);
@@ -26,11 +28,28 @@ public sealed class SimulatedPipelineOptions
 
     /// <summary>The gate gives up (CD fails) when staging is still not verified after this long.</summary>
     public TimeSpan GateTimeout { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>"staging" or "production": the first deployment of every fix to it fails. Empty: nothing fails.</summary>
+    public string FailDeploymentTo { get; set; } = string.Empty;
+
+    /// <summary>After a simulated failure, a person re-runs the job this much later. Zero: nobody does.</summary>
+    public TimeSpan RerunAfter { get; set; } = TimeSpan.Zero;
+
+    /// <summary>A dispatched rollback takes this long.</summary>
+    public TimeSpan RollbackTakes { get; set; } = TimeSpan.FromSeconds(10);
+
+    public string PullRequestUrl(int number) => $"{RepositoryUrl}/pull/{number}";
+
+    public string RunUrl(long runId) => $"{RepositoryUrl}/actions/runs/{runId}";
+
+    private string RepositoryUrl => $"{WebBaseUrl.TrimEnd('/')}/{Owner}/{Repo}";
 }
 
 /// <summary>
 /// Simulated GitHub: PRs start at #57 and are idempotent per branch; every run walks
-/// Queued -> InProgress -> Completed(Success) on timed stages measured with IClock. With an
+/// Queued -> InProgress -> Completed(Success) on timed stages measured with IClock. Run ids start at the clock's Unix
+/// milliseconds: PipelineRuns and Deployments are keyed by run id and outlive this process, so a fixed start would
+/// reuse stored ids after a restart and every event of the new runs would be dropped as already seen. With an
 /// <see cref="IPipelineSimulation"/> (the worker), a new PR or dispatch also starts the simulated delivery.
 /// </summary>
 public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPipelineOptions> options, IPipelineSimulation? simulation = null)
@@ -41,7 +60,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
     private readonly ConcurrentDictionary<string, long> _dispatches = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private int _nextPr = 57;
-    private long _nextRun = 1188233;
+    private long _nextRun = clock.UtcNow.ToUnixTimeMilliseconds();
 
     public IReadOnlyList<(string Workflow, IReadOnlyDictionary<string, string> Inputs)> Dispatched => _dispatched.ToList();
     private readonly ConcurrentQueue<(string, IReadOnlyDictionary<string, string>)> _dispatched = new();
@@ -59,7 +78,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
 
             var o = options.Value;
             var number = _nextPr++;
-            pr = new PullRequestInfo(number, $"https://github.com/{o.Owner}/{o.Repo}/pull/{number}", request.BranchName,
+            pr = new PullRequestInfo(number, o.PullRequestUrl(number), request.BranchName,
                 SnapshotRepositoryReader.GitBlobSha(request.BranchName + request.UnifiedDiff));
             _prs[request.BranchName] = pr;
             ciRun = _nextRun++;
@@ -74,7 +93,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
         return pr;
     }
 
-    public async Task DispatchWorkflowAsync(string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
+    public async Task DispatchWorkflowAsync(string? repository, string workflow, IReadOnlyDictionary<string, string> inputs, CancellationToken ct)
     {
         var key = inputs.TryGetValue("idempotency_key", out var k) ? $"{workflow}:{k}" : $"{workflow}:{Guid.NewGuid():N}";
         long id;
@@ -111,7 +130,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
     /// <summary>Run ids created so far (PR CI runs and dispatched workflows).</summary>
     public IReadOnlyCollection<long> RunIds => _runs.Keys.ToList();
 
-    public Task<PipelineRunInfo> GetRunAsync(long runId, CancellationToken ct)
+    public Task<PipelineRunInfo> GetRunAsync(string? repository, long runId, CancellationToken ct)
     {
         if (!_runs.TryGetValue(runId, out var run))
         {
@@ -125,7 +144,7 @@ public sealed class SimulatedPipelineGateway(IClock clock, IOptions<SimulatedPip
             : elapsed < o.QueuedFor + o.RunningFor
                 ? (PipelineRunStatus.InProgress, null)
                 : (PipelineRunStatus.Completed, PipelineConclusion.Success);
-        var url = $"https://github.com/{o.Owner}/{o.Repo}/actions/runs/{runId}";
+        var url = o.RunUrl(runId);
         var jobs = new[] { "build", "test" }
             .Select(j => new PipelineJobInfo(j, status, conclusion, url))
             .ToList();

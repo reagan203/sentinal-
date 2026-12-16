@@ -5,8 +5,11 @@ import { approver, viewer } from '@/mocks/fixtures'
 import { PALETTE_STORAGE_KEY } from '@/theme/theme-context'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 import type { User } from '@/api/generated/model/user.zod'
+import { preloadScreen } from '@/app/screens'
 import Sidebar from './Sidebar'
 import { SidebarProvider } from './SidebarProvider'
+
+vi.mock('@/app/screens', () => ({ preloadScreen: vi.fn() }))
 
 function renderSidebar(user: User = approver, signOut = vi.fn()) {
   const auth: AuthContextValue = { session: null, user, endReason: null, signIn: vi.fn(), signOut }
@@ -60,6 +63,14 @@ describe('Sidebar', () => {
     // The open menu hides the page from role queries, so keep the element from before.
     fireEvent.mouseLeave(aside)
     expect(aside).toHaveAttribute('data-expanded', 'true')
+  })
+
+  it('loads the code of a screen when its link is pointed at or focused', async () => {
+    renderSidebar()
+    fireEvent.pointerEnter(screen.getByRole('link', { name: 'Deployments' }))
+    expect(preloadScreen).toHaveBeenLastCalledWith('/deployments')
+    fireEvent.focus(screen.getByRole('link', { name: 'History' }))
+    expect(preloadScreen).toHaveBeenLastCalledWith('/history')
   })
 
   it('closes after a tab is chosen and stays closed until the pointer leaves', () => {
@@ -142,6 +153,25 @@ describe('Account menu', () => {
     expect(menu).toHaveTextContent(viewer.email)
     expect(menu).toHaveTextContent('Viewer')
     expect(menu).toHaveTextContent('Read-only access')
+  })
+
+  it('links an Approver to Users and everyone to Change password', async () => {
+    renderSidebar(approver)
+    openAccountMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Users' })).toHaveAttribute('href', '/users')
+    expect(screen.getByRole('menuitem', { name: 'Change password' })).toHaveAttribute('href', '/account/password')
+  })
+
+  it('does not offer Users to a Viewer', async () => {
+    renderSidebar(viewer)
+    openAccountMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Change password' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Users' })).not.toBeInTheDocument()
+  })
+
+  it('links Investigation to the latest incident, not a fixed one', () => {
+    renderSidebar()
+    expect(screen.getByRole('link', { name: 'Investigation' })).toHaveAttribute('href', '/incidents')
   })
 
   it('switches dark mode and palette without closing', async () => {

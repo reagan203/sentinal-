@@ -40,6 +40,43 @@ public interface ITelemetryQuery
     Task<IReadOnlyList<TraceSummary>> GetSlowTracesAsync(string service, DateTimeOffset from, DateTimeOffset to, int limit, CancellationToken ct);
 }
 
+/// <summary>
+/// Optional extra of an <see cref="ITelemetryQuery"/> adapter that can tell deployment environments apart. Callers use
+/// the <see cref="TelemetryQueryExtensions"/> overload, which falls back when an adapter holds a single environment.
+/// </summary>
+public interface IEnvironmentTelemetryQuery
+{
+    /// <summary>The metric series of one deployment.environment; null or empty means all environments.</summary>
+    /// <param name="service">service.name.</param>
+    /// <param name="metric">Logical metric name from <see cref="MetricNames"/>.</param>
+    /// <param name="from">Window start (inclusive).</param>
+    /// <param name="to">Window end (inclusive).</param>
+    /// <param name="environment">"staging" or "production".</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IReadOnlyList<MetricPoint>> GetMetricSeriesAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, string? environment, CancellationToken ct);
+}
+
+/// <summary>Environment-aware metric reads for any adapter.</summary>
+public static class TelemetryQueryExtensions
+{
+    /// <summary>
+    /// The series for one deployment environment: a staging deployment is judged on staging's metrics, not on the
+    /// host's default environment. An adapter without <see cref="IEnvironmentTelemetryQuery"/> returns its only series.
+    /// </summary>
+    /// <param name="telemetry">The adapter.</param>
+    /// <param name="service">service.name.</param>
+    /// <param name="metric">Logical metric name from <see cref="MetricNames"/>.</param>
+    /// <param name="from">Window start (inclusive).</param>
+    /// <param name="to">Window end (inclusive).</param>
+    /// <param name="environment">"staging" or "production".</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task<IReadOnlyList<MetricPoint>> GetMetricSeriesAsync(
+        this ITelemetryQuery telemetry, string service, string metric, DateTimeOffset from, DateTimeOffset to, string? environment, CancellationToken ct) =>
+        telemetry is IEnvironmentTelemetryQuery perEnvironment
+            ? perEnvironment.GetMetricSeriesAsync(service, metric, from, to, environment, ct)
+            : telemetry.GetMetricSeriesAsync(service, metric, from, to, ct);
+}
+
 /// <summary>One metric sample.</summary>
 /// <param name="Timestamp">Sample time.</param>
 /// <param name="Value">Value (ratio, milliseconds, count or percent depending on the metric). Never NaN or infinity.</param>

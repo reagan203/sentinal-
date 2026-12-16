@@ -12,9 +12,6 @@ import type { IncidentStream } from './incident-stream'
 export type LiveStatus = 'connecting' | 'live' | 'disconnected' | 'reconnecting' | 'synced' | 'unavailable'
 export type CreateStream = () => IncidentStream
 
-/** How often screens poll the API while there is no live stream. */
-export const FALLBACK_REFRESH_MS = 30_000
-
 /**
  * True when the app runs on MSW. The fake stream must never be mixed with a real backend.
  * `vite build --mode e2e` is the Playwright build (UI-13): a production bundle that always runs on
@@ -32,7 +29,7 @@ export const E2E_REPLAY_UNTIL_KEY = 'sentinel.e2e.replayUntil'
  * screenshot and scan sees the same state with no timers running. Default: the whole incident.
  */
 function e2eReplay(): FakeIncidentStreamOptions {
-  const until = Number(sessionStorage.getItem(E2E_REPLAY_UNTIL_KEY) ?? 64)
+  const until = Number(sessionStorage.getItem(E2E_REPLAY_UNTIL_KEY) ?? Infinity)
   return {
     replay: loadReplay('happy')
       .filter((item) => item.envelope.sequence <= until)

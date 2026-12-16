@@ -26,8 +26,14 @@ public static class Hardening
 {
     public const string CorsPolicy = "sentinel-web";
 
+    /// <summary>The window every "per minute" limit below counts in.</summary>
+    public static readonly TimeSpan RateWindow = TimeSpan.FromMinutes(1);
+
     /// <summary>Login attempts per client IP per minute (PL-T41).</summary>
     public const int LoginPerMinute = 30;
+
+    /// <summary>New accounts per client IP per minute (PL-22): each one costs a password hash and a row.</summary>
+    public const int RegistrationsPerMinute = 10;
 
     /// <summary>Signed webhook deliveries per client IP per minute. GitHub bursts: one cd run sends 20+ events.</summary>
     public const int WebhookPerMinute = 600;
@@ -81,12 +87,14 @@ public static class Hardening
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(AuthController.LoginRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = LoginPerMinute, Window = TimeSpan.FromMinutes(1) }));
+                ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = LoginPerMinute, Window = Hardening.RateWindow }));
+            o.AddPolicy(AuthController.RegisterRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = RegistrationsPerMinute, Window = Hardening.RateWindow }));
             o.AddPolicy(GitHubWebhookController.RateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = WebhookPerMinute, Window = TimeSpan.FromMinutes(1) }));
+                ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = WebhookPerMinute, Window = Hardening.RateWindow }));
             o.OnRejected = async (ctx, ct) =>
             {
-                var retryAfter = ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : TimeSpan.FromMinutes(1);
+                var retryAfter = ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : Hardening.RateWindow;
                 await WriteTooManyRequestsAsync(ctx.HttpContext, retryAfter);
             };
         });
@@ -147,7 +155,7 @@ public sealed class WebhookFailureLimiter : IDisposable
         RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = Hardening.WebhookBadSignaturePerMinute,
-            Window = TimeSpan.FromMinutes(1),
+            Window = Hardening.RateWindow,
         }));
 
     /// <summary>Counts one failure; returns the wait when the client is over the limit, else null.</summary>
@@ -159,7 +167,7 @@ public sealed class WebhookFailureLimiter : IDisposable
             return null;
         }
 
-        return lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : TimeSpan.FromMinutes(1);
+        return lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : Hardening.RateWindow;
     }
 
     public void Dispose() => _limiter.Dispose();

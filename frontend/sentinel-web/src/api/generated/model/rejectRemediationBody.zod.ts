@@ -7,12 +7,12 @@
  */
 import * as zod from 'zod';
 
-export const rejectRemediationBodyReasonMin = 1;
+export const rejectRemediationBodyReasonMin = 10;
 export const rejectRemediationBodyReasonMax = 2000;
 
 
 export const RejectRemediationBody = zod.object({
-  "reason": zod.string().min(rejectRemediationBodyReasonMin).max(rejectRemediationBodyReasonMax)
+  "reason": zod.string().min(rejectRemediationBodyReasonMin).max(rejectRemediationBodyReasonMax).describe('At least 10 characters, not counting spaces around it.')
 })
 
 export type RejectRemediationBody = zod.input<typeof RejectRemediationBody>;

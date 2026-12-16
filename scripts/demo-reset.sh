@@ -4,7 +4,7 @@
 # optional (step b and the runner check are skipped without it).
 #   ./scripts/demo-reset.sh                 # containers
 #   SKIP_GITHUB=1 ./scripts/demo-reset.sh   # no gh calls
-# Env: ENV_FILE (.env), SENTINEL_URL (http://localhost:8080), SENTINEL_REPO, BUDGET_SECONDS (90), SKIP_DEPLOY=1,
+# Env: ENV_FILE (.env), SENTINEL_URL (http://127.0.0.1:$SENTINEL_API_PORT), SENTINEL_REPO, BUDGET_SECONDS (90), SKIP_DEPLOY=1,
 #      LLM_HEALTH_URL (Dev 2's health endpoint), SENTINEL_WEBHOOK_TUNNEL (shown in the table).
 set -euo pipefail
 
@@ -17,8 +17,15 @@ set -a
 source <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_PATH" | sed 's/\r$//')
 set +a
 
-REPO="${SENTINEL_REPO:-reagan203/sentinal-}"
-API_URL="${SENTINEL_URL:-http://localhost:8080}"
+# shellcheck source=lib/repo.sh
+source "$ROOT/scripts/lib/repo.sh"
+REPO="$(sentinel_repo)"
+API_URL="${SENTINEL_URL:-http://127.0.0.1:${SENTINEL_API_PORT:-8080}}"
+WEB_URL="http://127.0.0.1:${SENTINEL_WEB_PORT:-5173}"
+PROMETHEUS_URL="http://127.0.0.1:${PROMETHEUS_PORT:-9090}"
+COLLECTOR_URL="http://127.0.0.1:${COLLECTOR_HEALTH_PORT:-13133}"
+STAGING_PORT="${PAYMENTS_STAGING_PORT:-5101}"
+PRODUCTION_PORT="${PAYMENTS_PRODUCTION_PORT:-5201}"
 BUDGET="${BUDGET_SECONDS:-90}"
 COMPOSE=(docker compose -f "$ROOT/deploy/compose.sentinel.yml" --env-file "$ENV_PATH")
 GH=0
@@ -44,7 +51,15 @@ http_ok() { curl -fsS -o /dev/null --max-time "${2:-3}" "$1" 2>/dev/null; }
 step_a() {
   local tools="$ROOT/demo/tools"
   if [[ -x "$tools/k6-stop.sh" ]]; then "$tools/k6-stop.sh"; else echo "   k6-stop.sh not found (Dev 3); skipped"; fi
-  if [[ -x "$tools/bug-toggle.sh" ]]; then "$tools/bug-toggle.sh" off; else echo "   bug-toggle.sh not found (Dev 3); skipped"; fi
+  # Stops new leaks at once; step d then recreates the containers, which gives them a fresh pool.
+  if [[ -n "${PAYMENTS_ADMIN_TOKEN:-}" ]]; then
+    local port
+    for port in "$STAGING_PORT" "$PRODUCTION_PORT"; do
+      BASE_URL="http://127.0.0.1:$port" "$tools/bug-toggle.sh" off || echo "   no leak toggle on :$port; step d recreates it"
+    done
+  else
+    echo "   PAYMENTS_ADMIN_TOKEN not set; step d turns the leak off by recreating the containers"
+  fi
   pkill -x k6 2>/dev/null || true
   export PAYMENTS_LEAK_CONNECTIONS=false
 }
@@ -86,7 +101,8 @@ step_d() {
   fi
   PROD_VERSION="$version"
   for env in staging production; do
-    DEPLOY_PULL=missing "$ROOT/deploy/deploy.sh" "$env" "$tag" "$version"
+    # Recreate even when the tag is unchanged: leaked connections only go away with the process.
+    DEPLOY_PULL=missing DEPLOY_RECREATE=1 "$ROOT/deploy/deploy.sh" "$env" "$tag" "$version"
     "$ROOT/deploy/smoke.sh" "$env"
   done
 }
@@ -110,8 +126,8 @@ step_e() {
 }
 
 step_f() {
-  if curl -fsS -o /dev/null --max-time 5 -X POST -g 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]={service_name="payments-api"}'; then
-    curl -fsS -o /dev/null --max-time 10 -X POST 'http://localhost:9090/api/v1/admin/tsdb/clean_tombstones' || true
+  if curl -fsS -o /dev/null --max-time 5 -X POST -g "$PROMETHEUS_URL/api/v1/admin/tsdb/delete_series?match[]={service_name=\"payments-api\"}"; then
+    curl -fsS -o /dev/null --max-time 10 -X POST "$PROMETHEUS_URL/api/v1/admin/tsdb/clean_tombstones" || true
   else
     echo "   admin API not enabled or Prometheus down; chart keeps the old series"
   fi
@@ -133,16 +149,16 @@ amber() { if "$@"; then echo GREEN; else echo AMBER; fi; }
 
 check "API" "$(state http_ok "$API_URL/health/ready")" "$API_URL/health/ready"
 check "Worker" "$(state worker_ready)" "/health/ready: postgres, job loop"
-check "Web" "$(amber http_ok http://localhost:5173)" "http://localhost:5173"
-targets=$(curl -fsS --max-time 3 'http://localhost:9090/api/v1/targets?state=active' 2>/dev/null || echo '{}')
+check "Web" "$(amber http_ok "$WEB_URL")" "$WEB_URL"
+targets=$(curl -fsS --max-time 3 "$PROMETHEUS_URL/api/v1/targets?state=active" 2>/dev/null || echo '{}')
 active=$(jq '[.data.activeTargets[]?] | length' <<<"$targets")
 down=$(jq '[.data.activeTargets[]? | select(.health != "up")] | length' <<<"$targets")
 if [[ "$active" -gt 0 && "$down" -eq 0 ]]; then p=GREEN; else p=RED; fi
 check "Prometheus targets" "$p" "$active active, $down down"
-check "Collector" "$(state http_ok http://localhost:13133)" ":13133"
-for pair in staging:5101 production:5201; do
+check "Collector" "$(state http_ok "$COLLECTOR_URL")" "$COLLECTOR_URL"
+for pair in "staging:$STAGING_PORT" "production:$PRODUCTION_PORT"; do
   name="${pair%%:*}"; port="${pair##*:}"
-  v=$(curl -fsS --max-time 3 "http://localhost:$port/version" 2>/dev/null | { jq -r '.version? // .' 2>/dev/null || cat; } | tr -d '"[:space:]' || true)
+  v=$(curl -fsS --max-time 3 "http://127.0.0.1:$port/version" 2>/dev/null | { jq -r '.version? // .' 2>/dev/null || cat; } | tr -d '"[:space:]' || true)
   expected="${PROD_VERSION:-${PAYMENTS_GOOD_VERSION:-}}"
   if [[ -n "$v" && ( -z "$expected" || "$v" == "$expected" ) ]]; then s=GREEN; else s=RED; fi
   check "$name" "$s" "version ${v:-none} (expected ${expected:-any})"

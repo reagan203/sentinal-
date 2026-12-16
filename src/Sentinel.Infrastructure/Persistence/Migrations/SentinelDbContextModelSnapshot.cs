@@ -369,6 +369,10 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<string>("FailedDeliveryState")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<string>("Fingerprint")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -428,6 +432,9 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("ServiceId");
+
+                    b.HasIndex("StartedAt")
+                        .IsDescending();
 
                     b.HasIndex("State", "StartedAt");
 
@@ -511,6 +518,11 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<int>("Attempt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -532,6 +544,10 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("RemediationId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Repository")
+                        .HasMaxLength(201)
+                        .HasColumnType("character varying(201)");
 
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
@@ -602,6 +618,10 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("Attempt")
                         .HasColumnType("integer");
+
+                    b.Property<string>("BaseSha")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("BranchName")
                         .HasMaxLength(200)
@@ -732,7 +752,12 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("RepositoryId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("RepositoryId");
 
                     b.HasIndex("ProjectId", "Name")
                         .IsUnique();
@@ -905,10 +930,16 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("DisabledAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)");
+
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -923,6 +954,9 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<int>("TokenVersion")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -1260,6 +1294,58 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .WithMany("Services")
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Sentinel.Domain.Entities.Repository", null)
+                        .WithMany()
+                        .HasForeignKey("RepositoryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.OwnsOne("Sentinel.Domain.Entities.ServiceDelivery", "Delivery", b1 =>
+                        {
+                            b1.Property<Guid>("ServiceId")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("CdWorkflow")
+                                .HasMaxLength(100)
+                                .HasColumnType("character varying(100)");
+
+                            b1.Property<string>("CiWorkflow")
+                                .HasMaxLength(100)
+                                .HasColumnType("character varying(100)");
+
+                            b1.Property<string>("CodePath")
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)");
+
+                            b1.Property<string>("DatabaseConnectionName")
+                                .HasMaxLength(60)
+                                .HasColumnType("character varying(60)");
+
+                            b1.PrimitiveCollection<List<string>>("PatchFolders")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("text[]")
+                                .HasDefaultValueSql("'{}'");
+
+                            b1.Property<string>("RollbackWorkflow")
+                                .HasMaxLength(100)
+                                .HasColumnType("character varying(100)");
+
+                            b1.Property<string>("SandboxImage")
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)");
+
+                            b1.HasKey("ServiceId");
+
+                            b1.ToTable("Services");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ServiceId");
+                        });
+
+                    b.Navigation("Delivery")
                         .IsRequired();
                 });
 

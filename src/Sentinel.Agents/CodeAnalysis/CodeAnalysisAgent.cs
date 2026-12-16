@@ -13,6 +13,10 @@ namespace Sentinel.Agents.CodeAnalysis;
 public sealed class CodeAnalysisAgent : AgentBase
 {
     private const int rpoCommitCount = 10;
+    private const int rpoFilesShown = 5;
+    private const int rpoMessageChars = 200;
+    private const int rpoDiffEvidenceChars = 2000;
+    private const int rpoDiffPromptChars = 6000;
 
     private readonly IRepositoryReader _rpoReader;
 
@@ -34,29 +38,29 @@ public sealed class CodeAnalysisAgent : AgentBase
         var rpoCommitsText = rpoCommits.Count == 0
             ? "(none)"
             : string.Join("\n", rpoCommits.Select(c =>
-                $"  {ShortSha(c.Sha)} {Truncate(c.Message, 200)} ({c.Author}, {c.CommittedAt:yyyy-MM-dd})\n" +
-                $"    Files: {string.Join(", ", c.ChangedFiles.Take(5))}"));
+                $"  {ShortSha(c.Sha)} {Truncate(c.Message, rpoMessageChars)} ({c.Author}, {c.CommittedAt:yyyy-MM-dd})\n" +
+                $"    Files: {string.Join(", ", c.ChangedFiles.Take(rpoFilesShown))}"));
 
         evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", "commits:recent", new
         {
             count = rpoCommits.Count,
-            commits = rpoCommits.Select(c => new { c.Sha, Message = Truncate(c.Message, 200), c.Author, c.CommittedAt, c.ChangedFiles }),
+            commits = rpoCommits.Select(c => new { c.Sha, Message = Truncate(c.Message, rpoMessageChars), c.Author, c.CommittedAt, c.ChangedFiles }),
         }));
 
-        var rpoSuspicious = rpoCommits.FirstOrDefault(c => c.ChangedFiles.Any(PatchPolicy.IsAllowedPath));
+        var rpoSuspicious = rpoCommits.FirstOrDefault(c => c.ChangedFiles.Any(f => PatchPolicy.IsAllowedPath(f, ctx.Project?.AllowedRoots)));
         var rpoDiffText = "(no commit touched the allowed source paths)";
         if (rpoSuspicious is not null)
         {
             rpoDiffText = await _rpoReader.GetCommitDiffAsync(ctx.RepositoryId, rpoSuspicious.Sha, ct);
             evtItems.Add(MakeEvidence(ctx, EvidenceType.Commit, "github", $"diff:{rpoSuspicious.Sha}",
-                new { sha = rpoSuspicious.Sha, message = Truncate(rpoSuspicious.Message, 200), diff = Truncate(rpoDiffText, 2000) }));
+                new { sha = rpoSuspicious.Sha, message = Truncate(rpoSuspicious.Message, rpoMessageChars), diff = Truncate(rpoDiffText, rpoDiffEvidenceChars) }));
         }
 
         var llmPrompt = RenderPrompt(ctx with { Evidence = [.. ctx.Evidence, .. evtItems] }, new Dictionary<string, string>
         {
             ["COMMITS"] = Untrusted(rpoCommitsText),
-            ["DIFF"] = Untrusted(Truncate(rpoDiffText, 6000)),
-            ["ALLOWED_ROOTS"] = string.Join(" or ", PatchPolicy.AllowedRoots.Select(r => r + "**")),
+            ["DIFF"] = Untrusted(Truncate(rpoDiffText, rpoDiffPromptChars)),
+            ["ALLOWED_ROOTS"] = PatchPolicy.Describe(ctx.Project?.AllowedRoots),
         });
 
         var agtResult = await CompleteAsync(ctx, llmPrompt, evtItems, ct);
@@ -94,7 +98,7 @@ public sealed class CodeAnalysisAgent : AgentBase
             return new AgentResult(Name, false, agtSummary.Length > 0 ? agtSummary : "Code analysis found no culprit", [], [], agtNext);
 
         var rpoFile = ReadString(llmJson, "file")?.Trim();
-        if (PatchPolicy.WhyPathIsRejected(rpoFile) is { } rpoWhy)
+        if (PatchPolicy.WhyPathIsRejected(rpoFile, ctx.Project?.AllowedRoots) is { } rpoWhy)
             return new AgentResult(Name, false, $"Code location '{rpoFile}' rejected: {rpoWhy}", [], [], agtNext);
 
         var rpoStart = ReadInt(llmJson, "line_start") ?? 0;

@@ -10,16 +10,18 @@
  * must never reach the console or telemetry.
  */
 
-/** Default base URL taken from the single server entry in contracts/openapi.yaml. */
-const DEFAULT_API_BASE_URL = 'http://localhost:8080/api/v1'
+/** Development default: the single server entry in contracts/openapi.yaml. */
+const DEV_API_BASE_URL = 'http://localhost:8080/api/v1'
+/** Production default: the host that serves this app also proxies the API (nginx.conf.template). */
+const SAME_ORIGIN_API_PATH = '/api/v1'
 
 /**
- * Resolves the API base URL. Configurable through VITE_API_BASE_URL; falls back to the
- * contract's development server so the app works with no .env in local/dev.
+ * Resolves the API base URL. VITE_API_BASE_URL overrides it. Without one, development uses the
+ * contract's server, and a production build calls its own origin, so one image runs on any host.
  */
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL
-  const base = configured && configured.length > 0 ? configured : DEFAULT_API_BASE_URL
+  const base = configured && configured.length > 0 ? configured : import.meta.env.PROD ? SAME_ORIGIN_API_PATH : DEV_API_BASE_URL
   return base.replace(/\/+$/, '')
 }
 
@@ -28,15 +30,12 @@ export function getApiBaseUrl(): string {
  * (PL-06 / UI-06); this abstraction keeps the mutator free of credential storage.
  * `getToken` may be sync or async so a future provider can refresh transparently.
  */
-export interface TokenProvider {
+interface TokenProvider {
   getToken(): string | null | undefined | Promise<string | null | undefined>
 }
 
-const noopTokenProvider: TokenProvider = {
-  getToken: () => null,
-}
-
-let tokenProvider: TokenProvider = noopTokenProvider
+/** Anonymous until the auth layer registers its provider. */
+let tokenProvider: TokenProvider = { getToken: () => null }
 
 /** Registers the token provider (called once at app startup by the auth layer). */
 export function setTokenProvider(provider: TokenProvider): void {
@@ -46,11 +45,6 @@ export function setTokenProvider(provider: TokenProvider): void {
 /** The current token, for transports that cannot go through customFetch (the SignalR hub). */
 export function getAccessToken(): ReturnType<TokenProvider['getToken']> {
   return tokenProvider.getToken()
-}
-
-/** Resets to the anonymous provider. Primarily for tests and logout. */
-export function clearTokenProvider(): void {
-  tokenProvider = noopTokenProvider
 }
 
 /**
@@ -94,6 +88,16 @@ export class ApiError extends Error {
     return this.problem?.errors
   }
 
+  /** All field messages as one text; empty when there are none. */
+  get fieldText(): string {
+    return Object.values(this.fieldErrors ?? {}).flat().join(' ')
+  }
+
+  /** The request itself was wrong (400): the messages belong to its fields. */
+  get isInvalid(): boolean {
+    return this.status === 400
+  }
+
   get isUnauthorized(): boolean {
     return this.status === 401
   }
@@ -114,8 +118,9 @@ export class ApiError extends Error {
     return this.status === 429
   }
 
-  get isServerError(): boolean {
-    return this.status >= 500
+  /** Any 4xx: asking again gets the same answer. */
+  get isClientError(): boolean {
+    return this.status >= 400 && this.status < 500
   }
 }
 
@@ -168,7 +173,7 @@ function toApiError(response: Response, body: unknown): ApiError {
  * generated Zod schema (e.g. IncidentDetail, or zod.array(IncidentEvent)); all we need from it
  * is `parse`. Kept structural so http.ts does not depend on a specific Zod version.
  */
-export interface ResponseSchema {
+interface ResponseSchema {
   parse(data: unknown): unknown
 }
 
@@ -176,7 +181,7 @@ export interface ResponseSchema {
  * Request options accepted by the mutator: a standard RequestInit plus the optional Zod
  * `schema` that Orval appends when runtime validation + includeSchemaInArguments are on.
  */
-export type RequestOptions = RequestInit & {
+type RequestOptions = RequestInit & {
   schema?: ResponseSchema
 }
 

@@ -5,7 +5,7 @@ import { DEFAULT_PALETTE, palettes, type PaletteId } from './palettes'
 /** 'auto' follows the local clock (day shift 07:00 to 19:00); 'day' and 'night' pin a shift. */
 export type ShiftMode = 'auto' | Shift
 
-export interface ThemeContextValue {
+interface ThemeContextValue {
   mode: ShiftMode
   /** The shift currently on screen. */
   shift: Shift
