@@ -23,11 +23,11 @@ public sealed class DeploymentsController(DeploymentService deployments) : Contr
 
     /// <summary>
     /// POST /deployments: 201 with {id, verificationUrl}. A repeat for the same (pipelineRunId, environment) returns
-    /// 200 with the same body and records nothing, so a re-run job cannot create a second deployment. That 200 is not
-    /// declared, because contracts/openapi.yaml (shared) lists 201 only; report-deployment.sh accepts any 2xx.
+    /// 200 with the same body and records nothing, so a re-run job cannot create a second deployment.
     /// </summary>
     [HttpPost("deployments")]
     [Authorize(AuthenticationSchemes = Schemes, Roles = Roles.Pipeline + "," + Roles.Approver)]
+    [ProducesResponseType<DeploymentCreatedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<DeploymentCreatedDto>(StatusCodes.Status201Created)]
     [ProblemResponse(400)]
     [ProblemResponse(401)]

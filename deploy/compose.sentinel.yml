@@ -9,6 +9,7 @@ name: sentinel
 x-sentinel-env: &sentinel-env
   ConnectionStrings__Sentinel: "Host=postgres;Port=5432;Database=sentinel;Username=${POSTGRES_USER:-sentinel};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
   SENTINEL_JWT_KEY: ${SENTINEL_JWT_KEY:?set SENTINEL_JWT_KEY}
+  Sentinel__Auth__RegistrationEnabled: ${SENTINEL_REGISTRATION_ENABLED:-true}
   SENTINEL_PIPELINE_TOKEN: ${SENTINEL_PIPELINE_TOKEN:?set SENTINEL_PIPELINE_TOKEN}
   SENTINEL_SEED_PASSWORD: ${SENTINEL_SEED_PASSWORD:-}
   # Extra browser origins, comma-separated (a tunnel, or the web app on another port).

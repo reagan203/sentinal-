@@ -73,9 +73,15 @@ public sealed class UpdateDetectionRuleRequestValidator : AbstractValidator<Upda
 
 public sealed class IncidentListQuery
 {
-    public IncidentState? Status { get; set; }
+    /// <summary>Repeatable: status=AwaitingApproval&status=AwaitingProductionApproval matches either.</summary>
+    public IncidentState[] Status { get; set; } = [];
 
     public Sentinel.Domain.Severity? Severity { get; set; }
+
+    public Guid? ServiceId { get; set; }
+
+    /// <summary>Part of the title or the key, any case.</summary>
+    public string? Q { get; set; }
 
     public int Page { get; set; } = 1;
 
@@ -86,7 +92,8 @@ public sealed class IncidentListQueryValidator : AbstractValidator<IncidentListQ
 {
     public IncidentListQueryValidator()
     {
-        RuleFor(x => x.Status).IsInEnum();
+        RuleForEach(x => x.Status).IsInEnum();
+        RuleFor(x => x.Q).MaximumLength(200);
         RuleFor(x => x.Severity).IsInEnum();
         RuleFor(x => x.Page).GreaterThanOrEqualTo(1);
         RuleFor(x => x.PageSize).InclusiveBetween(1, 100);

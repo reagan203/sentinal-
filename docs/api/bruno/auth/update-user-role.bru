@@ -1,0 +1,17 @@
+meta {
+  name: Update user role
+  type: http
+  seq: 13
+}
+
+patch {
+  url: {{baseUrl}}/users/15e00000-0000-4000-8000-000000000002
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "role": "Approver"
+  }
+}

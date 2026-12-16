@@ -71,6 +71,46 @@ public sealed class ReadApiTests(PostgresFixture postgres)
         }
     }
 
+    [Theory]
+    [Trait("Id", "PL-22")]
+    [Trait("Category", "Integration")]
+    [InlineData("status=Resolved&status=Closed", "INC-3001,INC-3002")]
+    [InlineData("q=PAYMENTS", "INC-3001,INC-3003")]
+    [InlineData("q=inc-3002", "INC-3002")]
+    [InlineData("q=100%25", "INC-3002")] // % is a character here, not a wildcard
+    [InlineData("q=a_b", "INC-3003")] // so is _
+    [InlineData("q=%5C", "INC-3003")] // and so is a backslash
+    [InlineData("q=payments&status=Resolved", "INC-3001")]
+    [InlineData("serviceId=5e000000-0000-4000-8000-00000000dead", "")]
+    public async Task ListIncidents_SearchAndSeveralStates_ReturnsOnlyMatches(string query, string expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededDatabaseAsync(ct);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            (string Key, string Title, IncidentState State)[] rows =
+            [
+                ("INC-3001", "Payments latency", IncidentState.Resolved),
+                ("INC-3002", "Checkout fails 100% of the time", IncidentState.Closed),
+                ("INC-3003", @"payments a_b C:\tmp", IncidentState.Investigating),
+                ("INC-3004", "Checkout 1000 axb", IncidentState.Escalated),
+            ];
+            db.Incidents.AddRange(rows.Select(r => new Incident
+            {
+                Id = Guid.NewGuid(), Key = r.Key, ServiceId = DemoSeeder.ServiceId, Title = r.Title, Severity = Severity.Medium, State = r.State,
+                Fingerprint = r.Key, StartedAt = T0,
+            }));
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClientAs(UserRole.Viewer);
+
+        var page = await GetJson(http, $"/api/v1/incidents?{query}", ct);
+
+        string.Join(',', page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("key").GetString()).Order()).ShouldBe(expected);
+    }
+
     [Fact]
     [Trait("Id", "PL-T13")]
     [Trait("Category", "Integration")]

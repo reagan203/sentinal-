@@ -22,7 +22,7 @@ public sealed class IncidentsController(IncidentQueries incidents) : ControllerB
             return invalid;
         }
 
-        return Ok(await incidents.ListAsync(query.Status, query.Severity, query.Page, query.PageSize, ct));
+        return Ok(await incidents.ListAsync(new(query.Status, query.Severity, query.ServiceId, query.Q), query.Page, query.PageSize, ct));
     }
 
     /// <summary>Manual create (PL-18): a Detected incident with the next INC-#### key. Approver only (convention).</summary>

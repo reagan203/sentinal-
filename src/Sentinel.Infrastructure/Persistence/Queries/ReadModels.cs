@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Sentinel.Domain;
+using Sentinel.Infrastructure.Remediations;
 
 namespace Sentinel.Infrastructure.Persistence.Queries;
 
@@ -55,7 +56,11 @@ public sealed record AgentRunDto(Guid Id, Guid InvestigationId, string Agent, Ag
     int OutputTokens, long DurationMs, DateTimeOffset StartedAt);
 
 public sealed record RemediationDto(Guid Id, Guid IncidentId, RemediationKind Kind, string? BranchName, string Explanation, string Risks,
-    int Attempt, RemediationStatus Status, IReadOnlyList<string> FilesChanged, int LinesChanged, DateTimeOffset CreatedAt);
+    int Attempt, RemediationStatus Status, IReadOnlyList<string> FilesChanged, int LinesChanged, DateTimeOffset CreatedAt,
+    RemediationRollbackDto? Rollback);
+
+/// <summary>Where a Kind = Rollback remediation goes and how far it got; null for a code patch.</summary>
+public sealed record RemediationRollbackDto(string Environment, string TargetVersion, string TargetImageTag, RollbackStatus Status);
 
 public sealed record ValidationRunDto(Guid Id, Guid RemediationId, ValidationOutcome Outcome, int Passed, int Failed, JsonElement Report,
     string Logs, long DurationMs, DateTimeOffset ExecutedAt);

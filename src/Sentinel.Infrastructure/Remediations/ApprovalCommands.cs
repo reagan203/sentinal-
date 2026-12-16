@@ -144,29 +144,7 @@ public sealed class ApprovalCommands(
     public async Task<RollbackDto> GetRollbackAsync(Guid rollbackId, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var row = await (
-            from r in db.Remediations.AsNoTracking()
-            where r.Id == rollbackId && r.Kind == RemediationKind.Rollback
-            join i in db.Incidents on r.IncidentId equals i.Id
-            join d in db.Deployments on EF.Property<Guid?>(r, RemediationConfiguration.RollbackTargetDeploymentIdColumn) equals (Guid?)d.Id
-            select new
-            {
-                r.Id, i.ServiceId, r.IncidentId, r.Status, r.Explanation, r.CreatedAt, d.Version, d.ImageTag,
-                Environment = EF.Property<string?>(r, RemediationConfiguration.RollbackEnvironmentColumn),
-                DispatchedAt = EF.Property<DateTimeOffset?>(r, RemediationConfiguration.RollbackDispatchedAtColumn),
-                EnvironmentId = d.EnvironmentId,
-            }).FirstOrDefaultAsync(ct) ?? throw new NotFoundException("Rollback", rollbackId);
-
-        var status = row.Status switch
-        {
-            RemediationStatus.Proposed => RollbackStatus.Proposed,
-            RemediationStatus.Rejected or RemediationStatus.Superseded => RollbackStatus.Failed,
-            _ when row.DispatchedAt is null => RollbackStatus.Approved,
-            _ when await db.Deployments.AnyAsync(d => d.EnvironmentId == row.EnvironmentId && d.Type == DeploymentType.Rollback
-                && d.ImageTag == row.ImageTag && d.StartedAt >= row.DispatchedAt, ct) => RollbackStatus.Completed,
-            _ => RollbackStatus.Dispatched,
-        };
-        return new RollbackDto(row.Id, row.ServiceId, row.IncidentId, row.Environment ?? "", row.Version, row.ImageTag, status, row.Explanation, row.CreatedAt);
+        return (await RollbackReads.LoadAsync(db, [rollbackId], ct)).GetValueOrDefault(rollbackId) ?? throw new NotFoundException("Rollback", rollbackId);
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 # API: reads (PL-05) and writes (PL-18)
 
 Owner: Dev 1. Code: `src/Sentinel.Api/Controllers`, `src/Sentinel.Api/Http`, `src/Sentinel.Infrastructure/Persistence/Queries`.
-Contract: `contracts/openapi.yaml` (42 routes). Requests: `docs/api/bruno` (open the folder in Bruno, pick the `dev` environment).
+Contract: `contracts/openapi.yaml` (46 routes). Requests: `docs/api/bruno` (open the folder in Bruno, pick the `dev` environment).
 
 ## Conventions
 

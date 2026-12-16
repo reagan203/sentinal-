@@ -29,6 +29,9 @@ public static class Hardening
     /// <summary>Login attempts per client IP per minute (PL-T41).</summary>
     public const int LoginPerMinute = 30;
 
+    /// <summary>New accounts per client IP per minute (PL-22): each one costs a password hash and a row.</summary>
+    public const int RegistrationsPerMinute = 10;
+
     /// <summary>Signed webhook deliveries per client IP per minute. GitHub bursts: one cd run sends 20+ events.</summary>
     public const int WebhookPerMinute = 600;
 
@@ -82,6 +85,8 @@ public static class Hardening
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(AuthController.LoginRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = LoginPerMinute, Window = TimeSpan.FromMinutes(1) }));
+            o.AddPolicy(AuthController.RegisterRateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = RegistrationsPerMinute, Window = TimeSpan.FromMinutes(1) }));
             o.AddPolicy(GitHubWebhookController.RateLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ClientKey(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = WebhookPerMinute, Window = TimeSpan.FromMinutes(1) }));
             o.OnRejected = async (ctx, ct) =>

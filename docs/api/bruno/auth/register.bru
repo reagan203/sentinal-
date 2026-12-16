@@ -1,0 +1,19 @@
+meta {
+  name: Register
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/auth/register
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "Nia New",
+    "email": "nia@acme.test",
+    "password": "change-me"
+  }
+}

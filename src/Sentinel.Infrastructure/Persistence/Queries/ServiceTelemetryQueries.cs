@@ -61,10 +61,7 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
     {
         try
         {
-            // The real adapter can filter by deployment.environment; the contract method cannot (yet).
-            var points = telemetry is Telemetry.PrometheusPostgresTelemetryQuery real
-                ? await real.GetMetricSeriesAsync(service, metric, from, to, environment, ct)
-                : await telemetry.GetMetricSeriesAsync(service, metric, from, to, ct);
+            var points = await telemetry.GetMetricSeriesAsync(service, metric, from, to, environment, ct);
             return points.Count == 0 ? 0 : points[^1].Value;
         }
         catch (TelemetryUnavailableException)

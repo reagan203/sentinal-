@@ -303,6 +303,14 @@ public sealed class WriteApiTests(PostgresFixture postgres)
         dispatch.Inputs["incident_key"].ShouldBe(seed.Key);
         dispatch.Inputs["idempotency_key"].ShouldBe($"rollback:{rollbackId}");
         (await commands.GetRollbackAsync(rollbackId, ct)).Status.ShouldBe(RollbackStatus.Dispatched);
+        // PL-22: the remediation reads carry the target and the progress; a code patch has none.
+        var shown = await JsonAsync(await client.GetAsync($"/api/v1/remediations/{rollbackId}", ct), ct);
+        shown.GetProperty("rollback").GetProperty("environment").GetString().ShouldBe("production");
+        shown.GetProperty("rollback").GetProperty("targetVersion").GetString().ShouldBe("1.4.0");
+        shown.GetProperty("rollback").GetProperty("status").GetString().ShouldBe("Dispatched");
+        var listed = await JsonAsync(await client.GetAsync($"/api/v1/incidents/{seed.Incident}/remediations", ct), ct);
+        listed.EnumerateArray().Single(r => r.GetProperty("kind").GetString() == "Rollback").GetProperty("rollback").GetProperty("status").GetString().ShouldBe("Dispatched");
+        listed.EnumerateArray().Single(r => r.GetProperty("kind").GetString() == "CodePatch").GetProperty("rollback").ValueKind.ShouldBe(JsonValueKind.Null);
         var triggered = api.Services.GetRequiredService<RecordingEventPublisher>().Events.Where(e => e.Type == IncidentEventTypes.RollbackTriggered).ToList();
         triggered.Count.ShouldBe(1);
         JsonDocument.Parse(triggered[0].Payload).RootElement.GetProperty("deploymentId").GetGuid().ShouldBe(verified);

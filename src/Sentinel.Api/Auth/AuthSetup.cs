@@ -34,6 +34,15 @@ public sealed class AuthOptions
     /// <summary>8 h: a demo convenience so nobody is logged out mid-demo (documented in auth.md).</summary>
     public TimeSpan Lifetime { get; set; } = TimeSpan.FromHours(8);
 
+    /// <summary>Sentinel:Auth:RegistrationEnabled. Off = only seeded users and people an operator adds.</summary>
+    public bool RegistrationEnabled { get; set; } = true;
+
+    /// <summary>Sentinel:Auth:RegistrationEmailDomains, e.g. ["acme.test"]. Empty = any domain.</summary>
+    public string[] RegistrationEmailDomains { get; set; } = [];
+
+    public bool AllowsEmail(string email) => RegistrationEmailDomains.Length == 0
+        || RegistrationEmailDomains.Contains(email.Trim().Split('@')[^1], StringComparer.OrdinalIgnoreCase);
+
     public SymmetricSecurityKey SigningKey() => new(Encoding.UTF8.GetBytes(JwtKey));
 }
 
@@ -207,6 +216,9 @@ public static class AuthSetup
         services.AddOptions<AuthOptions>()
             .Configure(o =>
             {
+                var section = configuration.GetSection("Sentinel:Auth");
+                o.RegistrationEnabled = section.GetValue(nameof(AuthOptions.RegistrationEnabled), o.RegistrationEnabled);
+                o.RegistrationEmailDomains = section.GetSection(nameof(AuthOptions.RegistrationEmailDomains)).Get<string[]>() ?? [];
                 o.JwtKey = configuration["SENTINEL_JWT_KEY"] ?? configuration["Sentinel:Auth:JwtKey"] ?? string.Empty;
                 o.PipelineToken = configuration["SENTINEL_PIPELINE_TOKEN"] ?? configuration["Sentinel:Auth:PipelineToken"] ?? string.Empty;
             })
