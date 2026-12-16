@@ -50,7 +50,12 @@ worker: webhook.process ──► PipelineEventProcessor ◄── pipeline.poll
   stage, only a row that is not yet completed may change its conclusion: a job waiting for a reviewer is Queued
   with conclusion `ActionRequired`.
 - **Retries.** A processing job that is retried after it succeeded finds the delivery already `Processed` and
-  skips it. Deliveries for untracked workflows are marked `Ignored`.
+  skips it. Deliveries for untracked workflows are marked `Ignored`. Tracked are the CI and deployment workflows named on
+  a service, the rollbacks Sentinel started, and `Sentinel:Pipeline:Workflows` (empty by default).
+- **Re-runs.** "Re-run jobs" in GitHub keeps the run id and raises `run_attempt`. A higher attempt always moves the row
+  on, also from Completed back to InProgress; a lower one is ignored (`PipelineRuns.Attempt`).
+- **Repositories.** Branch names, merges and runs only count when they come from the repository of the incident's own
+  service.
 
 ## Linking runs to the fix
 
@@ -58,6 +63,7 @@ worker: webhook.process ──► PipelineEventProcessor ◄── pipeline.poll
 |---|---|
 | `payments-ci` on the fix PR | `head_branch` = `Remediations.BranchName` (`sentinel/fix-INC-1042`) |
 | `payments-cd` on `main` after the merge | `pull_request` closed + merged on a `sentinel/fix-*` branch stores `merge_commit_sha` in `Remediations.MergeCommitSha`; the cd run's `head_sha` matches it |
+| A rollback | The key `rollback:{id}` in the run name (`display_title`) names the rollback |
 | Jobs found by polling | They carry no branch or sha, so they inherit the remediation of another row of the same run |
 
 `MergeCommitSha` is an EF shadow property mapped in Infrastructure (migration `PipelineRunUpsert`), so the shared
@@ -74,7 +80,11 @@ After the state is committed, every real change:
   completed, and so on.
 
 A merged fix PR is passed as a `PipelineEvent` with `Workflow = "pull_request"`, `RunId = 0`,
-`Status = Completed` and `Conclusion = Success`.
+`Status = Completed` and `Conclusion = Success`; one closed without merging has `Conclusion = Cancelled`. The worker sends
+`Conclusion = Failure` itself when GitHub refused to open the pull request on every try.
+
+A failed, cancelled or timed-out deployment or rollback run moves the incident to Escalated, and a re-run moves it back
+([add-a-service.md](add-a-service.md#when-a-deployment-fails)).
 
 ## Polling, the safety net (deep-end O7)
 
@@ -82,7 +92,7 @@ A merged fix PR is passed as a `PipelineEvent` with `Workflow = "pull_request"`,
   stops scheduling itself when everything is completed.
 - The chain starts when an open run is first recorded, and again at worker start.
 - For each open run (at most 20 per tick) it calls `IPipelineGateway.GetRunAsync`. It feeds the run and its jobs
-  through the same processor with synthetic delivery ids `poll:{runId}:{job|-}:{status}:{conclusion}`. Webhooks
+  through the same processor with synthetic delivery ids `poll:{runId}:{attempt}:{job|-}:{status}:{conclusion}`. Webhooks
   and polling therefore converge: whichever arrives first moves the row, and the other is a no-op.
 - It is active only when `Sentinel:Pipeline:PollingEnabled = true` (the default) and
   `Sentinel:Adapters:Pipeline = Real`. The simulated gateway knows nothing about real run ids.

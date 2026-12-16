@@ -86,6 +86,11 @@ OpenPullRequestAsync(request)
 - The hidden marker is how `cd.yml` links the merge to the remediation (PL-12). The gateway logs a warning when a
   body lacks it.
 
+## Which repository
+
+`OpenPrRequest.RepositoryId`, and the `repository` argument of a dispatch or a run lookup, is the id of a connected
+repository or `owner/name`. Its own default branch is the base. Without one, the gateway uses `SENTINEL_GITHUB_REPOSITORY`.
+
 ## Dispatching a workflow (FR-19)
 
 - `inputs["idempotency_key"]` is required.

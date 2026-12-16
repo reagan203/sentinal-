@@ -1,0 +1,37 @@
+meta {
+  name: Update service
+  type: http
+  seq: 6
+}
+
+patch {
+  url: {{baseUrl}}/services/{{serviceId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{approverToken}}
+}
+
+body:json {
+  {
+    "repositoryId": "5e6d0a2b-0000-4000-8000-000000000301",
+    "environments": [
+      {
+        "name": "staging",
+        "baseUrl": "http://localhost:5101",
+        "requiresApproval": false
+      }
+    ],
+    "delivery": {
+      "codePath": "demo/PaymentsApi",
+      "patchFolders": ["src", "tests"],
+      "sandboxImage": "sentinel-sandbox-payments:current",
+      "databaseConnectionName": "Payments",
+      "ciWorkflow": "payments-ci",
+      "cdWorkflow": "payments-cd",
+      "rollbackWorkflow": "rollback.yml"
+    }
+  }
+}

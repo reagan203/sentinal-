@@ -107,6 +107,8 @@ The gate is real since PL-16. `src/Sentinel.Api/Controllers/DeploymentsControlle
   - Pending is returned and not stored.
   - Any other verdict is inserted once, guarded by a unique index on `DeploymentId` where `Result <> 'Pending'`. The
     stored row is then returned, so concurrent polls agree.
+- The worker stores the Passed or Failed verdict it acts on as well (`RecordingDeploymentVerifier`), so a release is
+  verified, and can be rolled back to, without anyone opening the Deployments screen.
 
 **Fake verifier until Dev 2's AI-12 lands.** `Sentinel:Adapters:Verifier = Fake` registers
 `SimulatedDeploymentVerifier`. It reads the deployment from the database and answers Pending for
@@ -183,14 +185,15 @@ queues a `pipeline.simulate` job (`SimulatedDeliveryHandler`), and each step is 
 
 | Step | What is reported, through the same code the real path uses |
 |---|---|
-| ci-queued, ci-running, ci-completed | `payments-ci` Queued, InProgress, Completed Success (`PipelineEventProcessor`, linked by fix branch), then the auto-merge with a fake merge SHA |
-| cd-staging | `payments-cd` InProgress, staging deployment via `DeploymentService` (next patch version, image `ghcr.io/<owner>/payments-api:<version>-<sha7>`), staging job Success |
+| ci-queued, ci-running, ci-completed | the service's CI workflow Queued, InProgress, Completed Success (`PipelineEventProcessor`, linked by fix branch), then the auto-merge with a fake merge SHA |
+| cd-staging | the service's deployment workflow InProgress, staging deployment via `DeploymentService` (next patch version, image `ghcr.io/<owner>/<service>:<version>-<sha7>`), staging job Success |
 | cd-gate | asks `IDeploymentVerifier` every `GatePollEvery` until it answers or `GateTimeout` passes; Passed opens the production job as ActionRequired, anything else fails the run |
 | cd-production | after `ProductionApprovalAfter`: production job InProgress, production deployment, job and run Completed Success |
-| rollback | for a `payments-rollback` dispatch: a Rollback deployment of the requested image, linked to the rollback remediation |
+| rollback | for a rollback dispatch: a Rollback deployment of the requested image, linked to the rollback remediation |
 
 Options live under `Sentinel:Fakes:Pipeline`: `QueuedFor` (5 s), `RunningFor` (20 s), `AutoMerge` (true),
-`ProductionApprovalAfter` (15 s), `GatePollEvery` (5 s), `GateTimeout` (5 min). With the fake verifier's 20 s
+`ProductionApprovalAfter` (15 s), `GatePollEvery` (5 s), `GateTimeout` (5 min), and to try a failed deployment
+`FailDeploymentTo` (`staging` or `production`; the first deployment of each fix fails) with `RerunAfter` (zero: nobody re-runs it). With the fake verifier's 20 s
 window a demo incident goes from approval to Resolved in about 90 s on a laptop. The production approval is
 simulated too; the real path waits for a human reviewer on the Environment.
 
