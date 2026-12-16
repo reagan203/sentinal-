@@ -88,7 +88,7 @@ export interface ScreenState {
 
 const heading = (page: Page, name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 
-/** The five SRS screens plus the account screens, the Reject and Rollback dialogs, and the report viewer. */
+/** The five SRS screens plus the account and alert rule screens, every dialog, and the report viewer. */
 export const STATES: ScreenState[] = [
   {
     name: 'login',
@@ -136,6 +136,24 @@ export const STATES: ScreenState[] = [
     },
   },
   {
+    name: 'overview-report-dialog',
+    open: async (page) => {
+      await replayUntil(page, REPLAY_DONE)
+      await signIn(page, '/overview')
+      await settled(page)
+      await openFromKeyboard(page, 'Report an incident', 'Report an incident')
+    },
+  },
+  {
+    name: 'alert-rules',
+    open: async (page) => {
+      await signIn(page, '/alert-rules')
+      await settled(page)
+      await heading(page, 'Alert rules')
+      await expect(page.getByRole('form', { name: 'Error rate' })).toBeVisible()
+    },
+  },
+  {
     name: 'investigation',
     open: async (page) => {
       await replayUntil(page, REPLAY_DONE)
@@ -172,6 +190,15 @@ export const STATES: ScreenState[] = [
       await signIn(page, '/deployments')
       await settled(page)
       await heading(page, 'Deployments')
+    },
+  },
+  {
+    name: 'deployments-propose-dialog',
+    open: async (page) => {
+      await replayUntil(page, REPLAY_DONE)
+      await signIn(page, '/deployments')
+      await settled(page)
+      await openFromKeyboard(page, 'Propose a rollback', 'Propose a rollback')
     },
   },
   {

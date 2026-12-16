@@ -69,5 +69,5 @@ dotnet test --solution PaymentsApi.sln --explicit only
 
 ## Image
 
-`Dockerfile` builds from this folder (`docker build -t payments-api .`). The runtime image includes `curl` for the
-deploy stacks' healthcheck, runs as the non-root `app` user and listens on 8080.
+`Dockerfile` builds from this folder (`docker build -t payments-api .`). It installs no packages: the deploy stacks'
+healthcheck runs `dotnet PaymentsApi.dll healthcheck`. It runs as the non-root `app` user and listens on 8080.

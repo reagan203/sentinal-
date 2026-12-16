@@ -41,7 +41,7 @@ Sign-in: `approver@acme.test` or `viewer@acme.test`, password `SENTINEL_SEED_PAS
 In a second terminal, from `frontend/sentinel-web` (with `SENTINEL_SEED_PASSWORD` set as in step 3):
 
 ```powershell
-npm run test:e2e:live                                  # flows 1-3 and 5
+npm run test:e2e:live                                  # flows 1-3, 5 and 6
 npm run test:e2e:live -- -g "Happy path"               # one flow
 npm run test:e2e:live -- --headed                      # watch the browser while it runs
 npx playwright show-report playwright-report/live      # videos, traces and the step list per flow
@@ -122,7 +122,15 @@ role; it applies the next time that person signs in. Sign-up needs `SENTINEL_REG
 
 Playwright: flow 5.
 
-### 7. Offline fallback: the dashboard on mock data
+### 7. By hand
+
+The approver changes an alert rule (**Alert rules** on Overview) and changes it back, reports an incident
+(**Report an incident** on Overview), ships its fix, then proposes a rollback on Deployments and approves it. A rollback
+needs an earlier version that passed its recovery check, so on an empty database run flow 1 first.
+
+Playwright: flow 6.
+
+### 8. Offline fallback: the dashboard on mock data
 
 When the backend is unavailable, set `VITE_ENABLE_MSW=true` in `frontend/sentinel-web/.env.local` and
 restart `npm run dev`. The dashboard replays the recorded INC-1042 incident from start to resolution;

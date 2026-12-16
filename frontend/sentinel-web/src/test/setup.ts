@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import * as matchers from '@testing-library/jest-dom/matchers'
 import { cleanup } from '@testing-library/react'
 import { resetRegisteredUsers } from '@/mocks/fixtures'
+import { resetMockWrites } from '@/mocks/handlers'
 import { server } from '@/mocks/server'
 
 // Register jest-dom matchers on the global `expect` (test.globals = true).
@@ -25,6 +26,8 @@ afterEach(() => {
   server.resetHandlers()
   // Accounts made by the mock sign-up must not leak into the next test.
   resetRegisteredUsers()
+  // Nor may saved alert rules or a proposed rollback.
+  resetMockWrites()
 })
 
 afterAll(() => {

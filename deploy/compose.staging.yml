@@ -27,7 +27,8 @@ services:
       payments-db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      # The app probes itself. Releases built before that have curl instead, and a rollback may start one of them.
+      test: ["CMD-SHELL", "if command -v curl >/dev/null; then curl -fsS http://localhost:8080/health; else dotnet PaymentsApi.dll healthcheck; fi"]
       interval: 2s  # PL-19: tight healthchecks keep `up --wait` short
       timeout: 3s
       retries: 30

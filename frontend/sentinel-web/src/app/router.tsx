@@ -13,6 +13,7 @@ const RemediationPage = lazy(() => import('../features/remediation/RemediationPa
 const LatestRemediationPage = lazy(() => import('../features/remediation/LatestRemediationPage'))
 const DeploymentsPage = lazy(() => import('../features/deployments/DeploymentsPage'))
 const HistoryPage = lazy(() => import('../features/history/HistoryPage'))
+const AlertRulesPage = lazy(() => import('../features/alert-rules/AlertRulesPage'))
 const UsersPage = lazy(() => import('../features/account/UsersPage'))
 const PasswordPage = lazy(() => import('../features/account/PasswordPage'))
 const NotFoundPage = lazy(() => import('../features/NotFoundPage'))
@@ -69,6 +70,7 @@ export default function AppRoutes() {
           <Route path="remediations/:remediationId" element={screen(<RemediationPage />)} />
           <Route path="deployments" element={screen(<DeploymentsPage />)} />
           <Route path="history" element={screen(<HistoryPage />)} />
+          <Route path="alert-rules" element={screen(<AlertRulesPage />)} />
           <Route path="users" element={screen(<UsersPage />)} />
           <Route path="account/password" element={screen(<PasswordPage />)} />
           <Route path="*" element={screen(<NotFoundPage />)} />

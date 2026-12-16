@@ -7,6 +7,8 @@ import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
 import type { CreateStream } from '@/realtime/app-incident-stream'
 import { LiveIndicator } from '@/components/LiveStatus'
+import ReportIncident from '@/features/investigation/ReportIncident'
+import { servicesOf } from '@/lib/services'
 import { allIncidentsQueryKey, fetchAllIncidents } from './incident-summary'
 import { CaseLists, CaseStats } from './IncidentOverview'
 import ServiceOverview from './ServiceOverview'
@@ -28,8 +30,9 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
   return (
     <section>
       <PageHeader title={screens.overview.title}>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           {incidents.data ? <LiveIndicator status={liveStatus} /> : null}
+          {environments.data ? <ReportIncident services={servicesOf(environments.data)} /> : null}
         </div>
       </PageHeader>
       <div className="space-y-6">
@@ -56,13 +59,13 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
           <h2 id="overview-services" className="sr-only">Service status</h2>
           <QueryPanel name="services" query={environments}>
             {(data) => {
-              const services = new Map(data.map((item) => [item.serviceId, item.serviceName]))
-              if (services.size === 0) {
+              const services = servicesOf(data)
+              if (services.length === 0) {
                 return <Card tone="none" className="p-6 text-sm text-muted-foreground">No services on patrol yet.</Card>
               }
               return (
                 <div className="space-y-4">
-                  {[...services].map(([id, name]) => (
+                  {services.map(({ id, name }) => (
                     <ServiceOverview key={id} serviceId={id} serviceName={name} />
                   ))}
                 </div>

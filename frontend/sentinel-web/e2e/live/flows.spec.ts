@@ -185,4 +185,65 @@ test.describe('Sentinel live flows', () => {
       await expect(accountMenu()).toHaveAccessibleName(new RegExp(`${name} Approver`))
     })
   })
+
+  test('6. By hand: the approver changes an alert rule, reports an incident and proposes a rollback', async ({
+    page,
+    request,
+  }) => {
+    test.skip(regression, 'Runs with the default (passing) verifier only.')
+    const title = `Refunds are slow ${Date.now()}`
+
+    await test.step('Alert rules: the error rate limit is changed, and changed back', async () => {
+      await signIn(page, 'approver')
+      await page.goto('/alert-rules')
+      const rule = page.getByRole('form', { name: 'Error rate' })
+      const limit = rule.getByLabel('Limit (%)')
+      const before = await limit.inputValue()
+      const other = before === '15' ? '20' : '15'
+      for (const value of [other, before]) {
+        await limit.fill(value)
+        await rule.getByRole('button', { name: 'Save' }).click()
+        await expect(rule.getByText('Saved.')).toBeVisible()
+        await page.reload()
+        await expect(limit).toHaveValue(value)
+      }
+    })
+
+    await test.step('Overview: an incident is reported and its investigation started', async () => {
+      await page.goto('/overview')
+      await page.getByRole('button', { name: 'Report an incident' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Report an incident' })
+      await dialog.getByLabel('What is wrong').fill(title)
+      await dialog.getByLabel('Severity').selectOption('High')
+      await dialog.getByRole('button', { name: 'Report incident' }).click()
+      await expect(page.getByRole('heading', { level: 2, name: new RegExp(title) })).toBeVisible()
+      await page.getByRole('button', { name: 'Start investigation' }).click()
+    })
+
+    await test.step('Its fix ships, so the version before it can be rolled back to', async () => {
+      const key = new URL(page.url()).pathname.split('/').at(-1)!
+      await openProposedFix(page, key)
+      await waitForState(request, key, ['AwaitingApproval'], WAIT.approval)
+      await page.reload()
+      await page.getByRole('button', { name: 'Approve', exact: true }).click()
+      await waitForState(request, key, ['Resolved'], WAIT.resolved)
+    })
+
+    await test.step('Deployments: a rollback is proposed and waits for approval', async () => {
+      await page.goto('/deployments')
+      await page.getByRole('button', { name: 'Propose a rollback' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Propose a rollback' })
+      await dialog.getByLabel('Reason').fill('Errors rose after the last release.')
+      await dialog.getByRole('button', { name: 'Propose rollback' }).click()
+      await expect(page.getByText(/^Sentinel proposed a rollback/)).toBeVisible()
+    })
+
+    await test.step('The approver approves it and Sentinel starts the rollback workflow', async () => {
+      await page.getByRole('button', { name: 'Roll back', exact: true }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Approve rollback' }).click()
+      await expect(page.getByText(/^The rollback workflow is running|^The rollback has been deployed/)).toBeVisible({
+        timeout: WAIT.approval,
+      })
+    })
+  })
 })

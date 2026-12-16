@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter } from 'react-router'
+import { AuthProvider } from '@/auth/AuthProvider'
+import { SESSION_STORAGE_KEY, sessionStore } from '@/auth/session-store'
 import type { IncidentState, IncidentSummary } from '@/api/generated/model'
-import { buildHealth, buildMetricSeries, detectionRules, incidentSummary } from '@/mocks/fixtures'
+import { approver, buildHealth, buildMetricSeries, detectionRules, incidentSummary, loginResponseFor } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { IncidentEventEnvelope } from '@/realtime/events.schema'
 import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
@@ -65,9 +67,11 @@ function renderPage(createStream: CreateStream = () => controllableStream().stre
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <OverviewPage createStream={createStream} />
-      </MemoryRouter>
+      <AuthProvider>
+        <MemoryRouter>
+          <OverviewPage createStream={createStream} />
+        </MemoryRouter>
+      </AuthProvider>
     </QueryClientProvider>,
   )
 }
@@ -81,6 +85,17 @@ const breakdown = async () =>
 // A developer's .env.local must not decide which stream the tests use.
 beforeEach(() => {
   vi.stubEnv('VITE_ENABLE_MSW', '')
+  sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(loginResponseFor(approver)))
+  sessionStore.reload()
+})
+
+it('lets an Approver report an incident and opens the alert rules of a service', async () => {
+  renderPage()
+  expect(await screen.findByRole('button', { name: 'Report an incident' })).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: 'Alert rules' })).toHaveAttribute(
+    'href',
+    `/alert-rules?service=${incidentSummary.serviceId}`,
+  )
 })
 
 afterEach(() => {
@@ -399,9 +414,11 @@ describe('live updates', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <OverviewPage />
-        </MemoryRouter>
+        <AuthProvider>
+          <MemoryRouter>
+            <OverviewPage />
+          </MemoryRouter>
+        </AuthProvider>
       </QueryClientProvider>,
     )
     // The REST mock says Resolved; only the replayed event can produce Investigating.
@@ -416,9 +433,11 @@ describe('live updates', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <OverviewPage />
-        </MemoryRouter>
+        <AuthProvider>
+          <MemoryRouter>
+            <OverviewPage />
+          </MemoryRouter>
+        </AuthProvider>
       </QueryClientProvider>,
     )
     await act(() => delay(200))

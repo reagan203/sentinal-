@@ -8,6 +8,7 @@ export const screens = {
   remediation: { title: 'Remediation' },
   deployments: { title: 'Deployments' },
   history: { title: 'History' },
+  alertRules: { title: 'Alert rules' },
   users: { title: 'Users' },
   password: { title: 'Change password' },
 } as const satisfies Record<string, { title: string }>

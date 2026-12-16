@@ -12,14 +12,18 @@ import { LiveIndicator, SimulatedTag } from '@/components/LiveStatus'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, type CardTone } from '@/components/ui/card'
+import { LATEST_SEARCH_INCIDENTS } from '@/features/investigation/latest'
 import { useIncidentTimeline } from '@/features/investigation/use-incident-timeline'
 import { formatDateTime } from '@/lib/format'
+import { isActive } from '@/lib/incident-state'
 import { screens } from '@/lib/precinct'
+import { servicesOf } from '@/lib/services'
 import { usingMockData, type CreateStream } from '@/realtime/app-incident-stream'
 import type { IncidentEventEnvelope } from '@/realtime/events.schema'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
 import { buildStages, isWaitingForApproval, safeHttpsUrl, stageStatus, type Stage } from './pipeline'
+import ProposeRollback from './ProposeRollback'
 import RollbackPanel, { RollbackProgress } from './RollbackPanel'
 import VerificationPanel from './VerificationPanel'
 
@@ -83,11 +87,7 @@ export default function DeploymentsPage({ createStream }: DeploymentsPageProps) 
   const requested = params.get('service')
   const selectId = useId()
 
-  const services = useMemo(() => {
-    const byId = new Map<string, string>()
-    for (const env of environments.data ?? []) byId.set(env.serviceId, env.serviceName)
-    return [...byId].map(([id, name]) => ({ id, name }))
-  }, [environments.data])
+  const services = useMemo(() => servicesOf(environments.data ?? []), [environments.data])
   const selected = requested ? services.find((s) => s.id === requested) : services[0]
 
   return (
@@ -173,16 +173,24 @@ function ServiceDeployments({
   createStream?: CreateStream
 }) {
   // The list is newest first, so this is the service's latest incident.
-  const incidents = useListIncidents({ serviceId, pageSize: 1 }, { query: { refetchInterval: IDLE_REFRESH_MS } })
+  const incidents = useListIncidents(
+    { serviceId, pageSize: LATEST_SEARCH_INCIDENTS },
+    { query: { refetchInterval: IDLE_REFRESH_MS } },
+  )
   const incident = incidents.data?.items[0]
   const incidentId = incident?.id ?? ''
-  const remediations = useGetIncidentRemediations(incidentId, {
+  // The API attaches a rollback to the newest open incident, which can be older than the latest one.
+  const rollbackIncidentId = (incidents.data?.items.find(({ state }) => isActive(state)) ?? incident)?.id ?? ''
+  const remediationsQuery = (id: string) => ({
     query: {
-      enabled: incidentId !== '',
-      refetchInterval: ({ state }) => (state.data?.some(isRollingBack) ? MOVING_REFRESH_MS : IDLE_REFRESH_MS),
+      enabled: id !== '',
+      refetchInterval: ({ state }: { state: { data?: Remediation[] } }) =>
+        state.data?.some(isRollingBack) ? MOVING_REFRESH_MS : IDLE_REFRESH_MS,
     },
   })
-  const rollingBack = remediations.data?.some(isRollingBack) ?? false
+  const remediations = useGetIncidentRemediations(incidentId, remediationsQuery(incidentId))
+  const rollbackRemediations = useGetIncidentRemediations(rollbackIncidentId, remediationsQuery(rollbackIncidentId))
+  const rollingBack = rollbackRemediations.data?.some(isRollingBack) ?? false
   const deployments = useListServiceDeployments(serviceId, undefined, {
     query: {
       refetchInterval: ({ state }) =>
@@ -201,11 +209,21 @@ function ServiceDeployments({
   const pipelineMissing = pipeline.error instanceof ApiError && pipeline.error.isNotFound
   const stages = buildStages({ runs: pipeline.data?.runs, events, restIsCurrent: !mock })
 
-  const rollbacks = (remediations.data ?? [])
+  const queryClient = useQueryClient()
+  // A proposal can open an incident of its own, so the incident list is read again too.
+  const showProposal = () =>
+    void queryClient.invalidateQueries({
+      predicate: ({ queryKey }: { queryKey: QueryKey }) =>
+        typeof queryKey[0] === 'string' && queryKey[0].startsWith('/incidents'),
+    })
+
+  const rollbacks = (rollbackRemediations.data ?? [])
     .filter((r) => r.kind === 'Rollback')
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   const proposed = rollbacks.find((r) => r.status === 'Proposed')
   const latestRollback = proposed ?? rollbacks[0]
+  const rollbacksKnown =
+    incidents.data !== undefined && (rollbackIncidentId === '' || rollbackRemediations.data !== undefined)
 
   const sortedEnvs = [...environments].sort((a, b) => envOrder(a.name) - envOrder(b.name))
 
@@ -232,6 +250,16 @@ function ServiceDeployments({
             <EnvironmentCard key={env.id} env={env} />
           ))}
         </ul>
+        {deployments.data && rollbacksKnown && !proposed && !rollingBack ? (
+          <div className="mt-4">
+            <ProposeRollback
+              serviceId={serviceId}
+              environments={sortedEnvs}
+              deployments={deployments.data}
+              onProposed={showProposal}
+            />
+          </div>
+        ) : null}
       </Section>
 
       {latestRollback ? (

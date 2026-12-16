@@ -6,7 +6,18 @@
  * the OpenAPI DTO shapes built in fixtures.ts; errors are RFC 9457 application/problem+json.
  */
 import { http, HttpResponse } from 'msw'
-import type { Approval, PagedIncidentSummary, PagedUser, UserRole } from '@/api/generated/model'
+import type {
+  Approval,
+  CreateIncidentRequest,
+  DetectionRule,
+  PagedIncidentSummary,
+  PagedUser,
+  Remediation,
+  Rollback,
+  RollbackRequest,
+  UpdateDetectionRuleRequest,
+  UserRole,
+} from '@/api/generated/model'
 import {
   agentRuns,
   allUsers,
@@ -61,6 +72,26 @@ const notFound = (resource: string) => problem(404, 'Not Found', `${resource} wa
 const bearer = (request: Request) => request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? null
 
 const timeline = buildTimeline()
+/** Alert rules changed through the mock PUT, until the page reloads. */
+const savedRules = new Map<string, DetectionRule>()
+const currentRules = () => detectionRules.map((rule) => savedRules.get(rule.id) ?? rule)
+/** The rollback proposed through the mock POST, if any. */
+let mockRollback: Remediation | null = null
+/** Tests start every case from the fixture. */
+export function resetMockWrites() {
+  savedRules.clear()
+  mockRollback = null
+}
+
+/** The rollback as POST /services/{id}/rollback and POST /rollbacks/{id}/approve return it. */
+const rollbackDto = ({ id, incidentId, explanation, createdAt, rollback }: Remediation): Rollback => ({
+  id,
+  serviceId: service.id,
+  incidentId,
+  ...rollback!,
+  reason: explanation,
+  createdAt,
+})
 
 /** 401 without a known session, 403 for anyone but an Approver (every POST needs Approver). */
 function decisionDenied(request: Request) {
@@ -186,6 +217,17 @@ export const handlers = [
   }),
 
   // --- Incidents -------------------------------------------------------------------------------
+  // The fixture has one incident and its recorded events, so a reported incident opens that one.
+  http.post(api('/incidents'), async ({ request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const body = (await request.json().catch(() => null)) as Partial<CreateIncidentRequest> | null
+    if (!body?.title?.trim()) {
+      return problem(400, 'Validation failed', 'Check the highlighted fields.', { errors: { title: ['required'] } })
+    }
+    if (!body.serviceId || !matchesService(body.serviceId)) return notFound(`Service '${body.serviceId}'`)
+    return HttpResponse.json(incidentDetail, { status: 201 })
+  }),
   http.get(api('/incidents'), ({ request }) => {
     const url = new URL(request.url)
     const statuses = url.searchParams.getAll('status')
@@ -241,7 +283,7 @@ export const handlers = [
     matchesIncident(String(params.id)) ? HttpResponse.json(agentRuns) : notFound(`Incident '${params.id}'`),
   ),
   http.get(api('/incidents/:id/remediations'), ({ params }) =>
-    matchesIncident(String(params.id)) ? HttpResponse.json([remediation]) : notFound(`Incident '${params.id}'`),
+    matchesIncident(String(params.id)) ? HttpResponse.json([remediation, ...(mockRollback ? [mockRollback] : [])]) : notFound(`Incident '${params.id}'`),
   ),
   http.get(api('/incidents/:id/report'), ({ params }) => {
     if (!matchesIncident(String(params.id))) return notFound(`Incident '${params.id}'`)
@@ -317,8 +359,17 @@ export const handlers = [
   }),
 
   http.get(api('/services/:id/detection-rules'), ({ params }) =>
-    matchesService(String(params.id)) ? HttpResponse.json(detectionRules) : notFound(`Service '${params.id}'`),
+    matchesService(String(params.id)) ? HttpResponse.json(currentRules()) : notFound(`Service '${params.id}'`),
   ),
+  http.put(api('/services/:id/detection-rules/:ruleId'), async ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const rule = matchesService(String(params.id)) ? currentRules().find((r) => r.id === params.ruleId) : undefined
+    if (!rule) return notFound(`Detection rule '${params.ruleId}'`)
+    const saved = { ...rule, ...((await request.json()) as UpdateDetectionRuleRequest) }
+    savedRules.set(rule.id, saved)
+    return HttpResponse.json(saved)
+  }),
 
   http.get(api('/services/:id/deployments'), ({ params, request }) => {
     if (!matchesService(String(params.id))) return notFound(`Service '${params.id}'`)
@@ -341,11 +392,52 @@ export const handlers = [
     return deployment ? HttpResponse.json(deployment) : notFound(`Deployment '${params.id}'`)
   }),
 
-  // The INC-1042 fixture is the happy path: no rollback is ever proposed, so there is none to
-  // approve. Same auth guards as every POST; tests override this to exercise the dialog (UI-T30).
+  // The target rule is the API's: the newest other version that passed its recovery check. The fixture
+  // itself has no rollback (it is the happy path), so there is none to approve until one is proposed.
+  http.post(api('/services/:id/rollback'), async ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    if (!matchesService(String(params.id))) return notFound(`Service '${params.id}'`)
+    const { environment, targetVersion, reason } = (await request.json()) as RollbackRequest
+    const current = environments.find((env) => env.name === environment)?.currentVersion
+    const target = deployments
+      .filter((d) => d.environment === environment && d.version !== current && verificationFor(d.id)?.result === 'Passed')
+      .filter((d) => !targetVersion || d.version === targetVersion)
+      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0]
+    if (!target) {
+      return problem(
+        409,
+        'Conflict',
+        targetVersion
+          ? `Version ${targetVersion} has no Passed verification in ${environment}, or it is the current version.`
+          : `No verified version to roll back to in ${environment} (current ${current ?? 'none'}).`,
+      )
+    }
+    mockRollback = {
+      ...remediation,
+      id: crypto.randomUUID(),
+      kind: 'Rollback',
+      status: 'Proposed',
+      branchName: null,
+      explanation: reason,
+      risks: `Rolls ${environment} back from ${current ?? 'unknown'} to ${target.version} (${target.imageTag}), the newest verified release.`,
+      filesChanged: [],
+      linesChanged: 0,
+      createdAt: new Date().toISOString(),
+      rollback: { environment, targetVersion: target.version, targetImageTag: target.imageTag, status: 'Proposed' },
+    }
+    return HttpResponse.json(rollbackDto(mockRollback), { status: 201 })
+  }),
   http.post(api('/rollbacks/:id/approve'), ({ params, request }) => {
     const denied = decisionDenied(request)
     if (denied) return denied
-    return notFound(`Rollback '${params.id}'`)
+    const proposal = mockRollback
+    if (!proposal || proposal.id !== params.id) return notFound(`Rollback '${params.id}'`)
+    if (proposal.status !== 'Proposed') {
+      return problem(409, 'Conflict', `The rollback is ${proposal.status}, not Proposed.`)
+    }
+    const approved: Remediation = { ...proposal, status: 'Approved', rollback: { ...proposal.rollback!, status: 'Approved' } }
+    mockRollback = approved
+    return HttpResponse.json(rollbackDto(approved), { status: 202 })
   }),
 ]

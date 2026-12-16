@@ -213,7 +213,8 @@ deployment linked to the fix, a retried PR open queuing nothing new, the rollbac
 
 - Layout: `demo/PaymentsApi/PaymentsApi.sln`, `demo/PaymentsApi/Dockerfile` and `demo/PaymentsApi/version.txt`.
 - `/version` returns `{"version":"x.y.z"}` or plain text.
-- `/health` exists, and the image has `curl` for the compose healthcheck.
+- `/health` exists, and `dotnet PaymentsApi.dll healthcheck` probes it for the compose healthcheck (older images have
+  `curl` instead; the stacks accept both, so a rollback to one still starts).
 - The bug toggle environment variable is `PAYMENTS_LEAK_CONNECTIONS`.
 - `demo/tools/load.js` reads `BASE_URL`, `RPS`, `DURATION` and `SYNTHETIC`.
 

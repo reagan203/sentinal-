@@ -163,13 +163,24 @@ export default function ServiceOverview({ serviceId, serviceName }: { serviceId:
             <CardTitle as="h3">Error rate</CardTitle>
             <p className="text-xs text-muted-foreground">{serviceName} · {ENVIRONMENT}</p>
           </div>
-          <Link
-            to={`/deployments?service=${encodeURIComponent(serviceId)}`}
-            className="flex items-center gap-1 text-xs font-medium text-shift-accent hover:underline"
-          >
-            Deployments
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap justify-end gap-x-4 gap-y-1">
+            {(
+              [
+                ['/alert-rules', 'Alert rules'],
+                ['/deployments', 'Deployments'],
+              ] as const
+            ).map(([path, label]) => (
+              <Link
+                key={path}
+                to={`${path}?service=${encodeURIComponent(serviceId)}`}
+                // At least 24px tall, so neighbouring links are easy to tap (WCAG 2.5.8).
+                className="flex min-h-6 items-center gap-1 text-xs font-medium text-shift-accent hover:underline"
+              >
+                {label}
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
         </CardHeader>
         <CardContent>
           <QueryPanel name="error rate" query={metrics}>
