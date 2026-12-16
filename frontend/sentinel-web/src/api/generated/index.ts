@@ -6,4 +6,5 @@ export * from './remediations/remediations';
 export * from './services/services';
 export * from './system/system';
 export * from './telemetry-ingest/telemetry-ingest';
+export * from './users/users';
 export * from './webhooks/webhooks';

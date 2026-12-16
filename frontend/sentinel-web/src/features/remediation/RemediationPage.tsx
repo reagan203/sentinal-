@@ -20,7 +20,7 @@ import { usingMockData } from '@/realtime/app-incident-stream'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
 import DecisionPanel from './DecisionPanel'
-import { decisionRules, isDecided, latestRun } from './decision'
+import { DECISION_REFRESH_MS, decisionRules, isDecided, isMoving, latestRun } from './decision'
 import { displayPath, parseUnifiedDiff, type DiffFile } from './diff'
 import DiffViewer, { ChangeCounts } from './DiffViewer'
 import ValidationPanel from './ValidationPanel'
@@ -62,15 +62,22 @@ function Section({
 const iconClass = 'size-4 text-shift-accent'
 
 function RemediationScreen({ id }: { id: string }) {
-  const remediation = useGetRemediation(id)
+  // The decision is stored first and the worker moves the fix on afterwards, so one refetch after
+  // Approve is not enough: keep reading until the fix stops moving.
+  const remediation = useGetRemediation(id, {
+    query: {
+      refetchInterval: ({ state }) => (state.data && isMoving(state.data.status) ? DECISION_REFRESH_MS : false),
+    },
+  })
+  const refetchInterval = remediation.data && isMoving(remediation.data.status) ? DECISION_REFRESH_MS : false
   // An empty text/x-diff body decodes to undefined, which a query cannot resolve to; treat it as ''.
   const diff = useGetRemediationDiff(id, {
     query: { queryFn: async ({ signal }) => (await getRemediationDiff(id, { signal })) ?? '' },
   })
-  const validation = useGetRemediationValidation(id)
+  const validation = useGetRemediationValidation(id, { query: { refetchInterval } })
   const incidentId = remediation.data?.incidentId ?? ''
-  const incident = useGetIncident(incidentId, { query: { enabled: incidentId !== '' } })
-  const attempts = useGetIncidentRemediations(incidentId, { query: { enabled: incidentId !== '' } })
+  const incident = useGetIncident(incidentId, { query: { enabled: incidentId !== '', refetchInterval } })
+  const attempts = useGetIncidentRemediations(incidentId, { query: { enabled: incidentId !== '', refetchInterval } })
 
   const files = useMemo(() => (diff.data === undefined ? undefined : parseUnifiedDiff(diff.data)), [diff.data])
 
@@ -105,7 +112,7 @@ function RemediationScreen({ id }: { id: string }) {
     ? decisionRules({
         remediation: remediation.data,
         incidentState: incident.data?.state,
-        latestAttempt: attempts.data ? Math.max(...attempts.data.map((r) => r.attempt), remediation.data.attempt) : undefined,
+        latestAttempt: attempts.data ? Math.max(...attempts.data.filter((r) => r.kind === 'CodePatch').map((r) => r.attempt), remediation.data.attempt) : undefined,
         validation: validation.data === undefined ? undefined : latestRun(validation.data),
       })
     : null

@@ -7,6 +7,8 @@
  */
 import * as zod from 'zod';
 
+export const listIncidentsParamsQMax = 200;
+
 export const listIncidentsParamsPageDefault = 1;
 export const listIncidentsParamsPageMin = 1;
 
@@ -16,8 +18,10 @@ export const listIncidentsParamsPageSizeMax = 100;
 
 
 export const ListIncidentsParams = zod.object({
-  "status": zod.enum(['Detected', 'Investigating', 'Diagnosing', 'AnalyzingCode', 'Remediating', 'Validating', 'AwaitingApproval', 'Approved', 'PullRequestOpened', 'CIRunning', 'DeployingStaging', 'VerifyingStaging', 'AwaitingProductionApproval', 'DeployingProduction', 'VerifyingRecovery', 'Resolved', 'Closed', 'NeedsHumanInvestigation', 'Escalated', 'ValidationFailed', 'Rejected', 'CIFailed', 'StagingRegression', 'RollingBack', 'RolledBack']).optional().describe('The 25 lifecycle states (SRS 6).'),
+  "status": zod.array(zod.enum(['Detected', 'Investigating', 'Diagnosing', 'AnalyzingCode', 'Remediating', 'Validating', 'AwaitingApproval', 'Approved', 'PullRequestOpened', 'CIRunning', 'DeployingStaging', 'VerifyingStaging', 'AwaitingProductionApproval', 'DeployingProduction', 'VerifyingRecovery', 'Resolved', 'Closed', 'NeedsHumanInvestigation', 'Escalated', 'ValidationFailed', 'Rejected', 'CIFailed', 'StagingRegression', 'RollingBack', 'RolledBack']).describe('The 25 lifecycle states (SRS 6).')).optional(),
   "severity": zod.enum(['Low', 'Medium', 'High', 'Critical']).optional(),
+  "serviceId": zod.uuid().optional(),
+  "q": zod.string().max(listIncidentsParamsQMax).optional(),
   "page": zod.int().min(listIncidentsParamsPageMin).default(listIncidentsParamsPageDefault),
   "pageSize": zod.int().min(listIncidentsParamsPageSizeMin).max(listIncidentsParamsPageSizeMax).default(listIncidentsParamsPageSizeDefault)
 })

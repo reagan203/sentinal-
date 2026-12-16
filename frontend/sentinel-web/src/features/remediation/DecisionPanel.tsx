@@ -64,6 +64,8 @@ function ApproverControls({ remediation, rules }: DecisionPanelProps) {
 
   const approveBlocked = rules.approveBlockers.length > 0
   const rejectBlocked = rules.rejectBlockers.length > 0
+  // A recorded decision is final; the page still shows the old status until the worker has acted on it.
+  const recorded = decision.approve.isSuccess || decision.reject.isSuccess
   const approveError = decision.approve.error
 
   return (
@@ -74,8 +76,8 @@ function ApproverControls({ remediation, rules }: DecisionPanelProps) {
             setNotice(null)
             decision.submitApprove()
           }}
-          disabled={approveBlocked || decision.busy}
-          aria-describedby={approveBlocked ? approveHelpId : undefined}
+          disabled={approveBlocked || recorded || decision.busy}
+          aria-describedby={approveBlocked && !recorded ? approveHelpId : undefined}
           aria-busy={decision.approve.isPending || undefined}
         >
           <CheckCircle2 aria-hidden="true" />
@@ -92,7 +94,7 @@ function ApproverControls({ remediation, rules }: DecisionPanelProps) {
           }}
         >
           <DialogTrigger asChild>
-            <Button variant="outline" disabled={rejectBlocked || decision.busy}>
+            <Button variant="outline" disabled={rejectBlocked || recorded || decision.busy}>
               <XCircle aria-hidden="true" />
               Reject
             </Button>
@@ -108,7 +110,7 @@ function ApproverControls({ remediation, rules }: DecisionPanelProps) {
         </Dialog>
       </div>
 
-      {approveBlocked ? (
+      {approveBlocked && !recorded ? (
         <div id={approveHelpId} className="text-sm text-muted-foreground">
           <p>Approve is unavailable:</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">

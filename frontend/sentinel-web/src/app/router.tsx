@@ -7,11 +7,14 @@ import { RequireAuth } from '../auth/guards'
 const LoginPage = lazy(() => import('../features/auth/LoginPage'))
 const SignupPage = lazy(() => import('../features/auth/SignupPage'))
 const OverviewPage = lazy(() => import('../features/overview/OverviewPage'))
+const LatestIncidentPage = lazy(() => import('../features/investigation/LatestIncidentPage'))
 const InvestigationPage = lazy(() => import('../features/investigation/InvestigationPage'))
 const RemediationPage = lazy(() => import('../features/remediation/RemediationPage'))
 const LatestRemediationPage = lazy(() => import('../features/remediation/LatestRemediationPage'))
 const DeploymentsPage = lazy(() => import('../features/deployments/DeploymentsPage'))
 const HistoryPage = lazy(() => import('../features/history/HistoryPage'))
+const UsersPage = lazy(() => import('../features/account/UsersPage'))
+const PasswordPage = lazy(() => import('../features/account/PasswordPage'))
 const NotFoundPage = lazy(() => import('../features/NotFoundPage'))
 
 const block = 'animate-pulse rounded-lg bg-muted/70 motion-reduce:animate-none'
@@ -60,11 +63,14 @@ export default function AppRoutes() {
         <Route element={<AppLayout />}>
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="overview" element={screen(<OverviewPage />)} />
+          <Route path="incidents" element={screen(<LatestIncidentPage />)} />
           <Route path="incidents/:incidentId" element={screen(<InvestigationPage />)} />
           <Route path="remediations" element={screen(<LatestRemediationPage />)} />
           <Route path="remediations/:remediationId" element={screen(<RemediationPage />)} />
           <Route path="deployments" element={screen(<DeploymentsPage />)} />
           <Route path="history" element={screen(<HistoryPage />)} />
+          <Route path="users" element={screen(<UsersPage />)} />
+          <Route path="account/password" element={screen(<PasswordPage />)} />
           <Route path="*" element={screen(<NotFoundPage />)} />
         </Route>
       </Route>

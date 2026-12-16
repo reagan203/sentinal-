@@ -1,8 +1,9 @@
 # Shared helpers for the PL-T25..PL-T29 pipeline tests. They drive real GitHub, so they need gh logged in as a
 # repo admin, the self-hosted runner online and (except PL-T25) the payments-cd workflow on main.
 $ErrorActionPreference = 'Stop'
-$Repo = if ($env:SENTINEL_REPO) { $env:SENTINEL_REPO } else { 'reagan203/sentinal-' }
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $Root 'scripts/lib/repo.ps1')
+$Repo = Get-SentinelRepo
 
 function Write-Result([string]$Id, [bool]$Pass, [string]$Detail, [string]$Url) {
     $color = if ($Pass) { 'Green' } else { 'Red' }

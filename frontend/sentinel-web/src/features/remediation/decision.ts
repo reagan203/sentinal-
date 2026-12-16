@@ -21,6 +21,14 @@ export function isDecided(status: Remediation['status']): boolean {
   return DECIDED.has(status)
 }
 
+/** How often the page re-reads a fix that is still moving. The worker acts on a decision a moment after the API records it. */
+export const DECISION_REFRESH_MS = 3_000
+
+/** True while the fix can still change by itself: validating, waiting for a decision, or approved and not yet in a pull request. */
+export function isMoving(status: Remediation['status']): boolean {
+  return status === 'Proposed' || status === 'Validating' || status === 'Validated' || status === 'Approved'
+}
+
 /** The run that counts: the most recently executed one. */
 export function latestRun(runs: readonly ValidationRun[]): ValidationRun | null {
   return runs.reduce<ValidationRun | null>(

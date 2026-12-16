@@ -88,13 +88,37 @@ export interface ScreenState {
 
 const heading = (page: Page, name: string) => expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 
-/** The five SRS screens plus Login, the Reject and Rollback dialogs, and the report viewer. */
+/** The five SRS screens plus the account screens, the Reject and Rollback dialogs, and the report viewer. */
 export const STATES: ScreenState[] = [
   {
     name: 'login',
     open: async (page) => {
       await page.goto('/login')
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    },
+  },
+  {
+    name: 'signup',
+    open: async (page) => {
+      await page.goto('/signup')
+      await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
+    },
+  },
+  {
+    name: 'users',
+    open: async (page) => {
+      await signIn(page, '/users')
+      await settled(page)
+      await heading(page, 'Users')
+      await expect(page.getByRole('table')).toBeVisible()
+    },
+  },
+  {
+    name: 'change-password',
+    open: async (page) => {
+      await signIn(page, '/account/password')
+      await settled(page)
+      await heading(page, 'Change password')
     },
   },
   {

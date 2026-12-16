@@ -86,14 +86,23 @@ export async function waitForState(
   return last
 }
 
-/** Signs in through the Login screen as `role`. */
-export async function signIn(page: Page, role: Role) {
+/** Signs in through the Login screen as a seeded user. */
+export const signIn = (page: Page, role: Role) => signInAs(page, USERS[role], seedPassword())
+
+export async function signInAs(page: Page, email: string, password: string) {
   await page.goto('/login')
-  await page.getByLabel('Email').fill(USERS[role])
+  await page.getByLabel('Email').fill(email)
   // exact: the field's show/hide button is labelled "Show password".
-  await page.getByLabel('Password', { exact: true }).fill(seedPassword())
+  await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
+  // Not a fixed screen: signing in returns to the page that was open at sign-out.
+  await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible()
+}
+
+export async function signOut(page: Page) {
+  await page.getByRole('button', { name: /^Account menu/ }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
 }
 
 /** Opens the incident's Investigation screen and waits for Gemini's fix, then follows the button. */

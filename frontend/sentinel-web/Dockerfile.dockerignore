@@ -1,0 +1,14 @@
+# Build context for frontend/sentinel-web/Dockerfile (context = repo root): this app and the shared fixtures, nothing
+# else. Used instead of the root .dockerignore, which leaves the frontend out.
+*
+!fixtures
+!frontend/sentinel-web
+**/node_modules
+frontend/sentinel-web/dist
+frontend/sentinel-web/dist-e2e
+**/*-snapshots
+frontend/sentinel-web/playwright-report
+frontend/sentinel-web/test-results
+**/.env
+**/.env.*
+**/*.local

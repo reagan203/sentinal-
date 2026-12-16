@@ -236,6 +236,18 @@ public sealed class ReadApiTests(PostgresFixture postgres)
         var health = await GetJson(http, $"/api/v1/services/{DemoSeeder.ServiceId}/health", ct);
         health.GetProperty("simulated").GetBoolean().ShouldBeTrue();
         health.GetProperty("status").GetString().ShouldBe("Critical");
+
+        // The verdict follows the service's own rules: with none enabled, nothing can fire.
+        using var approver = api.CreateClientAs(UserRole.Approver);
+        foreach (var rule in rules.EnumerateArray())
+        {
+            using var updated = await approver.PutAsJsonAsync(
+                $"/api/v1/services/{DemoSeeder.ServiceId}/detection-rules/{rule.GetProperty("id").GetGuid()}", new { enabled = false }, ct);
+            updated.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        health = await GetJson(http, $"/api/v1/services/{DemoSeeder.ServiceId}/health", ct);
+        health.GetProperty("status").GetString().ShouldBe("Degraded");
     }
 
     [Fact]

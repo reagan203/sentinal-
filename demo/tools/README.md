@@ -146,7 +146,11 @@ Exit codes:
 - The bash version passes it to curl through a private temporary header file, so it does not appear in the process list.
 - Set the token in your shell only. Do not put it in a file in the repo.
 - PaymentsApi only enables `/admin/leak` when it has the token itself. Without it, the endpoint returns **404** and the toggle reports that it changed nothing.
-- **The compose stacks do not pass `PAYMENTS_ADMIN_TOKEN` (or `PAYMENTS_LEAK_RATE`) to PaymentsApi today.** Until Dev 1 adds them, the toggle only works against a locally run PaymentsApi. In the stacks, the alternative is to start the app with `PAYMENTS_LEAK_CONNECTIONS=true`.
+- The compose stacks pass `PAYMENTS_ADMIN_TOKEN` and `PAYMENTS_LEAK_RATE` from your `.env` to PaymentsApi.
+
+## Shipping the bug
+
+`bug.patch` turns the leak on by default in `LeakSwitch.cs`. `scripts/demo-ship-bug.ps1` applies it on a new branch; `tests/bug-patch.test.mjs` checks that it still fits the code.
 
 **Why `off` needs a restart:**
 - Turning the leak off stops *new* leaks only.

@@ -431,6 +431,40 @@ describe('rollback (UI-T30)', () => {
     expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['Dispatched', 'Running', 'The rollback workflow is running.'],
+    ['Completed', 'Completed', 'The rollback has been deployed.'],
+    ['Failed', 'Not carried out', 'The rollback was rejected or replaced, so nothing was rolled back.'],
+  ] as const)('shows where a %s rollback goes and how far it got', async (status, label, text) => {
+    const rollback = { environment: 'staging', targetVersion: '1.4.1', targetImageTag: '1.4.1-3f8a2b7', status }
+    incidentRemediations([remediation, { ...rollbackProposal, status: 'Approved', rollback }])
+    renderPage()
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText(/^staging to version/)).toHaveTextContent('staging to version 1.4.1')
+    expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument()
+  })
+
+  it('names the version and environment before an Approver approves', async () => {
+    const rollback = { environment: 'production', targetVersion: '1.4.1', targetImageTag: '1.4.1-3f8a2b7', status: 'Proposed' } as const
+    incidentRemediations([remediation, { ...rollbackProposal, rollback }])
+    renderPage()
+    expect(await screen.findByText(/^Sentinel proposed a rollback/)).toHaveTextContent('return production to version 1.4.1')
+  })
+
+  it('asks the API for this service only', async () => {
+    const asked: (string | null)[] = []
+    server.use(
+      http.get(api('/incidents'), ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('serviceId'))
+        return HttpResponse.json({ items: [], page: 1, pageSize: 1, total: 0 })
+      }),
+    )
+    renderPage()
+    expect(await screen.findByText('No incident for this service, so no fix pipeline has run.')).toBeInTheDocument()
+    expect(asked[0]).toBe(IDS.service)
+  })
+
   it('UI-T30: hidden for a Viewer, who sees why', async () => {
     seedSession(viewer)
     incidentRemediations([remediation, rollbackProposal])

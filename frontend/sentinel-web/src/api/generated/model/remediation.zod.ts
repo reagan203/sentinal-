@@ -18,7 +18,13 @@ export const Remediation = zod.object({
   "status": zod.enum(['Proposed', 'Validating', 'Validated', 'ValidationFailed', 'Approved', 'Rejected', 'PullRequestOpened', 'Superseded']),
   "filesChanged": zod.array(zod.string()),
   "linesChanged": zod.int(),
-  "createdAt": zod.iso.datetime({"offset":true})
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "rollback": zod.union([zod.object({
+  "environment": zod.string(),
+  "targetVersion": zod.string(),
+  "targetImageTag": zod.string(),
+  "status": zod.enum(['Proposed', 'Approved', 'Dispatched', 'Completed', 'Failed'])
+}),zod.null()]).optional().describe('Where a rollback goes and how far it got; null for a code patch.')
 })
 
 export type Remediation = zod.input<typeof Remediation>;

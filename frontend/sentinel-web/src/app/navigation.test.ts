@@ -25,6 +25,13 @@ describe('navigation', () => {
   })
 })
 
+describe('investigation link', () => {
+  it('opens the latest incident instead of a fixed key', () => {
+    expect(navItems.find((item) => item.label === 'Investigation')?.to).toBe('/incidents')
+    expect(activeSection('/incidents')?.label).toBe('Investigation')
+  })
+})
+
 describe('remediation link', () => {
   it('opens the latest fix instead of a fixed id, so it works against a real backend too', () => {
     expect(navItems.find((item) => item.label === 'Remediation')?.to).toBe('/remediations')

@@ -1,5 +1,7 @@
-import { Check, Clock, LogOut, Moon, RotateCcw, Sun } from 'lucide-react'
+import { Check, Clock, KeyRound, LogOut, Moon, RotateCcw, Sun, Users } from 'lucide-react'
+import { Link } from 'react-router'
 import type { User } from '@/api/generated/model/user.zod'
+import { canApprove } from '@/auth/roles'
 import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
@@ -9,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { screens } from '@/lib/precinct'
 import { cn } from '@/lib/utils'
 import { DEFAULT_PALETTE, palettes } from '@/theme/palettes'
 import { useTheme } from '@/theme/theme-context'
@@ -43,7 +46,7 @@ interface AccountMenuProps {
 
 /**
  * The profile at the bottom of the sidebar. Opening it shows who is signed in, their role and email,
- * the appearance settings (light/dark, follow the clock, palette) and Sign out.
+ * the appearance settings (light/dark, follow the clock, palette), the account pages and Sign out.
  */
 export default function AccountMenu({ user, onSignOut, compact, inDrawer = false }: AccountMenuProps) {
   const { shift, mode, setMode, palette: selected, setPalette } = useTheme()
@@ -179,6 +182,20 @@ export default function AccountMenu({ user, onSignOut, compact, inDrawer = false
 
         <DropdownMenuSeparator className="mx-0 my-0" />
         <div className="p-1">
+          {canApprove(user.role) ? (
+            <DropdownMenuItem asChild>
+              <Link to="/users">
+                <Users aria-hidden="true" />
+                {screens.users.title}
+              </Link>
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem asChild>
+            <Link to="/account/password">
+              <KeyRound aria-hidden="true" />
+              {screens.password.title}
+            </Link>
+          </DropdownMenuItem>
           {/* No logout endpoint exists (docs/components/auth.md); signing out drops the token here. */}
           <DropdownMenuItem onSelect={onSignOut} className="text-destructive focus:bg-destructive/10 focus:text-destructive">
             <LogOut aria-hidden="true" />

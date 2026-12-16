@@ -13,7 +13,7 @@ export interface NavItem {
   label: string
   /** Page heading; the same plain SRS name as the label. */
   title: string
-  /** Destination path. Dynamic sections point at a representative placeholder id. */
+  /** Destination path. Dynamic sections point at a page that opens the latest item. */
   to: string
   /** Path prefix used to decide whether this item is the active section. */
   section: string
@@ -35,7 +35,8 @@ export const navItems: NavItem[] = [
   {
     label: screens.investigation.title,
     title: screens.investigation.title,
-    to: '/incidents/INC-1042',
+    // Incident keys are only known at run time, so this opens the latest incident (LatestIncidentPage).
+    to: '/incidents',
     section: '/incidents',
     description: 'Live case log, sealed evidence and the suspect lineup.',
     icon: FileSearch,

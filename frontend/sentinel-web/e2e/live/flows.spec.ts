@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openProposedFix, raiseIncident, signIn, WAIT, waitForState } from './live-support'
+import { openProposedFix, raiseIncident, signIn, signInAs, signOut, WAIT, waitForState } from './live-support'
 
 /**
  * Live user flows against the real stack. Each test is one demo variation; test.step names are the
@@ -115,18 +115,74 @@ test.describe('Sentinel live flows', () => {
     })
 
     await test.step('Staging fails the recovery check: the pipeline stops before production', async () => {
-      await waitForState(request, key, ['StagingRegression', 'RollingBack', 'RolledBack'], WAIT.resolved)
+      // StagingRegression moves on to Escalated in the same save, so it is rarely seen from outside.
+      await waitForState(request, key, ['StagingRegression', 'RollingBack', 'RolledBack', 'Escalated'], WAIT.resolved)
       await page.getByRole('link', { name: 'Deployments' }).click()
       await expect(page.getByRole('heading', { level: 1, name: 'Deployments' })).toBeVisible()
     })
 
     await test.step('If Sentinel proposes a rollback, the approver approves it', async () => {
-      const approveRollback = page.getByRole('button', { name: 'Approve rollback' })
-      if (await approveRollback.first().isVisible({ timeout: 30_000 }).catch(() => false)) {
-        await approveRollback.first().click()
+      const rollBack = page.getByRole('button', { name: 'Roll back' })
+      if (await rollBack.waitFor({ timeout: 15_000 }).then(() => true, () => false)) {
+        await rollBack.click()
         await page.getByRole('dialog').getByRole('button', { name: 'Approve rollback' }).click()
       }
       await waitForState(request, key, ['RolledBack', 'StagingRegression', 'Escalated'], WAIT.resolved)
+    })
+
+    await test.step('A person has looked at it: the approver closes the escalated incident', async () => {
+      if ((await waitForState(request, key, ['RolledBack', 'StagingRegression', 'Escalated'], WAIT.resolved)) !== 'Escalated') return
+      await page.goto(`/incidents/${key}`)
+      await page.getByRole('button', { name: 'Close incident' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Close incident' }).click()
+      await waitForState(request, key, ['Closed'], WAIT.approval)
+    })
+  })
+
+  test('5. Accounts: someone signs up, changes their password and is made an Approver', async ({ page }) => {
+    test.skip(regression, 'Runs with the default (passing) verifier only.')
+    const name = `Live Newcomer ${Date.now()}`
+    const email = `live.${Date.now()}@acme.test`
+    const first = crypto.randomUUID()
+    const second = crypto.randomUUID()
+    const accountMenu = () => page.getByRole('button', { name: /^Account menu/ })
+
+    await test.step('A new person signs up and starts as a Viewer', async () => {
+      await page.goto('/signup')
+      await page.getByLabel('Full name').fill(name)
+      await page.getByLabel('Email').fill(email)
+      await page.getByLabel('Password', { exact: true }).fill(first)
+      await page.getByLabel('Confirm password').fill(first)
+      await page.getByRole('button', { name: 'Create account' }).click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
+      await expect(accountMenu()).toHaveAccessibleName(new RegExp(`${name} Viewer`))
+    })
+
+    await test.step('They change their password and sign in with the new one', async () => {
+      await accountMenu().click()
+      await page.getByRole('menuitem', { name: 'Change password' }).click()
+      await page.getByLabel('Current password').fill(first)
+      await page.getByLabel('New password', { exact: true }).fill(second)
+      await page.getByLabel('Confirm new password').fill(second)
+      await page.getByRole('button', { name: 'Change password' }).click()
+      await expect(page.getByText('Password changed.')).toBeVisible()
+      await signOut(page)
+      await signInAs(page, email, second)
+      await signOut(page)
+    })
+
+    await test.step('An approver gives them the Approver role', async () => {
+      await signIn(page, 'approver')
+      await accountMenu().click()
+      await page.getByRole('menuitem', { name: 'Users' }).click()
+      await page.getByRole('button', { name: `Make Approver: ${name}` }).click()
+      await expect(page.getByText(`${name} is now an Approver.`)).toBeVisible()
+      await signOut(page)
+    })
+
+    await test.step('The role applies at their next sign-in', async () => {
+      await signInAs(page, email, second)
+      await expect(accountMenu()).toHaveAccessibleName(new RegExp(`${name} Approver`))
     })
   })
 })

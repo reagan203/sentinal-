@@ -50,6 +50,11 @@ describe('getApiBaseUrl', () => {
     expect(getApiBaseUrl()).toBe('http://localhost:8080/api/v1')
   })
 
+  it('calls its own origin in a production build, so one image runs on any host', () => {
+    vi.stubEnv('PROD', true)
+    expect(getApiBaseUrl()).toBe('/api/v1')
+  })
+
   it('honours VITE_API_BASE_URL and trims a trailing slash', () => {
     vi.stubEnv('VITE_API_BASE_URL', 'https://sentinel.example/api/v1/')
     expect(getApiBaseUrl()).toBe('https://sentinel.example/api/v1')

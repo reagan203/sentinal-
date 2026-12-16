@@ -38,6 +38,12 @@ describe('latestRemediation', () => {
     expect(latestRemediation([newer, older])?.id).toBe(newer.id)
   })
 
+  it('skips a rollback, which Deployments shows instead', () => {
+    const rollback = fix({ id: '00000000-0000-4000-8000-000000000003', kind: 'Rollback', attempt: 9 })
+    expect(latestRemediation([rollback, fix({ attempt: 1 })])?.id).toBe(remediation.id)
+    expect(latestRemediation([rollback])).toBeUndefined()
+  })
+
   it('has nothing for an incident without a fix', () => {
     expect(latestRemediation([])).toBeUndefined()
   })

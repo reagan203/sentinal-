@@ -37,11 +37,11 @@ public sealed class LeakSwitchTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public void FromConfiguration_Unset_OffAtDefaultRate()
+    public void FromConfiguration_Unset_UsesTheDefaults()
     {
         var leak = LeakSwitch.FromConfiguration(new ConfigurationBuilder().Build());
 
-        leak.Enabled.ShouldBeFalse();
+        leak.Enabled.ShouldBe(LeakSwitch.DefaultEnabled);
         leak.Rate.ShouldBe(LeakSwitch.DefaultRate);
     }
 

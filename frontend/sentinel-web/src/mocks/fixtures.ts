@@ -72,7 +72,7 @@ const registeredUsers: User[] = []
 
 export function findUserByEmail(email: string): User | undefined {
   const wanted = email.trim().toLowerCase()
-  return [...users, ...registeredUsers].find((u) => u.email.toLowerCase() === wanted)
+  return allUsers().find((u) => u.email.toLowerCase() === wanted)
 }
 
 /** New accounts are always Viewers; approvers are assigned, never self-chosen. */
@@ -82,8 +82,24 @@ export function registerMockUser(name: string, email: string): User {
   return user
 }
 
+/** Roles changed through the mock PATCH /users/{id}. Lives until reload or reset. */
+const changedRoles = new Map<string, User['role']>()
+
 export function resetRegisteredUsers(): void {
   registeredUsers.length = 0
+  changedRoles.clear()
+}
+
+export function allUsers(): User[] {
+  return [...users, ...registeredUsers]
+    .map((user) => ({ ...user, role: changedRoles.get(user.id) ?? user.role }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function setMockRole(id: string, role: User['role']): User | undefined {
+  if (!allUsers().some((user) => user.id === id)) return undefined
+  changedRoles.set(id, role)
+  return allUsers().find((user) => user.id === id)
 }
 
 /** Mock bearer token encoding the role; parsed back by the /auth/me handler. */
@@ -93,7 +109,7 @@ export function mockTokenFor(user: User): string {
 export function userFromToken(token: string | null): User | undefined {
   if (!token) return undefined
   const id = token.split('.')[2]
-  return [...users, ...registeredUsers].find((u) => u.id === id)
+  return allUsers().find((u) => u.id === id)
 }
 
 export function loginResponseFor(user: User): LoginResponse {
@@ -339,6 +355,24 @@ export const detectionRules: DetectionRule[] = [
     kind: 'ErrorRate',
     threshold: 0.1,
     minRequests: 100,
+    windows: 2,
+    enabled: true,
+  },
+  {
+    id: 'de7ec700-0000-4000-8000-000000000002',
+    serviceId: IDS.service,
+    kind: 'LatencyP95',
+    threshold: 2000,
+    minRequests: 0,
+    windows: 2,
+    enabled: true,
+  },
+  {
+    id: 'de7ec700-0000-4000-8000-000000000003',
+    serviceId: IDS.service,
+    kind: 'PoolUsage',
+    threshold: 0.9,
+    minRequests: 0,
     windows: 2,
     enabled: true,
   },

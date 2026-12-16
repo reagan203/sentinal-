@@ -8,6 +8,8 @@ export const screens = {
   remediation: { title: 'Remediation' },
   deployments: { title: 'Deployments' },
   history: { title: 'History' },
+  users: { title: 'Users' },
+  password: { title: 'Change password' },
 } as const satisfies Record<string, { title: string }>
 
 export type Shift = 'day' | 'night'

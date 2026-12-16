@@ -6,9 +6,10 @@
  * the OpenAPI DTO shapes built in fixtures.ts; errors are RFC 9457 application/problem+json.
  */
 import { http, HttpResponse } from 'msw'
-import type { Approval, PagedIncidentSummary } from '@/api/generated/model'
+import type { Approval, PagedIncidentSummary, PagedUser, UserRole } from '@/api/generated/model'
 import {
   agentRuns,
+  allUsers,
   buildHealth,
   buildMetricSeries,
   deploymentById,
@@ -23,6 +24,7 @@ import {
   findUserByEmail,
   loginResponseFor,
   registerMockUser,
+  setMockRole,
   matchesIncident,
   matchesRemediation,
   matchesService,
@@ -122,7 +124,6 @@ export const handlers = [
     return HttpResponse.json(loginResponseFor(user))
   }),
 
-  // Proposed endpoint, not in the contract yet (see src/api/register.ts).
   http.post(api('/auth/register'), async ({ request }) => {
     const body = (await request.json().catch(() => null)) as { name?: string; email?: string; password?: string } | null
     const errors: Record<string, string[]> = {}
@@ -147,11 +148,50 @@ export const handlers = [
     return HttpResponse.json(user)
   }),
 
+  // Like the mock sign-in, this accepts any current password; "wrong" shows the field error.
+  http.post(api('/auth/password'), async ({ request }) => {
+    if (!userFromToken(bearer(request))) return problem(401, 'Unauthorized', 'Missing or invalid credentials.')
+    const body = (await request.json().catch(() => null)) as { currentPassword?: string; newPassword?: string } | null
+    const errors: Record<string, string[]> = {}
+    if (!body?.currentPassword) errors.currentPassword = ['required']
+    else if (body.currentPassword === 'wrong') errors.currentPassword = ['The current password is wrong.']
+    if (!body?.newPassword || body.newPassword.length < 8) errors.newPassword = ['must be at least 8 characters']
+    if (Object.keys(errors).length > 0) {
+      return problem(400, 'Validation failed', 'Check the highlighted fields.', { errors })
+    }
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // --- Users (Approver only, reads included) ---------------------------------------------------
+  http.get(api('/users'), ({ request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const url = new URL(request.url)
+    const page = Number(url.searchParams.get('page') ?? '1')
+    const pageSize = Number(url.searchParams.get('pageSize') ?? '20')
+    const all = allUsers()
+    const body: PagedUser = { items: all.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: all.length }
+    return HttpResponse.json(body)
+  }),
+  http.patch(api('/users/:id'), async ({ params, request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const id = String(params.id)
+    if (userFromToken(bearer(request))?.id === id) {
+      return problem(409, 'Conflict', 'You cannot change your own role; ask another Approver.')
+    }
+    const { role } = (await request.json()) as { role: UserRole }
+    const user = setMockRole(id, role)
+    return user ? HttpResponse.json(user) : notFound(`User '${id}'`)
+  }),
+
   // --- Incidents -------------------------------------------------------------------------------
   http.get(api('/incidents'), ({ request }) => {
     const url = new URL(request.url)
-    const status = url.searchParams.get('status')
+    const statuses = url.searchParams.getAll('status')
     const severity = url.searchParams.get('severity')
+    const serviceId = url.searchParams.get('serviceId')
+    const q = url.searchParams.get('q')?.trim().toLowerCase()
     const page = Number(url.searchParams.get('page') ?? '1')
     const pageSize = Number(url.searchParams.get('pageSize') ?? '20')
 
@@ -165,7 +205,10 @@ export const handlers = [
     }
 
     let items = [incidentSummary]
-    if (status && status !== incidentSummary.state) items = []
+    if (statuses.length > 0 && !statuses.some((status) => status === incidentSummary.state)) items = []
+    if (serviceId && serviceId !== incidentSummary.serviceId) items = []
+    const text = [incidentSummary.key, incidentSummary.title, incidentSummary.serviceName]
+    if (q && !text.some((value) => value.toLowerCase().includes(q))) items = []
     if (severity && severity !== incidentSummary.severity) items = []
 
     const total = items.length

@@ -15,8 +15,8 @@ Contract: `contracts/openapi.yaml` (46 routes). Requests: `docs/api/bruno` (open
 - `GET /incidents/{id}/timeline?afterSequence=n` returns the stored events with sequence > n, in order: the reconnect
   gap fill for the SignalR client (see realtime.md).
 - `/services/{id}/health` and `/metrics` read through `ITelemetryQuery`. With the Fake adapter they replay the INC-1042
-  fixture (its last 60 s is "now") and return `"simulated": true` (SRS 2.5). Health: Critical when a FR-05 rule would
-  fire (error rate > 10%, p95 > 2 s, pool > 90%), Healthy at the FR-18 bar (error rate < 1%, pool < 70%), else Degraded.
+  fixture (its last 60 s is "now") and return `"simulated": true` (SRS 2.5). Health: Critical when one of the service's
+  enabled detection rules would fire (seeded: error rate > 10%, p95 > 2 s, pool > 90%), Healthy at the FR-18 bar (error rate < 1%, pool < 70%), else Degraded.
 - `/incidents/{id}/report` is `text/markdown`; `/remediations/{id}/diff` is `text/x-diff`.
 
 ## Errors

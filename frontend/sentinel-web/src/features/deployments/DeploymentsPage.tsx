@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useGetDeploymentVerification, useListServiceDeployments } from '@/api/generated/deployments/deployments'
 import { useGetIncidentRemediations, useListIncidents } from '@/api/generated/incidents/incidents'
-import type { Deployment, EnvironmentStatus, HealthStatus } from '@/api/generated/model'
+import type { Deployment, EnvironmentStatus, HealthStatus, Remediation } from '@/api/generated/model'
 import { useGetRemediationPipeline } from '@/api/generated/remediations/remediations'
 import { useListEnvironments } from '@/api/generated/system/system'
 import { ApiError } from '@/api/http'
@@ -20,7 +20,7 @@ import type { IncidentEventEnvelope } from '@/realtime/events.schema'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
 import { buildStages, isWaitingForApproval, safeHttpsUrl, stageStatus, type Stage } from './pipeline'
-import RollbackPanel from './RollbackPanel'
+import RollbackPanel, { RollbackProgress } from './RollbackPanel'
 import VerificationPanel from './VerificationPanel'
 
 interface DeploymentsPageProps {
@@ -29,6 +29,13 @@ interface DeploymentsPageProps {
 }
 
 const iconClass = 'size-4 text-shift-accent'
+
+/**
+ * The hub pushes incident events only: a deployment recorded outside an incident, a verdict or a
+ * finished rollback changes without one. So the page also reads, faster while something is moving.
+ */
+const IDLE_REFRESH_MS = 15_000
+const MOVING_REFRESH_MS = 5_000
 
 const healthVariant: Record<HealthStatus, 'healthy' | 'degraded' | 'critical'> = {
   Healthy: 'healthy',
@@ -71,7 +78,7 @@ function Section({
  * deployments are per service in the API (GET /services/{id}/deployments).
  */
 export default function DeploymentsPage({ createStream }: DeploymentsPageProps) {
-  const environments = useListEnvironments()
+  const environments = useListEnvironments({ query: { refetchInterval: IDLE_REFRESH_MS } })
   const [params, setParams] = useSearchParams()
   const requested = params.get('service')
   const selectId = useId()
@@ -148,6 +155,9 @@ export default function DeploymentsPage({ createStream }: DeploymentsPageProps) 
   )
 }
 
+/** An approved rollback that has not arrived yet. */
+const isRollingBack = ({ rollback }: Remediation) => rollback?.status === 'Approved' || rollback?.status === 'Dispatched'
+
 const byStartDesc = <T extends { startedAt: string }>(a: T, b: T) => Date.parse(b.startedAt) - Date.parse(a.startedAt)
 const envOrder = (name: string) => (name === 'staging' ? 0 : name === 'production' ? 1 : 2)
 
@@ -162,15 +172,23 @@ function ServiceDeployments({
   environments: EnvironmentStatus[]
   createStream?: CreateStream
 }) {
-  const deployments = useListServiceDeployments(serviceId)
-  // The incidents list cannot filter by service (OPEN-QUESTIONS), so the newest one is picked here.
-  const incidents = useListIncidents({ pageSize: 100 })
-  const incident = useMemo(
-    () => incidents.data?.items.filter((item) => item.serviceId === serviceId).sort(byStartDesc)[0],
-    [incidents.data, serviceId],
-  )
+  // The list is newest first, so this is the service's latest incident.
+  const incidents = useListIncidents({ serviceId, pageSize: 1 }, { query: { refetchInterval: IDLE_REFRESH_MS } })
+  const incident = incidents.data?.items[0]
   const incidentId = incident?.id ?? ''
-  const remediations = useGetIncidentRemediations(incidentId, { query: { enabled: incidentId !== '' } })
+  const remediations = useGetIncidentRemediations(incidentId, {
+    query: {
+      enabled: incidentId !== '',
+      refetchInterval: ({ state }) => (state.data?.some(isRollingBack) ? MOVING_REFRESH_MS : IDLE_REFRESH_MS),
+    },
+  })
+  const rollingBack = remediations.data?.some(isRollingBack) ?? false
+  const deployments = useListServiceDeployments(serviceId, undefined, {
+    query: {
+      refetchInterval: ({ state }) =>
+        rollingBack || state.data?.some((d) => d.status === 'InProgress') ? MOVING_REFRESH_MS : IDLE_REFRESH_MS,
+    },
+  })
   const fix = useMemo(
     () => (remediations.data ?? []).filter((r) => r.kind === 'CodePatch').sort((a, b) => b.attempt - a.attempt)[0],
     [remediations.data],
@@ -183,9 +201,11 @@ function ServiceDeployments({
   const pipelineMissing = pipeline.error instanceof ApiError && pipeline.error.isNotFound
   const stages = buildStages({ runs: pipeline.data?.runs, events, restIsCurrent: !mock })
 
-  const rollbacks = (remediations.data ?? []).filter((r) => r.kind === 'Rollback')
+  const rollbacks = (remediations.data ?? [])
+    .filter((r) => r.kind === 'Rollback')
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   const proposed = rollbacks.find((r) => r.status === 'Proposed')
-  const approved = rollbacks.find((r) => r.status === 'Approved')
+  const latestRollback = proposed ?? rollbacks[0]
 
   const sortedEnvs = [...environments].sort((a, b) => envOrder(a.name) - envOrder(b.name))
 
@@ -214,7 +234,7 @@ function ServiceDeployments({
         </ul>
       </Section>
 
-      {proposed || approved ? (
+      {latestRollback ? (
         <Section
           title="Rollback"
           icon={<Undo2 className={iconClass} aria-hidden="true" />}
@@ -223,9 +243,7 @@ function ServiceDeployments({
           {proposed ? (
             <RollbackPanel key={proposed.id} rollback={proposed} />
           ) : (
-            <p role="status" className="text-sm">
-              Rollback approved. Sentinel dispatches the rollback workflow.
-            </p>
+            <RollbackProgress rollback={latestRollback} />
           )}
         </Section>
       ) : null}
@@ -488,7 +506,10 @@ function StageItem({ stage }: { stage: Stage }) {
 }
 
 function VerificationBlock({ deployment }: { deployment: Deployment }) {
-  const verification = useGetDeploymentVerification(deployment.id)
+  // Pending until the post-deploy window has passed; a verdict is stored once and never changes.
+  const verification = useGetDeploymentVerification(deployment.id, {
+    query: { refetchInterval: ({ state }) => (state.data?.result === 'Pending' ? MOVING_REFRESH_MS : false) },
+  })
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">

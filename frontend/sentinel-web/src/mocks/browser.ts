@@ -22,6 +22,7 @@ export function installE2eScenarios(): void {
     risks: 'Returns production to the last verified version.',
     filesChanged: [],
     linesChanged: 0,
+    rollback: { environment: 'production', targetVersion: '1.4.1', targetImageTag: '1.4.1-3f8a2b7', status: 'Proposed' },
   }
   // Session flags, so a scenario survives page loads (each starts a fresh worker).
   // The fixture incident is Resolved, so Approve and Reject are always blocked; this one is the

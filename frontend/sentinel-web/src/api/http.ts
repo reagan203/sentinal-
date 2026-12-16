@@ -10,16 +10,18 @@
  * must never reach the console or telemetry.
  */
 
-/** Default base URL taken from the single server entry in contracts/openapi.yaml. */
-const DEFAULT_API_BASE_URL = 'http://localhost:8080/api/v1'
+/** Development default: the single server entry in contracts/openapi.yaml. */
+const DEV_API_BASE_URL = 'http://localhost:8080/api/v1'
+/** Production default: the host that serves this app also proxies the API (nginx.conf.template). */
+const SAME_ORIGIN_API_PATH = '/api/v1'
 
 /**
- * Resolves the API base URL. Configurable through VITE_API_BASE_URL; falls back to the
- * contract's development server so the app works with no .env in local/dev.
+ * Resolves the API base URL. VITE_API_BASE_URL overrides it. Without one, development uses the
+ * contract's server, and a production build calls its own origin, so one image runs on any host.
  */
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL
-  const base = configured && configured.length > 0 ? configured : DEFAULT_API_BASE_URL
+  const base = configured && configured.length > 0 ? configured : import.meta.env.PROD ? SAME_ORIGIN_API_PATH : DEV_API_BASE_URL
   return base.replace(/\/+$/, '')
 }
 

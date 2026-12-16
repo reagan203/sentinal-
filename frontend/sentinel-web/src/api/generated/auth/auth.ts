@@ -26,7 +26,11 @@ import {
 } from '../model';
 import type {
   BadRequestResponse,
+  ChangePasswordRequest,
+  ConflictResponse,
+  ForbiddenResponse,
   LoginRequest,
+  RegisterRequest,
   TooManyRequestsResponse,
   UnauthorizedResponse
 } from '../model';
@@ -294,6 +298,235 @@ export function useGetCurrentUser<TData = Awaited<ReturnType<typeof getCurrentUs
   const queryOptions = getGetCurrentUserQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentUser>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getRegisterUrl = () => {
+
+
+
+
+  return `/auth/register`
+}
+
+/**
+ * Creates a Viewer and signs them in. 403 when sign-up is turned off on this server, 409 when the email already has an account.
+ * @summary Sign up
+ */
+export const register = async (registerRequest: RegisterRequest, options?: Parameters<typeof customFetch>[1]): Promise<LoginResponse> => {
+
+  return customFetch<LoginResponse>(getRegisterUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(registerRequest),
+    schema: LoginResponse
+  }
+);}
+
+
+
+
+
+export const getRegisterQueryKey = (registerRequest?: RegisterRequest,) => {
+    const queryKey = [
+    'POST', `/auth/register`, registerRequest
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof register>>, BadRequestResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse>;
+    }
+
+
+export const getRegisterQueryOptions = <TData = Awaited<ReturnType<typeof register>>, TError = BadRequestResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse>(registerRequest: RegisterRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof register>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRegisterQueryKey(registerRequest);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof register>>> = ({ signal }) => register(registerRequest, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof register>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof register>>, TError> }
+}
+
+export type RegisterQueryResult = NonNullable<Awaited<ReturnType<typeof register>>>
+export type RegisterQueryError = BadRequestResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse
+
+
+/**
+ * Creates a Viewer and signs them in. 403 when sign-up is turned off on this server, 409 when the email already has an account.
+ * @summary Sign up
+ */
+export function useRegister<TData = Awaited<ReturnType<typeof register>>, TError = BadRequestResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse>(
+ registerRequest: RegisterRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof register>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof register>>,
+          TError,
+          Awaited<ReturnType<typeof register>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof register>>, TError> }
+/**
+ * Creates a Viewer and signs them in. 403 when sign-up is turned off on this server, 409 when the email already has an account.
+ * @summary Sign up
+ */
+export function useRegister<TData = Awaited<ReturnType<typeof register>>, TError = BadRequestResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse>(
+ registerRequest: RegisterRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof register>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof register>>,
+          TError,
+          Awaited<ReturnType<typeof register>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof register>>, TError> }
+/**
+ * Creates a Viewer and signs them in. 403 when sign-up is turned off on this server, 409 when the email already has an account.
+ * @summary Sign up
+ */
+export function useRegister<TData = Awaited<ReturnType<typeof register>>, TError = BadRequestResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse>(
+ registerRequest: RegisterRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof register>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof register>>, TError> }
+/**
+ * Creates a Viewer and signs them in. 403 when sign-up is turned off on this server, 409 when the email already has an account.
+ * @summary Sign up
+ */
+export function useRegister<TData = Awaited<ReturnType<typeof register>>, TError = BadRequestResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse>(
+ registerRequest: RegisterRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof register>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof register>>, TError> } {
+
+  const queryOptions = getRegisterQueryOptions(registerRequest,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof register>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getChangePasswordUrl = () => {
+
+
+
+
+  return `/auth/password`
+}
+
+/**
+ * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * @summary Change your own password
+ */
+export const changePassword = async (changePasswordRequest: ChangePasswordRequest, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getChangePasswordUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(changePasswordRequest)
+  }
+);}
+
+
+
+
+
+export const getChangePasswordQueryKey = (changePasswordRequest?: ChangePasswordRequest,) => {
+    const queryKey = [
+    'POST', `/auth/password`, changePasswordRequest
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof changePassword>>, BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>;
+    }
+
+
+export const getChangePasswordQueryOptions = <TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(changePasswordRequest: ChangePasswordRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof changePassword>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getChangePasswordQueryKey(changePasswordRequest);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof changePassword>>> = ({ signal }) => changePassword(changePasswordRequest, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof changePassword>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> }
+}
+
+export type ChangePasswordQueryResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>
+export type ChangePasswordQueryError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse
+
+
+/**
+ * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * @summary Change your own password
+ */
+export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+ changePasswordRequest: ChangePasswordRequest, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof changePassword>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof changePassword>>,
+          TError,
+          Awaited<ReturnType<typeof changePassword>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> }
+/**
+ * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * @summary Change your own password
+ */
+export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+ changePasswordRequest: ChangePasswordRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof changePassword>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof changePassword>>,
+          TError,
+          Awaited<ReturnType<typeof changePassword>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> }
+/**
+ * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * @summary Change your own password
+ */
+export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+ changePasswordRequest: ChangePasswordRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof changePassword>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> }
+/**
+ * Any role. A wrong current password is a 400 field error, because the session itself is still valid.
+ * @summary Change your own password
+ */
+export function useChangePassword<TData = Awaited<ReturnType<typeof changePassword>>, TError = BadRequestResponse | UnauthorizedResponse | TooManyRequestsResponse>(
+ changePasswordRequest: ChangePasswordRequest, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof changePassword>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> } {
+
+  const queryOptions = getChangePasswordQueryOptions(changePasswordRequest,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof changePassword>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

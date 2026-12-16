@@ -3,7 +3,8 @@
   Ships the demo bug as a new, harmless-looking PR on top of main (PL-20, SRS 19).
 .DESCRIPTION
   main is never rewritten. Each rehearsal moves forward: this script branches demo/ship-<timestamp> from main,
-  applies demo/tools/bug.patch (Dev 3: it reintroduces the connection leak in ProcessPaymentAsync), bumps the
+  brings back the leaking code in ProcessPaymentAsync when an earlier rehearsal's fix is in main (the reverse of
+  fixtures/inc-1042/repo/expected-fix.diff), turns the leak on by default (demo/tools/bug.patch), bumps the
   PaymentsApi version, opens "Refactor payment persistence", waits for payments-ci, squash-merges it and prints the
   payments-cd run URL. Sentinel's fix PR later fixes it, so main ends healthy each time.
   This pushes a branch and merges a PR on the real repo.
@@ -14,6 +15,7 @@
 #>
 param(
     [string]$Patch = 'demo/tools/bug.patch',
+    [string]$Fix = 'fixtures/inc-1042/repo/expected-fix.diff',
     [string]$Title = 'Refactor payment persistence',
     [switch]$NoMerge
 )
@@ -22,7 +24,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'lib/repo.ps1')
 $Repo = Get-SentinelRepo
 $patchPath = Join-Path $Root $Patch
-if (-not (Test-Path $patchPath)) { throw "$Patch not found. Dev 3 owns it (demo/tools); it must apply cleanly on current main." }
+if (-not (Test-Path $patchPath)) { throw "$Patch not found. It belongs in demo/tools and must apply cleanly on current main." }
 
 Push-Location $Root
 $startBranch = git branch --show-current
@@ -31,8 +33,16 @@ try {
     git fetch origin main --quiet
     $branch = "demo/ship-$(Get-Date -Format yyyyMMdd-HHmmss)"
     git switch --quiet --create $branch origin/main
-    git apply --index $patchPath
-    if ($LASTEXITCODE -ne 0) { throw "$Patch does not apply on origin/main" }
+    # The last rehearsal's fix removed the leaking code and left the switch on; undo whichever of the two is there.
+    git apply --quiet --reverse --check $Fix
+    if ($LASTEXITCODE -eq 0) { git apply --reverse --index $Fix }
+    git apply --quiet --reverse --check $patchPath
+    if ($LASTEXITCODE -ne 0) {
+        git apply --index $patchPath
+        if ($LASTEXITCODE -ne 0) { throw "$Patch does not apply on origin/main" }
+    }
+    git apply --quiet --check $Fix
+    if ($LASTEXITCODE -ne 0) { throw "ProcessPaymentAsync on origin/main no longer matches $Fix, so the bug cannot be reintroduced." }
     & (Join-Path $PSScriptRoot 'bump-payments-version.ps1')
     git add demo/PaymentsApi/version.txt
     $version = (Get-Content (Join-Path $Root 'demo/PaymentsApi/version.txt') -Raw).Trim()

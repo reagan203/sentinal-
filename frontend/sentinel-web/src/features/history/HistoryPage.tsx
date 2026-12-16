@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/react-query'
-import { lazy, Suspense, useId } from 'react'
+import { lazy, Suspense, useId, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useListIncidents } from '@/api/generated/incidents/incidents'
 import { IncidentState, Severity, type IncidentSummary } from '@/api/generated/model'
@@ -17,6 +17,7 @@ import {
   isFiltered,
   PAGE_SIZES,
   readHistoryQuery,
+  SEARCH_MAX,
   toListParams,
   writeHistoryQuery,
   type HistoryQuery,
@@ -35,17 +36,21 @@ const severityVariant: Record<Severity, 'critical' | 'degraded' | 'outline' | 's
 }
 
 /**
- * History (UI-10): every incident, filtered on the server by status and severity, paged, with the
- * incident report. The whole view lives in the URL query, so it can be bookmarked and shared.
+ * History (UI-10): every incident, searched and filtered on the server, paged, with the incident
+ * report. The whole view lives in the URL query, so it can be bookmarked and shared.
  */
 export default function HistoryPage() {
   const [params, setParams] = useSearchParams()
   const query = readHistoryQuery(params)
   const incidents = useListIncidents(toListParams(query), { query: { placeholderData: keepPreviousData } })
-  const ids = { status: useId(), severity: useId(), pageSize: useId() }
+  const ids = { q: useId(), status: useId(), severity: useId(), pageSize: useId() }
 
   // Any filter change starts again at page 1; the open report stays open.
   const update = (next: Partial<HistoryQuery>) => setParams(writeHistoryQuery({ ...query, page: 1, ...next }))
+  const search = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    update({ q: String(new FormData(event.currentTarget).get('q') ?? '').trim() || undefined })
+  }
   const reset = () => setParams(writeHistoryQuery({ report: query.report }))
   const reportCloseTo = `/history${withQuery(writeHistoryQuery({ ...query, report: undefined }))}`
 
@@ -59,8 +64,29 @@ export default function HistoryPage() {
             role="search"
             aria-label="Filter incidents"
             className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
-            onSubmit={(event) => event.preventDefault()}
+            onSubmit={search}
           >
+            <div className="flex flex-col gap-1">
+              <label htmlFor={ids.q} className="text-xs text-muted-foreground">
+                Search
+              </label>
+              <div className="flex gap-2">
+                {/* The URL owns the value; a new key makes Back, Reset and shared links show in the box. */}
+                <input
+                  key={query.q ?? ''}
+                  id={ids.q}
+                  name="q"
+                  type="search"
+                  maxLength={SEARCH_MAX}
+                  defaultValue={query.q ?? ''}
+                  placeholder="Key, title or service"
+                  className={`${selectClass} min-w-0 flex-1 sm:w-56`}
+                />
+                <Button type="submit" variant="outline">
+                  Search
+                </Button>
+              </div>
+            </div>
             <div className="flex flex-col gap-1">
               <label htmlFor={ids.status} className="text-xs text-muted-foreground">
                 Status

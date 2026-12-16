@@ -302,6 +302,27 @@ describe('approve', () => {
     expect(remediationReads).toBeGreaterThan(1)
   })
 
+  it('keeps both buttons disabled and keeps reading until the worker has acted on the decision', async () => {
+    const calls = countApprovals()
+    let decided = false
+    server.use(
+      http.get(api('/remediations/:id'), () =>
+        HttpResponse.json({ ...remediation, status: decided ? 'PullRequestOpened' : 'Validated' }),
+      ),
+    )
+    await readyToDecide()
+    fireEvent.click(approveButton())
+    await screen.findByText('Approval recorded.')
+    // The API has answered, but the fix still reads Validated and the incident AwaitingApproval.
+    expect(approveButton()).toBeDisabled()
+    expect(rejectButton()).toBeDisabled()
+    fireEvent.click(approveButton())
+    expect(calls).toHaveLength(1)
+
+    decided = true
+    expect(await screen.findByText('Approved, pull request opened', undefined, { timeout: 6_000 })).toBeInTheDocument()
+  }, 15_000)
+
   it('explains a 409 and reloads the page data', async () => {
     countApprovals(() =>
       problem(409, 'Conflict', 'An approval already exists for this remediation.', {

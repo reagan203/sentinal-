@@ -56,7 +56,7 @@ public sealed class ReplayEndToEndTests
 
         var inc = h.Get(id);
         inc.Remediations.ShouldHaveSingleItem().Diff.ShouldBe(ReplayLlmProvider.ReplayPatch);
-        inc.Findings.ShouldContain(f => f.Kind == FindingKind.CodeLocation && f.Description.StartsWith("demo/PaymentsApi/src/Services/PaymentProcessor.cs:ProcessAsync"));
+        inc.Findings.ShouldContain(f => f.Kind == FindingKind.CodeLocation && f.Description.StartsWith("demo/PaymentsApi/src/Services/PaymentProcessor.cs:ProcessPaymentAsync"));
         inc.Findings.ShouldContain(f => f.Kind == FindingKind.Hypothesis);
         inc.Evidence.ShouldContain(e => e.Type == EvidenceType.Metric);
         inc.Evidence.ShouldContain(e => e.Type == EvidenceType.Commit);

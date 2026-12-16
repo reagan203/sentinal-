@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { delay, http, HttpResponse } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { Evidence } from '@/api/generated/model'
+import { AuthProvider } from '@/auth/AuthProvider'
 import { buildTimeline, evidence, findings, IDS, incidentDetail, remediation } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
@@ -39,11 +40,13 @@ function page(createStream?: CreateStream, path = '/incidents/INC-1042') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return (
     <QueryClientProvider client={queryClient}>
+      <AuthProvider>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/incidents/:incidentId" element={<InvestigationPage createStream={createStream} />} />
         </Routes>
       </MemoryRouter>
+      </AuthProvider>
     </QueryClientProvider>
   )
 }

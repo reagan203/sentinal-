@@ -100,12 +100,12 @@ describe('sign-up page', () => {
     expect(screen.getByLabelText('Confirm password')).toHaveValue('')
   })
 
-  it('explains that sign-up is not available when the server has no such endpoint', async () => {
+  it('explains that sign-up is turned off when the server says 403', async () => {
     server.use(
       http.post(api('/auth/register'), () =>
         HttpResponse.json(
-          { type: 'about:blank', title: 'Not Found', status: 404 },
-          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+          { type: 'about:blank', title: 'Forbidden', status: 403, detail: 'Sign-up is turned off on this server. Ask an Approver for an account.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
         ),
       ),
     )
@@ -114,7 +114,7 @@ describe('sign-up page', () => {
     fillForm()
     submit()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-up is not available on this server yet.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-up is turned off on this server. Ask an Approver for an account.')
     expect(path()).toBe('/signup')
   })
 

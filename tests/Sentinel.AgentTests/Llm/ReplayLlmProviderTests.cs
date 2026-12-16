@@ -82,6 +82,20 @@ public sealed class ReplayLlmProviderTests
     }
 
     [Fact]
+    [Trait("Id", "AI-T05d")]
+    public void ReplayPatch_MatchesTheFixtureFix()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "fixtures", "inc-1042")))
+        {
+            dir = dir.Parent;
+        }
+
+        var expected = File.ReadAllText(Path.Combine(dir.ShouldNotBeNull().FullName, "fixtures", "inc-1042", "repo", "expected-fix.diff"));
+        ReplayLlmProvider.ReplayPatch.ShouldBe(expected.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
     [Trait("Id", "AI-T06")]
     public async Task CompleteAsync_InvestigationResponse_IsValidJson()
     {

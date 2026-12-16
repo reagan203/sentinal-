@@ -112,7 +112,9 @@ services:
     # and no API address is baked into the bundle.
     image: sentinel-web:${SENTINEL_WEB_TAG:-local}
     build:
-      context: ../frontend/sentinel-web
+      # The repo root: the source imports the shared fixtures (see the Dockerfile).
+      context: ..
+      dockerfile: frontend/sentinel-web/Dockerfile
     environment:
       SENTINEL_API_UPSTREAM: ${SENTINEL_API_UPSTREAM:-http://sentinel-api:8080}
     ports:
@@ -123,7 +125,8 @@ services:
       timeout: 3s
       retries: 6
     read_only: true
-    tmpfs: [/tmp, /etc/nginx/conf.d]
+    # nginx runs as uid 101 and writes its config from a template at start, so it must own that directory.
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101,mode=0755"]
     depends_on:
       sentinel-api:
         condition: service_healthy

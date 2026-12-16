@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Sentinel.Contracts;
 using Sentinel.Domain;
+using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Fakes;
 
 namespace Sentinel.Infrastructure.Persistence.Queries;
@@ -12,6 +13,10 @@ namespace Sentinel.Infrastructure.Persistence.Queries;
 public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext> contexts, ITelemetryQuery telemetry, IClock clock)
 {
     private static readonly TimeSpan HealthWindow = TimeSpan.FromSeconds(60);
+
+    // FR-18: the bar a service must clear to count as recovered.
+    private const double HealthyErrorRate = 0.01;
+    private const double HealthyPoolPct = 70;
 
     /// <summary>True when the telemetry adapter replays the fixture instead of reading Prometheus.</summary>
     public bool Simulated => telemetry is FixtureTelemetryQuery;
@@ -31,7 +36,7 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
         var p95 = await LatestAsync(name, MetricNames.P95LatencyMs, from, to, environment, ct);
         var pool = await LatestAsync(name, MetricNames.PoolUsagePct, from, to, environment, ct);
         var rate = await LatestAsync(name, MetricNames.RequestRate, from, to, environment, ct);
-        return new(serviceId, environment, errorRate, p95, pool, rate, Classify(errorRate, p95, pool), Simulated, to);
+        return new(serviceId, environment, errorRate, p95, pool, rate, Classify(errorRate, p95, pool, await RulesAsync(serviceId, ct)), Simulated, to);
     }
 
     public async Task<MetricSeriesDto> SeriesAsync(Guid serviceId, string metric, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
@@ -44,17 +49,31 @@ public sealed class ServiceTelemetryQueries(IDbContextFactory<SentinelDbContext>
     }
 
     /// <summary>
-    /// Critical when a detection rule would fire (FR-05: error rate > 10%, p95 > 2 s, pool > 90%); Healthy when the
-    /// recovery bar of FR-18 holds (error rate &lt; 1%, pool &lt; 70%, p95 within 2 s); Degraded in between.
+    /// Critical when one of the service's enabled detection rules would fire (FR-05); Healthy when the recovery bar of
+    /// FR-18 holds (error rate &lt; 1%, pool &lt; 70%); Degraded in between.
     /// </summary>
-    public static HealthStatus Classify(double errorRate, double p95Ms, double poolPct)
+    public static HealthStatus Classify(double errorRate, double p95Ms, double poolPct, IEnumerable<DetectionRule> rules)
     {
-        if (errorRate > 0.10 || p95Ms > 2000 || poolPct > 90)
+        var firing = rules.Where(r => r.Enabled).Any(r => r.Kind switch
+        {
+            DetectionRuleKind.ErrorRate => errorRate > r.Threshold,
+            DetectionRuleKind.LatencyP95 => p95Ms > r.Threshold,
+            // The rule holds a ratio, the metric a percentage (the detector accepts either, so this does too).
+            DetectionRuleKind.PoolUsage => poolPct > (r.Threshold <= 1 ? r.Threshold * 100 : r.Threshold),
+            _ => false,
+        });
+        if (firing)
         {
             return HealthStatus.Critical;
         }
 
-        return errorRate < 0.01 && poolPct < 70 ? HealthStatus.Healthy : HealthStatus.Degraded;
+        return errorRate < HealthyErrorRate && poolPct < HealthyPoolPct ? HealthStatus.Healthy : HealthStatus.Degraded;
+    }
+
+    private async Task<List<DetectionRule>> RulesAsync(Guid serviceId, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.DetectionRules.AsNoTracking().Where(r => r.ServiceId == serviceId && r.Enabled).ToListAsync(ct);
     }
 
     private async Task<double> LatestAsync(string service, string metric, DateTimeOffset from, DateTimeOffset to, string environment, CancellationToken ct)

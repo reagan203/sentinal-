@@ -1,8 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import { register } from '@/api/generated/auth/auth'
+import { registerRequestPasswordMin as MIN_PASSWORD_LENGTH, type RegisterRequest } from '@/api/generated/model'
 import { ApiError, ResponseValidationError } from '@/api/http'
-import { MIN_PASSWORD_LENGTH, register, type RegisterRequest } from '@/api/register'
 import { useAuth } from '@/auth/auth-context'
 import { returnPath } from '@/auth/return-path'
 import { Button } from '@/components/ui/button'
@@ -48,9 +49,9 @@ function serverFieldErrors(error: ApiError): FieldErrors {
 function formMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.isConflict) return 'An account with this email already exists. Sign in instead.'
-    // The endpoint is not in the contract yet (src/api/register.ts); a server without it says 404.
-    if (error.isNotFound || error.status === 405) {
-      return 'Sign-up is not available on this server yet. Ask an administrator for an account.'
+    // The server can turn sign-up off (Sentinel:Auth:RegistrationEnabled); its detail says who to ask.
+    if (error.isForbidden) {
+      return error.problem?.detail ?? 'Sign-up is turned off on this server. Ask an Approver for an account.'
     }
     if (error.isRateLimited) return 'Too many attempts. Wait a minute and try again.'
     if (error.status === 400) return error.problem?.detail ?? 'Check the highlighted fields.'

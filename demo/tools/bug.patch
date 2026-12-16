@@ -1,0 +1,12 @@
+diff --git a/demo/PaymentsApi/src/Demo/LeakSwitch.cs b/demo/PaymentsApi/src/Demo/LeakSwitch.cs
+--- a/demo/PaymentsApi/src/Demo/LeakSwitch.cs
++++ b/demo/PaymentsApi/src/Demo/LeakSwitch.cs
+@@ -18,7 +18,7 @@
+     public const double DefaultRate = 0.05;
+
+     /// <summary>Used when <see cref="EnabledKey"/> is not set. demo/tools/bug.patch turns it on for a rehearsal.</summary>
+-    public const bool DefaultEnabled = false;
++    public const bool DefaultEnabled = true;
+
+     private readonly Lock _gate = new();
+     private bool _enabled;

@@ -14,6 +14,9 @@ public sealed class LeakSwitch
     public const string RateKey = "PAYMENTS_LEAK_RATE";
     public const double DefaultRate = 0.05;
 
+    /// <summary>Used when <see cref="EnabledKey"/> is not set. demo/tools/bug.patch turns it on for a rehearsal.</summary>
+    public const bool DefaultEnabled = false;
+
     private readonly Lock _gate = new();
     private bool _enabled;
     private double _rate;
@@ -36,7 +39,7 @@ public sealed class LeakSwitch
     public static LeakSwitch FromConfiguration(IConfiguration configuration)
     {
         var enabledText = configuration[EnabledKey];
-        var enabled = false;
+        var enabled = DefaultEnabled;
         if (!string.IsNullOrWhiteSpace(enabledText) && !bool.TryParse(enabledText, out enabled))
         {
             throw new InvalidOperationException($"{EnabledKey} must be true or false.");

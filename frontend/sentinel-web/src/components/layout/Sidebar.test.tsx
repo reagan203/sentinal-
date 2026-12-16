@@ -144,6 +144,25 @@ describe('Account menu', () => {
     expect(menu).toHaveTextContent('Read-only access')
   })
 
+  it('links an Approver to Users and everyone to Change password', async () => {
+    renderSidebar(approver)
+    openAccountMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Users' })).toHaveAttribute('href', '/users')
+    expect(screen.getByRole('menuitem', { name: 'Change password' })).toHaveAttribute('href', '/account/password')
+  })
+
+  it('does not offer Users to a Viewer', async () => {
+    renderSidebar(viewer)
+    openAccountMenu()
+    expect(await screen.findByRole('menuitem', { name: 'Change password' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Users' })).not.toBeInTheDocument()
+  })
+
+  it('links Investigation to the latest incident, not a fixed one', () => {
+    renderSidebar()
+    expect(screen.getByRole('link', { name: 'Investigation' })).toHaveAttribute('href', '/incidents')
+  })
+
   it('switches dark mode and palette without closing', async () => {
     renderSidebar()
     openAccountMenu()

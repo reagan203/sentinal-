@@ -7,16 +7,22 @@ namespace Sentinel.Agents.Llm;
 
 public sealed class ReplayLlmProvider : ILlmProvider
 {
+    /// <summary>The same change as fixtures/inc-1042/repo/expected-fix.diff, so it applies to the real PaymentsApi.</summary>
     public const string ReplayPatch =
+        "diff --git a/demo/PaymentsApi/src/Services/PaymentProcessor.cs b/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n" +
         "--- a/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n" +
         "+++ b/demo/PaymentsApi/src/Services/PaymentProcessor.cs\n" +
-        "@@ -40,5 +40,5 @@ public class PaymentProcessor\n" +
-        "     public async Task<PaymentResult> ProcessAsync(PaymentRequest request, CancellationToken ct)\n" +
+        "@@ -9,9 +9,7 @@\n" +
+        " \n" +
+        "     public async Task<PaymentResult> ProcessPaymentAsync(PaymentRequest req, CancellationToken ct)\n" +
         "     {\n" +
-        "-        var conn = new NpgsqlConnection(_connectionString);\n" +
-        "+        await using var conn = new NpgsqlConnection(_connectionString);\n" +
-        "         await conn.OpenAsync(ct);\n" +
-        "         await using var cmd = conn.CreateCommand();\n";
+        "-        var conn = await _dataSource.OpenConnectionAsync(ct);\n" +
+        "-        // Connections are returned to the pool by SaveAsync when the leak flag is off.\n" +
+        "-        if (!_flags.LeakConnections) await using (conn) { return await SaveAsync(conn, req, ct); }\n" +
+        "+        await using var conn = await _dataSource.OpenConnectionAsync(ct);\n" +
+        "         return await SaveAsync(conn, req, ct);\n" +
+        "     }\n" +
+        " \n";
 
     private readonly FrozenDictionary<string, LlmResponse> _agtResponses;
     private readonly string _llmModel;
@@ -53,10 +59,10 @@ public sealed class ReplayLlmProvider : ILlmProvider
         [AgentNames.Diagnosis] = Recording(560, 220, new
         {
             succeeded = true,
-            summary = "Most likely an NpgsqlConnection that is never disposed in PaymentProcessor.ProcessAsync, exhausting the pool under load.",
+            summary = "Most likely an NpgsqlConnection that is never disposed in PaymentProcessor.ProcessPaymentAsync, exhausting the pool under load.",
             hypotheses = new object[]
             {
-                new { description = "Connection leak in PaymentProcessor.ProcessAsync", confidence = 0.92, disproof = "Pool usage stays high after a restart with no code change" },
+                new { description = "Connection leak in PaymentProcessor.ProcessPaymentAsync", confidence = 0.92, disproof = "Pool usage stays high after a restart with no code change" },
                 new { description = "Max pool size too low for the traffic volume", confidence = 0.35, disproof = "Pool exhausts even with no connection leaks" },
             },
             next_actions = new[] { "analyze_code" },
@@ -64,20 +70,20 @@ public sealed class ReplayLlmProvider : ILlmProvider
         [AgentNames.CodeAnalysis] = Recording(780, 260, new
         {
             succeeded = true,
-            summary = "Commit 9c41e2d dropped 'await using' on the NpgsqlConnection in PaymentProcessor.ProcessAsync.",
+            summary = "Commit 9c41e2d dropped 'await using' on the NpgsqlConnection in PaymentProcessor.ProcessPaymentAsync.",
             file = "demo/PaymentsApi/src/Services/PaymentProcessor.cs",
-            method = "ProcessAsync",
-            line_start = 40,
-            line_end = 44,
+            method = "ProcessPaymentAsync",
+            line_start = 10,
+            line_end = 15,
             introducing_commit = "9c41e2d",
-            root_cause_description = "The connection opened in ProcessAsync is never disposed, so every request leaks one pooled connection until the pool is exhausted.",
+            root_cause_description = "The connection opened in ProcessPaymentAsync is never disposed, so every request leaks one pooled connection until the pool is exhausted.",
             confidence = 0.9,
             next_actions = new[] { "remediate" },
         }),
         [AgentNames.Remediation] = Recording(640, 340, new
         {
             succeeded = true,
-            summary = "Dispose the NpgsqlConnection in PaymentProcessor.ProcessAsync with 'await using'.",
+            summary = "Dispose the NpgsqlConnection in PaymentProcessor.ProcessPaymentAsync with 'await using'.",
             diff = ReplayPatch,
             explanation = "The NpgsqlConnection was opened but never disposed, exhausting the pool. 'await using' returns it to the pool on every code path.",
             risks = "Minimal: only the connection lifetime changes. Existing tests cover the happy path.",
