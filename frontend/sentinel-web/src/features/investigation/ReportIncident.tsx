@@ -36,7 +36,7 @@ export default function ReportIncident({ services }: { services: readonly Servic
   const report = useMutation({
     mutationFn: (request: CreateIncidentRequest) => createIncident(request),
     onSuccess: (incident) => {
-      void invalidatePaths(queryClient, 'overview', '/incidents')
+      void invalidatePaths(queryClient, '/incidents')
       setOpen(false)
       void navigate(`/incidents/${incident.key}`)
     },

@@ -47,9 +47,9 @@ describe('environments', () => {
 describe('invalidatePaths', () => {
   it('marks only the queries below the given paths as out of date', async () => {
     const client = new QueryClient()
-    const keys = [['/incidents'], ['/incidents/1/findings', { page: 1 }], ['/services/1/health'], ['overview', 'incidents'], [42]]
+    const keys = [['/incidents'], ['/incidents/1/findings', { page: 1 }], ['/services/1/health'], ['/incidents/overview'], [42]]
     for (const key of keys) client.setQueryData(key, 'cached')
-    await invalidatePaths(client, '/incidents', 'overview')
+    await invalidatePaths(client, '/incidents')
     expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, false, true, false])
   })
 })

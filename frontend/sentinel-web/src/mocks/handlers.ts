@@ -33,6 +33,7 @@ import {
   agentRuns,
   allUsers,
   buildHealth,
+  buildIncidentOverview,
   buildMetricSeries,
   deploymentById,
   deployments,
@@ -435,6 +436,10 @@ export const handlers = [
     return HttpResponse.json(body)
   }),
 
+  // Before /incidents/:id, which would match it too.
+  http.get(api('/incidents/overview'), () =>
+    HttpResponse.json(buildIncidentOverview([{ ...incidentSummary, state: currentState() }])),
+  ),
   http.get(api('/incidents/:id'), ({ params }) => {
     if (!matchesIncident(String(params.id))) return notFound(`Incident '${params.id}'`)
     return HttpResponse.json({ ...incidentDetail, state: currentState() })

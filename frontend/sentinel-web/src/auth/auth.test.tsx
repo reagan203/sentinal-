@@ -282,7 +282,7 @@ describe('logout and session expiry', () => {
 
   it('ends the session when the API answers 401 to a signed-in request', async () => {
     seedSession(viewer)
-    server.use(http.get(api('/incidents'), () => problem(401, 'Unauthorized', 'Token expired.')))
+    server.use(http.get(api('/incidents/overview'), () => problem(401, 'Unauthorized', 'Token expired.')))
     renderApp('/overview')
 
     // The page has status regions of its own (loading, live updates), so find the notice by its text.

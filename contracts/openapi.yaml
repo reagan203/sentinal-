@@ -755,6 +755,22 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /incidents/overview:
+    get:
+      operationId: "getIncidentOverview"
+      tags:
+        - "incidents"
+      summary: "Incident counts and the newest incidents"
+      description: "How many incidents are in each state, by severity, and the five newest. One small answer however many incidents there are."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentOverview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /incidents/{id}:
     get:
       operationId: "getIncident"
@@ -2396,6 +2412,52 @@ components:
         state: "Diagnosing"
         startedAt: "2026-11-28T14:31:05Z"
         resolvedAt: null
+    IncidentCount:
+      type: "object"
+      required:
+        - "state"
+        - "severity"
+        - "count"
+      properties:
+        state:
+          $ref: "#/components/schemas/IncidentState"
+        severity:
+          $ref: "#/components/schemas/Severity"
+        count:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+    IncidentOverview:
+      type: "object"
+      required:
+        - "counts"
+        - "recent"
+      properties:
+        counts:
+          type: "array"
+          description: "Only combinations that have an incident."
+          items:
+            $ref: "#/components/schemas/IncidentCount"
+        recent:
+          type: "array"
+          description: "The newest incidents, newest first."
+          items:
+            $ref: "#/components/schemas/IncidentSummary"
+      example:
+        counts:
+          - state: "Diagnosing"
+            severity: "Critical"
+            count: 1
+        recent:
+          - id: "7b1e3c0a-4d2f-4a8e-9b61-2f0c8d1e1042"
+            key: "INC-1042"
+            serviceId: "5e6d0a2b-0000-4000-8000-000000000101"
+            serviceName: "payments-api"
+            title: "payments-api error rate 42.8% in production"
+            severity: "Critical"
+            state: "Diagnosing"
+            startedAt: "2026-11-28T14:31:05Z"
+            resolvedAt: null
     IncidentDetail:
       type: "object"
       required:

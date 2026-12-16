@@ -101,6 +101,60 @@ public sealed class ReadApiTests(PostgresFixture postgres)
         }
     }
 
+    [Fact]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task IncidentOverview_MoreIncidentsThanOnePage_CountsThemAllAndListsTheNewest()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cs = await SeededDatabaseAsync(ct);
+        await using (var db = PostgresFixture.CreateContext(cs))
+        {
+            for (var i = 0; i < 130; i++)
+            {
+                db.Incidents.Add(new Incident
+                {
+                    Id = Guid.NewGuid(), Key = $"INC-{2000 + i}", ServiceId = DemoSeeder.ServiceId, Title = $"incident {i}",
+                    Severity = i % 5 == 0 ? Severity.Critical : Severity.Medium,
+                    State = i % 2 == 0 ? IncidentState.Resolved : IncidentState.Investigating,
+                    Fingerprint = "payments-api:ErrorRate", StartedAt = T0.AddMinutes(i),
+                });
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using var api = new SentinelApiFactory(cs);
+        using var http = api.CreateClientAs(UserRole.Viewer);
+
+        var overview = await GetJson(http, "/api/v1/incidents/overview", ct);
+
+        overview.GetProperty("counts").EnumerateArray()
+            .Select(c => (c.GetProperty("state").GetString(), c.GetProperty("severity").GetString(), c.GetProperty("count").GetInt64()))
+            .ShouldBe([("Investigating", "Medium", 52), ("Investigating", "Critical", 13), ("Resolved", "Medium", 52), ("Resolved", "Critical", 13)]);
+        var recent = overview.GetProperty("recent").EnumerateArray().ToList();
+        recent.Select(i => i.GetProperty("key").GetString()).ShouldBe(["INC-2129", "INC-2128", "INC-2127", "INC-2126", "INC-2125"]);
+        recent[0].GetProperty("serviceName").GetString().ShouldBe("payments-api");
+    }
+
+    [Fact]
+    [Trait("Id", "PL-24")]
+    [Trait("Category", "Integration")]
+    public async Task IncidentOverview_NoIncidentsOrNotSignedIn_EmptyOr401()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = new SentinelApiFactory(await SeededDatabaseAsync(ct));
+        using var viewer = api.CreateClientAs(UserRole.Viewer);
+        using var anonymous = api.CreateClient();
+
+        var overview = await GetJson(viewer, "/api/v1/incidents/overview", ct);
+        using var refused = await anonymous.GetAsync("/api/v1/incidents/overview", ct);
+
+        overview.GetProperty("counts").GetArrayLength().ShouldBe(0);
+        overview.GetProperty("recent").GetArrayLength().ShouldBe(0);
+        refused.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
     [Theory]
     [Trait("Id", "PL-22")]
     [Trait("Category", "Integration")]

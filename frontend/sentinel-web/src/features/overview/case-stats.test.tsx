@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { IncidentSummary } from '@/api/generated/model'
+import { buildIncidentOverview } from '@/mocks/fixtures'
 import { statusGroups } from '@/lib/incident-state'
 import { readHistoryQuery } from '../history/history-query'
 import { CaseLists, CaseStats } from './IncidentOverview'
@@ -21,11 +22,13 @@ function incident(overrides: Partial<IncidentSummary>): IncidentSummary {
   } as IncidentSummary
 }
 
+const countsOf = (...incidents: IncidentSummary[]) => buildIncidentOverview(incidents).counts
+
 describe('CaseStats', () => {
   it('opens History filtered to exactly the cases a tile counts', () => {
     render(
       <MemoryRouter>
-        <CaseStats incidents={[incident({ severity: 'Critical' })]} />
+        <CaseStats counts={countsOf(incident({ severity: 'Critical' }))} />
       </MemoryRouter>,
     )
     const query = (name: string) =>
@@ -39,7 +42,7 @@ describe('CaseStats', () => {
   it('UI-T31: each status row opens History filtered to that status', () => {
     render(
       <MemoryRouter>
-        <CaseLists incidents={[incident({ state: 'Resolved' }), incident({ state: 'AwaitingApproval' })]} />
+        <CaseLists overview={buildIncidentOverview([incident({ state: 'Resolved' }), incident({ state: 'AwaitingApproval' })])} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('link', { name: 'Open resolved cases' })).toHaveAttribute('href', '/history?status=Resolved')
@@ -52,7 +55,7 @@ describe('CaseStats', () => {
   it('puts the siren on the Critical active tile only while something is critical', () => {
     const { unmount } = render(
       <MemoryRouter>
-        <CaseStats incidents={[incident({ severity: 'Critical' })]} />
+        <CaseStats counts={countsOf(incident({ severity: 'Critical' }))} />
       </MemoryRouter>,
     )
     const tile = () => screen.getByText('Critical active', { selector: 'dt' }).closest('[data-tone]')
@@ -61,7 +64,7 @@ describe('CaseStats', () => {
 
     render(
       <MemoryRouter>
-        <CaseStats incidents={[incident({})]} />
+        <CaseStats counts={countsOf(incident({}))} />
       </MemoryRouter>,
     )
     expect(tile()).not.toHaveClass('siren')

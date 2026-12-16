@@ -38,7 +38,7 @@ one more subclass, so the same test bodies prove both behave identically.
 | CT-10 | EventPublisherContract | per-incident gap-free sequence; 50 parallel; 16 KB cap |
 | CT-11, CT-12 | DevTwoContracts | replayed answers are the same every time; starting an investigation twice starts it once |
 | CT-13 | DeploymentVerifierContract | Pending until the 60 s window elapses |
-| CT-14 | OpenApiRouteTests | 51 routes in the spec (live diff in PL-05) |
+| CT-14 | OpenApiRouteTests | 52 routes in the spec (live diff in PL-05) |
 
 ```powershell
 dotnet test --filter Category=Contract

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Sentinel.Domain;
+using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Remediations;
 
 namespace Sentinel.Infrastructure.Persistence.Queries;
@@ -12,6 +13,33 @@ public sealed record IncidentFilter(IReadOnlyCollection<IncidentState> States, S
 /// <summary>Read side of incidents and remediations (PL-05). Incident routes accept the uuid or the key (INC-1042).</summary>
 public sealed class IncidentQueries(IDbContextFactory<SentinelDbContext> contexts)
 {
+    /// <summary>The newest incidents in the overview.</summary>
+    public const int RecentIncidents = 5;
+
+    /// <summary>Counted by the database, so it costs the same to send for ten incidents and for a hundred thousand.</summary>
+    public async Task<IncidentOverviewDto> OverviewAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        {
+            // One snapshot for both reads: an incident is never in the list but missing from the counts.
+            await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+            var counts = await db.Incidents.AsNoTracking()
+                .GroupBy(i => new { i.State, i.Severity })
+                .Select(g => new { g.Key.State, g.Key.Severity, Count = g.LongCount() })
+                .ToListAsync(token);
+            var recent = await Summaries(db, db.Incidents.AsNoTracking()
+                .OrderByDescending(i => i.StartedAt).ThenByDescending(i => i.Key).Take(RecentIncidents)).ToListAsync(token);
+            return new IncidentOverviewDto(
+                [.. counts.OrderBy(c => c.State).ThenBy(c => c.Severity).Select(c => new IncidentCountDto(c.State, c.Severity, c.Count))],
+                recent);
+        }, ct);
+    }
+
+    private static IQueryable<IncidentSummaryDto> Summaries(SentinelDbContext db, IQueryable<Incident> incidents) =>
+        incidents.Join(db.Services, i => i.ServiceId, sv => sv.Id, (i, sv) =>
+            new IncidentSummaryDto(i.Id, i.Key, i.ServiceId, sv.Name, i.Title, i.Severity, i.State, i.StartedAt, i.ResolvedAt));
+
     public async Task<Paged<IncidentSummaryDto>> ListAsync(IncidentFilter filter, int page, int pageSize, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
@@ -41,12 +69,9 @@ public sealed class IncidentQueries(IDbContextFactory<SentinelDbContext> context
         }
 
         var total = await query.LongCountAsync(ct);
-        var items = await query
+        var items = await Summaries(db, query
             .OrderByDescending(i => i.StartedAt).ThenByDescending(i => i.Key)
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Join(db.Services, i => i.ServiceId, sv => sv.Id, (i, sv) =>
-                new IncidentSummaryDto(i.Id, i.Key, i.ServiceId, sv.Name, i.Title, i.Severity, i.State, i.StartedAt, i.ResolvedAt))
-            .ToListAsync(ct);
+            .Skip((page - 1) * pageSize).Take(pageSize)).ToListAsync(ct);
         return new(items, page, pageSize, total);
     }
 

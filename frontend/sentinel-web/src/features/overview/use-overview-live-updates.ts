@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { IncidentSummary } from '@/api/generated/model'
+import { getGetIncidentOverviewQueryKey } from '@/api/generated/incidents/incidents'
+import type { IncidentOverview } from '@/api/generated/model'
 import {
   createAppIncidentStream,
   type CreateStream,
@@ -9,11 +10,13 @@ import {
 import type { ConnectionState, IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
 import { invalidatePaths } from '@/lib/query-paths'
 import { REFRESH_MS } from '@/lib/refresh'
-import { allIncidentsQueryKey, applyIncidentEvent } from './incident-summary'
+import { applyIncidentEvent } from './incident-summary'
+
+const overviewKey = getGetIncidentOverviewQueryKey()
 
 /**
- * Keeps the cached incident list current from the hub's overview group, or by polling when there
- * is no stream. Set `enabled` once the list has loaded, so there is a list to apply events to.
+ * Keeps the cached incident overview current from the hub's overview group, or by polling when there
+ * is no stream. Set `enabled` once it has loaded, so there is something to apply events to.
  * Pass a stable `createStream`; a new function reconnects.
  */
 export function useOverviewLiveUpdates(
@@ -30,7 +33,7 @@ export function useOverviewLiveUpdates(
     let pollTimer: ReturnType<typeof setInterval> | undefined
     const unsubscribers: Unsubscribe[] = []
 
-    const refetch = () => void queryClient.invalidateQueries({ queryKey: allIncidentsQueryKey })
+    const refetch = () => void queryClient.invalidateQueries({ queryKey: overviewKey })
     // The overview group carries incident events only, so after a drop the service and environment
     // panels are re-read too: their health may have changed while no events could arrive.
     const refetchAll = () => {
@@ -49,11 +52,11 @@ export function useOverviewLiveUpdates(
       poll()
     }
     const apply = (event: Parameters<typeof applyIncidentEvent>[1]) => {
-      const current = queryClient.getQueryData<IncidentSummary[]>(allIncidentsQueryKey)
+      const current = queryClient.getQueryData<IncidentOverview>(overviewKey)
       const next = current ? applyIncidentEvent(current, event) : null
-      if (next) queryClient.setQueryData(allIncidentsQueryKey, next)
-      // Refetch for an unknown incident, or when a response already on its way may predate this event.
-      if (!next || queryClient.isFetching({ queryKey: allIncidentsQueryKey }) > 0) refetch()
+      if (next) queryClient.setQueryData(overviewKey, next)
+      // Refetch for an incident that is not in the overview, or when a response already on its way may predate this event.
+      if (!next || queryClient.isFetching({ queryKey: overviewKey }) > 0) refetch()
     }
 
     // The stream's last reported state, and whether this screen has been live at all.
@@ -101,7 +104,7 @@ export function useOverviewLiveUpdates(
           everLive = true
           setStatus('live')
         }
-        // Covers anything that happened between loading the list and joining the group.
+        // Covers anything that happened between loading the overview and joining the group.
         refetch()
       } catch {
         if (!cancelled) startPolling()

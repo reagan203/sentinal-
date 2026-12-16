@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { AuthProvider } from '@/auth/AuthProvider'
 import { SESSION_STORAGE_KEY, sessionStore } from '@/auth/session-store'
 import type { IncidentState, IncidentSummary } from '@/api/generated/model'
-import { approver, buildHealth, buildMetricSeries, detectionRules, incidentSummary, loginResponseFor } from '@/mocks/fixtures'
+import { approver, buildHealth, buildIncidentOverview, buildMetricSeries, detectionRules, incidentSummary, loginResponseFor } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { IncidentEventEnvelope } from '@/realtime/events.schema'
 import { REFRESH_MS } from '@/lib/refresh'
@@ -30,22 +30,13 @@ function incident(n: number, state: IncidentState, severity: IncidentSummary['se
   }
 }
 
-/** Serves a list that tests can change, honouring page and pageSize, and counts the requests. */
+/** Serves the overview of incidents that tests can change, and counts the requests. */
 function serveIncidents(items: IncidentSummary[]) {
   const source = { items, requests: 0 }
   server.use(
-    http.get(api('/incidents'), ({ request }) => {
+    http.get(api('/incidents/overview'), () => {
       source.requests += 1
-      const params = new URL(request.url).searchParams
-      const page = Number(params.get('page'))
-      const pageSize = Number(params.get('pageSize'))
-      const start = (page - 1) * pageSize
-      return HttpResponse.json({
-        items: source.items.slice(start, start + pageSize),
-        page,
-        pageSize,
-        total: source.items.length,
-      })
+      return HttpResponse.json(buildIncidentOverview(source.items))
     }),
   )
   return source
@@ -212,10 +203,22 @@ describe('incident counts', () => {
     expect(tile('Resolved or closed')).toHaveTextContent(/^2$/)
   })
 
-  it('count every page, not just the first 100 incidents', async () => {
-    serveIncidents(Array.from({ length: 230 }, (_, i) => incident(i + 1, 'Investigating')))
-    renderPage()
-    expect(await breakdown()).toEqual(['Investigating230'])
+  it('PL-24: counts thousands of incidents from one request, and lists the newest five', async () => {
+    const source = serveIncidents(Array.from({ length: 2300 }, (_, i) => incident(i + 1, 'Investigating')))
+    let listReads = 0
+    server.use(
+      http.get(api('/incidents'), () => {
+        listReads += 1
+        return new HttpResponse(null, { status: 500 })
+      }),
+    )
+    const neverConnects = controllableStream()
+    neverConnects.stream.start.mockReturnValue(new Promise(() => undefined))
+    renderPage(() => neverConnects.stream)
+    expect(await breakdown()).toEqual(['Investigating2300'])
+    expect(within(screen.getByRole('list', { name: 'Recent cases' })).getAllByRole('listitem')).toHaveLength(5)
+    expect(source.requests).toBe(1)
+    expect(listReads).toBe(0)
   })
 })
 
@@ -278,7 +281,7 @@ describe('loading, empty and error states', () => {
       await delay('infinite')
       return HttpResponse.json([])
     }
-    server.use(http.get(api('/incidents'), forever), http.get(api('/environments'), forever))
+    server.use(http.get(api('/incidents/overview'), forever), http.get(api('/environments'), forever))
     renderPage()
     expect(screen.getByText('Loading incidents…')).toBeInTheDocument()
     expect(screen.getByText('Loading services…')).toBeInTheDocument()
@@ -304,7 +307,7 @@ describe('loading, empty and error states', () => {
   })
 
   it('shows an error for one section, keeps the others, and recovers on retry', async () => {
-    server.use(http.get(api('/incidents'), () => new HttpResponse(null, { status: 503 }), { once: true }))
+    server.use(http.get(api('/incidents/overview'), () => new HttpResponse(null, { status: 503 }), { once: true }))
     renderPage()
     const alert = await screen.findByText('Could not load incidents.')
     expect(await screen.findByTestId('error-rate-series')).toBeInTheDocument()
@@ -359,6 +362,25 @@ describe('live updates', () => {
     await waitFor(async () => expect(await breakdown()).toEqual(['Awaiting approval1']))
     expect(tile('Awaiting approval')).toHaveTextContent(/^1$/)
     expect(source.requests).toBe(2)
+  })
+
+  it('PL-24: moves one incident between the counts and leaves the others alone', async () => {
+    const target = incident(1, 'Investigating')
+    const { emit, source } = await renderLive([target, incident(2, 'Investigating'), incident(3, 'Diagnosing', 'Critical')])
+    await emit('IncidentStateChanged', stateChanged(target, 'Diagnosing'))
+    await waitFor(async () => expect(await breakdown()).toEqual(['Diagnosing2', 'Investigating1']))
+    expect(tile('Active incidents')).toHaveTextContent(/^3$/)
+    expect(tile('Critical active')).toHaveTextContent(/^1$/)
+    expect(source.requests).toBe(2)
+  })
+
+  it('PL-24: reads the counts again when an incident outside the newest five changes', async () => {
+    const older = { ...incident(9, 'Investigating'), startedAt: '2026-11-01T00:00:00Z' }
+    const { emit, source } = await renderLive([...Array.from({ length: 5 }, (_, i) => incident(i + 1, 'Resolved')), older])
+    source.items = source.items.map((item) => (item.id === older.id ? { ...older, state: 'AwaitingApproval' } : item))
+    await emit('IncidentStateChanged', stateChanged(older, 'AwaitingApproval'))
+    await waitFor(async () => expect(await breakdown()).toEqual(['Resolved5', 'Awaiting approval1']))
+    expect(source.requests).toBe(3)
   })
 
   it('moves a resolved incident out of the active count', async () => {

@@ -1,7 +1,7 @@
 import { ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router'
 import { screens } from '@/lib/precinct'
-import { useQuery } from '@tanstack/react-query'
+import { useGetIncidentOverview } from '@/api/generated/incidents/incidents'
 import { useListEnvironments } from '@/api/generated/system/system'
 import { Card } from '@/components/ui/card'
 import PageHeader from '../../components/PageHeader'
@@ -10,7 +10,6 @@ import type { CreateStream } from '@/realtime/app-incident-stream'
 import { LiveIndicator } from '@/components/LiveStatus'
 import ReportIncident from '@/features/investigation/ReportIncident'
 import { servicesOf } from '@/lib/services'
-import { allIncidentsQueryKey, fetchAllIncidents } from './incident-summary'
 import { CaseLists, CaseStats } from './IncidentOverview'
 import ServiceOverview from './ServiceOverview'
 import { useOverviewLiveUpdates } from './use-overview-live-updates'
@@ -21,10 +20,7 @@ interface OverviewPageProps {
 }
 
 export default function OverviewPage({ createStream }: OverviewPageProps) {
-  const incidents = useQuery({
-    queryKey: allIncidentsQueryKey,
-    queryFn: ({ signal }) => fetchAllIncidents(signal),
-  })
+  const incidents = useGetIncidentOverview()
   const environments = useListEnvironments()
   const liveStatus = useOverviewLiveUpdates(incidents.data !== undefined, createStream)
 
@@ -45,8 +41,8 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
           <QueryPanel name="incidents" query={incidents}>
             {(data) => (
               <>
-                <CaseStats incidents={data} />
-                {data.length === 0 ? (
+                <CaseStats counts={data.counts} />
+                {data.counts.length === 0 ? (
                   <Card tone="none" className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
                     <ShieldCheck className="size-5 text-status-healthy" aria-hidden="true" />
                     All quiet on the beat. No incidents recorded yet.
@@ -81,10 +77,10 @@ export default function OverviewPage({ createStream }: OverviewPageProps) {
             }}
           </QueryPanel>
         </section>
-        {incidents.data && incidents.data.length > 0 ? (
+        {incidents.data && incidents.data.counts.length > 0 ? (
           <section aria-labelledby="overview-cases">
             <h2 id="overview-cases" className="sr-only">Cases</h2>
-            <CaseLists incidents={incidents.data} />
+            <CaseLists overview={incidents.data} />
           </section>
         ) : null}
       </div>

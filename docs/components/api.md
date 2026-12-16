@@ -1,7 +1,7 @@
 # API: reads (PL-05) and writes (PL-18)
 
 Owner: Dev 1. Code: `src/Sentinel.Api/Controllers`, `src/Sentinel.Api/Http`, `src/Sentinel.Infrastructure/Persistence/Queries`.
-Contract: `contracts/openapi.yaml` (51 routes). Requests: `docs/api/bruno` (open the folder in Bruno, pick the `dev` environment).
+Contract: `contracts/openapi.yaml` (52 routes). Requests: `docs/api/bruno` (open the folder in Bruno, pick the `dev` environment).
 
 ## Conventions
 
@@ -12,6 +12,8 @@ Contract: `contracts/openapi.yaml` (51 routes). Requests: `docs/api/bruno` (open
   leave the query layer.
 - Lists take `page` (>= 1, default 1) and `pageSize` (1..100, default 20) and return
   `{ items, page, pageSize, total }`. Incidents are newest first and filter on `status` (repeatable), `severity`, `serviceId` and `q`.
+- `GET /incidents/overview` returns how many incidents are in each state, by severity, and the five newest. The
+  database counts them, so the answer stays small however many incidents there are.
 - `GET /incidents/{id}/timeline?afterSequence=n` returns the stored events with sequence > n, in order: the reconnect
   gap fill for the SignalR client (see realtime.md).
 - `/services/{id}/health` and `/metrics` read through `ITelemetryQuery`. With the Fake adapter they replay the INC-1042

@@ -50,6 +50,12 @@ public sealed record EnvironmentStatusDto(Guid Id, Guid ServiceId, string Servic
 public sealed record IncidentSummaryDto(Guid Id, string Key, Guid ServiceId, string ServiceName, string Title, Severity Severity,
     IncidentState State, DateTimeOffset StartedAt, DateTimeOffset? ResolvedAt);
 
+/// <summary>How many incidents share a state and a severity.</summary>
+public sealed record IncidentCountDto(IncidentState State, Severity Severity, long Count);
+
+/// <summary>The Overview screen's incident figures: every count, and the newest incidents.</summary>
+public sealed record IncidentOverviewDto(IReadOnlyList<IncidentCountDto> Counts, IReadOnlyList<IncidentSummaryDto> Recent);
+
 public sealed record IncidentDetailDto(Guid Id, string Key, Guid ServiceId, string ServiceName, string Title, Severity Severity,
     IncidentState State, string Fingerprint, DateTimeOffset StartedAt, DateTimeOffset? ResolvedAt, int LastSequence, int WorkflowVersion,
     int EvidenceCount, int FindingCount);

@@ -19,6 +19,7 @@ import type {
   Finding,
   IncidentDetail,
   IncidentEvent,
+  IncidentOverview,
   IncidentSummary,
   LoginResponse,
   MetricPoint,
@@ -186,6 +187,17 @@ export const incidentSummary: IncidentSummary = {
   state: incidentDetail.state,
   startedAt: incidentDetail.startedAt,
   resolvedAt: incidentDetail.resolvedAt,
+}
+
+/** What GET /incidents/overview answers for these incidents: a count per state and severity, and the newest five. */
+export function buildIncidentOverview(incidents: readonly IncidentSummary[]): IncidentOverview {
+  const groups = new Map<string, IncidentOverview['counts'][number]>()
+  for (const { state, severity } of incidents) {
+    const key = `${state}/${severity}`
+    groups.set(key, { state, severity, count: (groups.get(key)?.count ?? 0) + 1 })
+  }
+  const newest = [...incidents].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+  return { counts: [...groups.values()], recent: newest.slice(0, 5) }
 }
 
 /** Matches an incident path param against the incident's UUID or its key (case-insensitive). */

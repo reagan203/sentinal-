@@ -1,15 +1,13 @@
 import { AlertTriangle, CheckCircle2, ChevronRight, Gavel, Siren, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router'
-import type { IncidentSummary } from '@/api/generated/model'
+import type { IncidentCount, IncidentOverview } from '@/api/generated/model'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle, type CardTone } from '@/components/ui/card'
 import { formatDateTime } from '@/lib/format'
 import { stateLabel, stateTone, statusGroups } from '@/lib/incident-state'
 import { cn } from '@/lib/utils'
 import { historyHref } from '../history/history-query'
-import { summariseIncidents } from './incident-summary'
-
-const RECENT_LIMIT = 5
+import { summariseCounts } from './incident-summary'
 
 /** Fills a card with a link, so a click anywhere on it navigates. Carries no text of its own. */
 function StretchedLink({ to, label }: { to: string; label: string }) {
@@ -22,9 +20,6 @@ function StretchedLink({ to, label }: { to: string; label: string }) {
   )
 }
 
-const newest = (incidents: readonly IncidentSummary[]) =>
-  [...incidents].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
-
 interface Tile {
   label: string
   value: number
@@ -35,8 +30,8 @@ interface Tile {
 }
 
 /** Headline counts; each tile opens History filtered to exactly the cases it counts. */
-export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[] }) {
-  const counts = summariseIncidents(incidents)
+export function CaseStats({ counts: groups }: { counts: readonly IncidentCount[] }) {
+  const counts = summariseCounts(groups)
   const tiles: Tile[] = [
     {
       label: 'Active incidents',
@@ -96,9 +91,8 @@ export function CaseStats({ incidents }: { incidents: readonly IncidentSummary[]
 }
 
 /** Breakdown by state and the newest cases. Every row opens its destination. */
-export function CaseLists({ incidents }: { incidents: readonly IncidentSummary[] }) {
-  const counts = summariseIncidents(incidents)
-  const recent = newest(incidents).slice(0, RECENT_LIMIT)
+export function CaseLists({ overview: { counts, recent } }: { overview: IncidentOverview }) {
+  const { byState, total } = summariseCounts(counts)
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -111,7 +105,7 @@ export function CaseLists({ incidents }: { incidents: readonly IncidentSummary[]
         </CardHeader>
         <CardContent>
           <ul aria-labelledby="status-breakdown" className="space-y-1">
-            {counts.byState.map(({ state, count }) => (
+            {byState.map(({ state, count }) => (
               <li key={state} className="relative flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent/60">
                 <div className="w-36 shrink-0 sm:w-44">
                   <Badge variant={stateTone(state)}>{stateLabel(state)}</Badge>
@@ -119,7 +113,7 @@ export function CaseLists({ incidents }: { incidents: readonly IncidentSummary[]
                 <div className="h-1.5 min-w-0 flex-1 rounded-full bg-muted" aria-hidden="true">
                   <div
                     className="h-full rounded-full bg-primary"
-                    style={{ width: `${(count / incidents.length) * 100}%` }}
+                    style={{ width: `${(count / total) * 100}%` }}
                   />
                 </div>
                 <span className="text-sm tabular-nums">{count}</span>

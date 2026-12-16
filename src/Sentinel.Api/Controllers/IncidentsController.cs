@@ -74,6 +74,12 @@ public sealed class IncidentsController(IncidentQueries incidents) : ControllerB
         return Ok(await commands.CloseAsync(id, CurrentUser.Id(User), request?.Reason, ct));
     }
 
+    /// <summary>Counts per state and severity plus the newest incidents, for the Overview screen.</summary>
+    [HttpGet("overview")]
+    [ProducesResponseType<IncidentOverviewDto>(StatusCodes.Status200OK)]
+    [ProblemResponse(401)]
+    public async Task<IncidentOverviewDto> Overview(CancellationToken ct) => await incidents.OverviewAsync(ct);
+
     [HttpGet("{id}")]
     [ProducesResponseType<IncidentDetailDto>(StatusCodes.Status200OK)]
     [ProblemResponse(401)]
