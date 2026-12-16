@@ -62,12 +62,22 @@ export async function settled(page: Page) {
 /**
  * Opens a dialog the way a keyboard user does. A pointer click waits for animation frames, which
  * the installed clock owns, so it would stall; focus and Enter need no frames.
+ *
+ * The trigger is visible before the incident state arrives but stays disabled until then, and a
+ * re-render can drop focus, so a single Enter can be lost on a slow runner: wait until it is
+ * enabled, then press again until the dialog is open.
  */
-async function openFromKeyboard(page: Page, button: string) {
+async function openFromKeyboard(page: Page, button: string, dialog: string) {
   const trigger = page.getByRole('button', { name: button, exact: true })
-  await expect(trigger).toBeVisible()
-  await trigger.focus()
-  await page.keyboard.press('Enter')
+  const opened = page.getByRole('dialog', { name: dialog })
+  await expect(trigger).toBeEnabled()
+  await expect(async () => {
+    if (!(await opened.isVisible())) {
+      await trigger.focus()
+      await page.keyboard.press('Enter')
+    }
+    await expect(opened).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 10_000 })
 }
 
 export interface ScreenState {
@@ -127,7 +137,7 @@ export const STATES: ScreenState[] = [
       await replayUntil(page, AWAITING_APPROVAL)
       await signIn(page, REMEDIATION_PATH)
       await settled(page)
-      await openFromKeyboard(page, 'Reject')
+      await openFromKeyboard(page, 'Reject', 'Reject this fix')
       await expect(page.getByRole('dialog', { name: 'Reject this fix' })).toBeVisible()
     },
   },
@@ -148,7 +158,7 @@ export const STATES: ScreenState[] = [
       await replayUntil(page, REPLAY_DONE)
       await signIn(page, '/deployments')
       await settled(page)
-      await openFromKeyboard(page, 'Roll back')
+      await openFromKeyboard(page, 'Roll back', 'Approve this rollback')
       await expect(page.getByRole('dialog', { name: 'Approve this rollback' })).toBeVisible()
     },
   },
