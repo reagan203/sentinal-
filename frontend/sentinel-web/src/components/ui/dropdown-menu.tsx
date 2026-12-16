@@ -12,12 +12,6 @@ function DropdownMenuTrigger(
   return <DropdownMenuPrimitive.Trigger {...props} />
 }
 
-function DropdownMenuGroup(
-  props: ComponentProps<typeof DropdownMenuPrimitive.Group>,
-) {
-  return <DropdownMenuPrimitive.Group {...props} />
-}
-
 function DropdownMenuContent({
   className,
   sideOffset = 4,
@@ -86,7 +80,6 @@ function DropdownMenuSeparator({
 export {
   DropdownMenu,
   DropdownMenuTrigger,
-  DropdownMenuGroup,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,

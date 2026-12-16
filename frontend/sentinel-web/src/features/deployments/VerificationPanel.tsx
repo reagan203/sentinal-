@@ -29,7 +29,7 @@ const rows: Row[] = [
   { label: 'Requests', unit: 'count', read: (s) => s.requests, format: (v) => v.toLocaleString('en-US') },
 ]
 
-export function VerdictBadge({ result }: { result: Verification['result'] }) {
+function VerdictBadge({ result }: { result: Verification['result'] }) {
   return (
     <Badge variant={verdictVariant[result]}>
       <span className="sr-only">Verdict: </span>

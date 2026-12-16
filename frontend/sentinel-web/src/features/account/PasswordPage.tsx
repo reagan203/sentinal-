@@ -11,6 +11,7 @@ import { useAuth } from '@/auth/auth-context'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { PasswordInput } from '@/components/ui/password-input'
+import { fieldErrorsOf } from '@/lib/api-error'
 import { screens } from '@/lib/precinct'
 import PageHeader from '../../components/PageHeader'
 import { authInputClass, FormAlert } from '../auth/AuthShell'
@@ -36,21 +37,10 @@ function validate(values: Values): FieldErrors {
   return errors
 }
 
-/** A 400's field errors, keyed in camel or Pascal case. */
-function serverFieldErrors(error: unknown): FieldErrors {
-  const errors: FieldErrors = {}
-  if (!(error instanceof ApiError) || error.status !== 400) return errors
-  for (const [key, messages] of Object.entries(error.fieldErrors ?? {})) {
-    const field = FIELDS.find((f) => f.field.toLowerCase() === key.toLowerCase())?.field
-    if (field && messages.length > 0) errors[field] = messages.join(' ')
-  }
-  return errors
-}
-
 function formMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Could not reach the Sentinel API. Check your connection and try again.'
   if (error.isRateLimited) return 'Too many attempts. Wait a minute and try again.'
-  if (error.status === 400) return 'The password was not changed. Check the highlighted fields.'
+  if (error.isInvalid) return 'The password was not changed. Check the highlighted fields.'
   return 'The password was not changed because of a server error. Try again shortly.'
 }
 
@@ -74,7 +64,7 @@ export default function PasswordPage() {
       signIn(session)
       if (temporary) void navigate('/overview', { replace: true })
     },
-    onError: (error) => setFieldErrors(serverFieldErrors(error)),
+    onError: (error) => setFieldErrors(fieldErrorsOf(error, FIELDS.map(({ field }) => field))),
     onSettled: () => {
       setValues(EMPTY)
       setShown(false)

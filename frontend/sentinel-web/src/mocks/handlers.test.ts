@@ -21,7 +21,7 @@ import {
   listServiceDeployments,
   login,
 } from '@/api/generated'
-import { ApiError, clearTokenProvider, setTokenProvider } from '@/api/http'
+import { ApiError, setTokenProvider } from '@/api/http'
 import { server } from '@/mocks/server'
 import { IDS, INCIDENT_KEY, REMEDIATION_ID, approver, mockTokenFor } from '@/mocks/fixtures'
 
@@ -37,7 +37,7 @@ async function expectApiError(promise: Promise<unknown>): Promise<ApiError> {
   throw new Error('Expected an ApiError')
 }
 
-afterEach(() => clearTokenProvider())
+afterEach(() => setTokenProvider({ getToken: () => null }))
 
 describe('incident lookup', () => {
   it('resolves an incident by key (INC-1042)', async () => {

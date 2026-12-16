@@ -1,26 +1,21 @@
 import { listIncidents } from '@/api/generated/incidents/incidents'
-import type { IncidentState, IncidentSummary } from '@/api/generated/model'
+import {
+  listIncidentsParamsPageSizeMax as PAGE_SIZE,
+  type IncidentState,
+  type IncidentSummary,
+} from '@/api/generated/model'
+import { fetchAllPages } from '@/lib/all-pages'
 import { isActive } from '@/lib/incident-state'
 import type { IncidentEventOf } from '@/realtime/incident-stream'
 
 export const allIncidentsQueryKey = ['overview', 'incidents'] as const
-const PAGE_SIZE = 100
 
-/** Reads every page of GET /incidents, so counts stay right beyond the 100-item page limit. */
-export async function fetchAllIncidents(signal?: AbortSignal): Promise<IncidentSummary[]> {
-  const first = await listIncidents({ page: 1, pageSize: PAGE_SIZE }, { signal })
-  const pageCount = Math.ceil(first.total / PAGE_SIZE)
-  const rest = await Promise.all(
-    Array.from({ length: Math.max(0, pageCount - 1) }, (_, i) =>
-      listIncidents({ page: i + 2, pageSize: PAGE_SIZE }, { signal }),
-    ),
-  )
-  // An incident created between two page reads can push another onto both pages.
-  const byId = new Map([first, ...rest].flatMap((page) => page.items).map((item) => [item.id, item]))
-  return [...byId.values()]
+/** Every incident, so the counts stay right beyond one page. */
+export function fetchAllIncidents(signal?: AbortSignal): Promise<IncidentSummary[]> {
+  return fetchAllPages((page) => listIncidents({ page, pageSize: PAGE_SIZE }, { signal }))
 }
 
-export interface IncidentCounts {
+interface IncidentCounts {
   active: number
   criticalActive: number
   awaitingApproval: number

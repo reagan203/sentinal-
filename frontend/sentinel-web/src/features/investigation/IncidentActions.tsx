@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckCheck, Play } from 'lucide-react'
 import { useState } from 'react'
 import { closeIncident, investigateIncident } from '@/api/generated/incidents/incidents'
@@ -8,6 +8,7 @@ import Field, { fieldClass } from '@/components/Field'
 import FormDialog from '@/components/FormDialog'
 import { Button } from '@/components/ui/button'
 import { describeError } from '@/lib/api-error'
+import { invalidatePaths } from '@/lib/query-paths'
 
 /** The only states a person may close from; the server checks again (IncidentCommands.Closable). */
 const CLOSABLE: ReadonlySet<IncidentState> = new Set<IncidentState>(['Detected', 'Resolved', 'Escalated', 'NeedsHumanInvestigation'])
@@ -25,11 +26,7 @@ function closeText(state: IncidentState): string {
 export default function IncidentActions({ incidentId, state }: { incidentId: string; state: IncidentState }) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
-  const refresh = () =>
-    queryClient.invalidateQueries({
-      predicate: ({ queryKey }: { queryKey: QueryKey }) =>
-        typeof queryKey[0] === 'string' && queryKey[0].startsWith('/incidents'),
-    })
+  const refresh = () => invalidatePaths(queryClient, '/incidents')
   const investigate = useMutation({ mutationFn: () => investigateIncident(incidentId), onSettled: refresh })
   const close = useMutation({
     mutationFn: (reason: string) => closeIncident(incidentId, reason ? { reason } : {}),

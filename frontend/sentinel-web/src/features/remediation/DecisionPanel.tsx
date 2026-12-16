@@ -62,7 +62,7 @@ function ApproverControls({ remediation, rules }: DecisionPanelProps) {
   const approveError = decision.approve.error
   const rejectError = decision.reject.error
   // A 400 belongs to the reason field; anything else is about the request as a whole.
-  const reasonRejected = rejectError instanceof ApiError && rejectError.status === 400
+  const reasonRejected = rejectError instanceof ApiError && rejectError.isInvalid
   const rejectMessage = rejectError ? decisionErrorMessage(rejectError, 'reject') : null
 
   return (

@@ -3,12 +3,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { IncidentSummary } from '@/api/generated/model'
 import {
   createAppIncidentStream,
-  FALLBACK_REFRESH_MS,
   type CreateStream,
   type LiveStatus,
 } from '@/realtime/app-incident-stream'
 import type { ConnectionState, IncidentStream, Unsubscribe } from '@/realtime/incident-stream'
-import { getListEnvironmentsQueryKey } from '@/api/generated/system/system'
+import { invalidatePaths } from '@/lib/query-paths'
+import { REFRESH_MS } from '@/lib/refresh'
 import { allIncidentsQueryKey, applyIncidentEvent } from './incident-summary'
 
 /**
@@ -35,15 +35,14 @@ export function useOverviewLiveUpdates(
     // panels are re-read too: their health may have changed while no events could arrive.
     const refetchAll = () => {
       refetch()
-      void queryClient.invalidateQueries({ queryKey: getListEnvironmentsQueryKey() })
-      void queryClient.invalidateQueries({ predicate: (query) => isServiceKey(query.queryKey) })
+      void invalidatePaths(queryClient, '/environments', '/services/')
     }
     const poll = () => {
       pollTimer ??= setInterval(() => {
         // Still disconnected a whole interval later: say the screen is polling (SignalR may have given up).
         setStatus((current) => (current === 'disconnected' ? 'unavailable' : current))
         refetch()
-      }, FALLBACK_REFRESH_MS)
+      }, REFRESH_MS.fallback)
     }
     const startPolling = () => {
       setStatus('unavailable')
@@ -120,9 +119,4 @@ export function useOverviewLiveUpdates(
   }, [enabled, createStream, queryClient])
 
   return status
-}
-
-/** Orval keys service reads by path: /services/{id}, /services/{id}/health, …/metrics, …/detection-rules. */
-function isServiceKey(queryKey: readonly unknown[]): boolean {
-  return typeof queryKey[0] === 'string' && queryKey[0].startsWith('/services/')
 }

@@ -1,6 +1,6 @@
 import type { Location } from 'react-router'
 
-export const DEFAULT_AFTER_LOGIN = '/overview'
+const DEFAULT_AFTER_LOGIN = '/overview'
 
 /** State the guard passes to /login so the user returns to where they were. */
 export interface LoginLocationState {

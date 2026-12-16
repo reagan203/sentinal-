@@ -1,9 +1,6 @@
 import { listIncidents } from '@/api/generated/incidents/incidents'
 import type { IncidentSummary } from '@/api/generated/model'
-import { isActive } from '@/lib/incident-state'
-
-/** How many of the newest incidents the sidebar link looks through for an open one. */
-export const LATEST_SEARCH_INCIDENTS = 20
+import { isActive, LATEST_SEARCH_INCIDENTS } from '@/lib/incident-state'
 
 /**
  * The incident the sidebar's Investigation link opens: the newest open one, else the newest of all.

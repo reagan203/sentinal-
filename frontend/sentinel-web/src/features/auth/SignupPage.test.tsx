@@ -7,7 +7,7 @@ import { AuthProvider } from '@/auth/AuthProvider'
 import { SESSION_STORAGE_KEY, sessionStore } from '@/auth/session-store'
 import { approver } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
-import { AppProviders } from '@/theme/AppProviders'
+import { ThemeProvider } from '@/theme/ThemeProvider'
 
 const api = (path: string) => `*/api/v1${path}`
 
@@ -17,7 +17,7 @@ function CurrentPath() {
 
 function renderAt(path: string) {
   render(
-    <AppProviders>
+    <ThemeProvider>
       <QueryProvider>
         <AuthProvider>
           <MemoryRouter initialEntries={[path]}>
@@ -26,7 +26,7 @@ function renderAt(path: string) {
           </MemoryRouter>
         </AuthProvider>
       </QueryProvider>
-    </AppProviders>,
+    </ThemeProvider>,
   )
 }
 

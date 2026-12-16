@@ -30,15 +30,12 @@ export function getApiBaseUrl(): string {
  * (PL-06 / UI-06); this abstraction keeps the mutator free of credential storage.
  * `getToken` may be sync or async so a future provider can refresh transparently.
  */
-export interface TokenProvider {
+interface TokenProvider {
   getToken(): string | null | undefined | Promise<string | null | undefined>
 }
 
-const noopTokenProvider: TokenProvider = {
-  getToken: () => null,
-}
-
-let tokenProvider: TokenProvider = noopTokenProvider
+/** Anonymous until the auth layer registers its provider. */
+let tokenProvider: TokenProvider = { getToken: () => null }
 
 /** Registers the token provider (called once at app startup by the auth layer). */
 export function setTokenProvider(provider: TokenProvider): void {
@@ -48,11 +45,6 @@ export function setTokenProvider(provider: TokenProvider): void {
 /** The current token, for transports that cannot go through customFetch (the SignalR hub). */
 export function getAccessToken(): ReturnType<TokenProvider['getToken']> {
   return tokenProvider.getToken()
-}
-
-/** Resets to the anonymous provider. Primarily for tests and logout. */
-export function clearTokenProvider(): void {
-  tokenProvider = noopTokenProvider
 }
 
 /**
@@ -96,6 +88,16 @@ export class ApiError extends Error {
     return this.problem?.errors
   }
 
+  /** All field messages as one text; empty when there are none. */
+  get fieldText(): string {
+    return Object.values(this.fieldErrors ?? {}).flat().join(' ')
+  }
+
+  /** The request itself was wrong (400): the messages belong to its fields. */
+  get isInvalid(): boolean {
+    return this.status === 400
+  }
+
   get isUnauthorized(): boolean {
     return this.status === 401
   }
@@ -116,8 +118,9 @@ export class ApiError extends Error {
     return this.status === 429
   }
 
-  get isServerError(): boolean {
-    return this.status >= 500
+  /** Any 4xx: asking again gets the same answer. */
+  get isClientError(): boolean {
+    return this.status >= 400 && this.status < 500
   }
 }
 
@@ -170,7 +173,7 @@ function toApiError(response: Response, body: unknown): ApiError {
  * generated Zod schema (e.g. IncidentDetail, or zod.array(IncidentEvent)); all we need from it
  * is `parse`. Kept structural so http.ts does not depend on a specific Zod version.
  */
-export interface ResponseSchema {
+interface ResponseSchema {
   parse(data: unknown): unknown
 }
 
@@ -178,7 +181,7 @@ export interface ResponseSchema {
  * Request options accepted by the mutator: a standard RequestInit plus the optional Zod
  * `schema` that Orval appends when runtime validation + includeSchemaInArguments are on.
  */
-export type RequestOptions = RequestInit & {
+type RequestOptions = RequestInit & {
   schema?: ResponseSchema
 }
 

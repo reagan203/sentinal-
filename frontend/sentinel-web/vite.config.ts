@@ -14,14 +14,17 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        // Vendor code changes less often than the app, so it gets its own long-cached chunks. This
-        // also keeps every chunk under Vite's 500 kB warning now that screens load lazily (UI-11).
+        // Vendor code changes less often than the app, so it gets its own long-cached chunks. Code
+        // that most screens share is kept together, or it would become many tiny requests (UI-11).
         codeSplitting: {
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: 'router', test: /node_modules[\\/]react-router[\\/]/ },
             { name: 'zod', test: /node_modules[\\/]zod[\\/]/ },
             { name: 'query', test: /node_modules[\\/]@tanstack[\\/]/ },
+            { name: 'ui', test: /node_modules[\\/](@radix-ui|@floating-ui|aria-hidden|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|tailwind-merge|clsx|class-variance-authority)[\\/]/ },
+            { name: 'contract', test: /src[\\/]api[\\/]/ },
+            { name: 'shared', test: /src[\\/](components|lib)[\\/]|node_modules[\\/]lucide-react[\\/]/, minShareCount: 3 },
           ],
         },
       },

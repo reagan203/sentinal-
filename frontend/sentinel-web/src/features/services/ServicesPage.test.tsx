@@ -58,7 +58,7 @@ describe('Services page', () => {
         pages.push(page)
         const { name, createdAt } = project
         const item = { id: `5e6d0a2b-0000-4000-8000-00000000000${page}`, name: `${name} ${page}`, createdAt }
-        return HttpResponse.json({ items: [item], page, pageSize: 100, total: 2 })
+        return HttpResponse.json({ items: [item], page, pageSize: 1, total: 2 })
       }),
     )
     renderAs(viewer)

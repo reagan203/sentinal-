@@ -15,12 +15,13 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import QueryPanel from '@/components/QueryPanel'
 import { formatDateTime, formatPercent } from '@/lib/format'
+import { REFRESH_MS } from '@/lib/refresh'
 import { cn } from '@/lib/utils'
 import { CHART_POINTS, latestPoints, ruleThreshold } from './error-rate-chart-data'
 import ErrorRateChart from './ErrorRateChart'
 
 /** The hub's overview group carries no telemetry, so health and metrics are polled. */
-const polling = { query: { refetchInterval: 15_000 } }
+const polling = { query: { refetchInterval: REFRESH_MS.idle } }
 
 const healthTones = {
   Unknown: 'none',
@@ -38,13 +39,18 @@ const dotColour = {
 
 const simulatedBadge = <Badge variant="secondary">Simulated data</Badge>
 
+/** An empty meter keeps a sliver, so it still reads as a meter. */
+const MIN_METER = 0.02
+/** From this share of the alert threshold on, a meter turns amber. */
+const WARN_FROM = 0.5
+
 /**
  * Where a reading sits on its meter, 0..1, and the colour that says how worried to be. A meter is
  * full at the alert threshold, so a full meter means the rule is firing.
  */
 function level(fraction: number): { width: number; colour: string } {
-  const width = Math.max(0.02, Math.min(1, fraction))
-  const colour = fraction > 1 ? 'bg-status-critical' : width >= 0.5 ? 'bg-status-degraded' : 'bg-status-healthy'
+  const width = Math.max(MIN_METER, Math.min(1, fraction))
+  const colour = fraction > 1 ? 'bg-status-critical' : width >= WARN_FROM ? 'bg-status-degraded' : 'bg-status-healthy'
   return { width, colour }
 }
 

@@ -1,5 +1,8 @@
 import { IncidentState } from '@/api/generated/model'
 
+/** How many of the newest incidents a screen looks through for "the latest" one or its fix. */
+export const LATEST_SEARCH_INCIDENTS = 20
+
 /** Same definition as the backend's open-incidents metric: anything not Resolved or Closed. */
 export function isActive(state: IncidentState): boolean {
   return state !== 'Resolved' && state !== 'Closed'

@@ -1,6 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import type { Project, ProjectDetail, Repository, Service } from '@/api/generated/model'
+import {
+  listProjectsParamsPageSizeMax as PAGE_SIZE,
+  type Project,
+  type ProjectDetail,
+  type Repository,
+  type Service,
+} from '@/api/generated/model'
 import { getListProjectsQueryKey, listProjects, useGetProject } from '@/api/generated/projects/projects'
 import { useAuth } from '@/auth/auth-context'
 import { canApprove } from '@/auth/roles'
@@ -8,20 +14,9 @@ import PageHeader from '@/components/PageHeader'
 import QueryPanel from '@/components/QueryPanel'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
+import { fetchAllPages } from '@/lib/all-pages'
 import { screens } from '@/lib/precinct'
 import { AddProject, AddService, ConnectRepository, DisconnectRepository, EditDelivery, EditService } from './CatalogDialogs'
-
-const PAGE_SIZE = 100
-
-/** Every project: the API pages them, and this screen shows them all. */
-async function allProjects(signal: AbortSignal): Promise<Project[]> {
-  const projects: Project[] = []
-  for (let page = 1; ; page++) {
-    const { items, total } = await listProjects({ page, pageSize: PAGE_SIZE }, { signal })
-    projects.push(...items)
-    if (items.length === 0 || projects.length >= total) return projects
-  }
-}
 
 /** What Sentinel watches: projects with their services, environments and repositories. Approvers set them up. */
 export default function ServicesPage() {
@@ -29,7 +24,7 @@ export default function ServicesPage() {
   const editable = canApprove(user?.role)
   const projects = useQuery({
     queryKey: [...getListProjectsQueryKey(), 'all'],
-    queryFn: ({ signal }) => allProjects(signal),
+    queryFn: ({ signal }) => fetchAllPages((page) => listProjects({ page, pageSize: PAGE_SIZE }, { signal })),
   })
 
   return (

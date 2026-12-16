@@ -1,13 +1,14 @@
 import { Badge } from '@/components/ui/badge'
-import { FALLBACK_REFRESH_MS, type LiveStatus } from '@/realtime/app-incident-stream'
+import { REFRESH_MS } from '@/lib/refresh'
+import type { LiveStatus } from '@/realtime/app-incident-stream'
 
 const liveLabels: Record<LiveStatus, string> = {
   connecting: 'Connecting to live updates…',
   live: 'Live updates on',
-  disconnected: `Live updates disconnected, refreshing every ${FALLBACK_REFRESH_MS / 1000} s`,
+  disconnected: `Live updates disconnected, refreshing every ${REFRESH_MS.fallback / 1000} s`,
   reconnecting: 'Reconnecting to live updates…',
   synced: 'Reconnected. Missed updates have been loaded.',
-  unavailable: `Live updates unavailable, refreshing every ${FALLBACK_REFRESH_MS / 1000} s`,
+  unavailable: `Live updates unavailable, refreshing every ${REFRESH_MS.fallback / 1000} s`,
 }
 
 const visible: Partial<Record<LiveStatus, string>> = {

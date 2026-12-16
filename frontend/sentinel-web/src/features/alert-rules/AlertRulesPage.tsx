@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import type { DetectionRule, UpdateDetectionRuleRequest } from '@/api/generated/model'
@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { screens } from '@/lib/precinct'
+import { invalidatePaths } from '@/lib/query-paths'
 import { servicesOf } from '@/lib/services'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
@@ -111,7 +112,7 @@ function saveError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Could not save the rule. Check your connection and try again.'
   if (error.isForbidden) return 'Only an Approver can change alert rules.'
   if (error.isNotFound) return 'This rule no longer exists.'
-  if (error.status === 400) return Object.values(error.fieldErrors ?? {}).flat().join(' ') || 'Check the values and try again.'
+  if (error.isInvalid) return error.fieldText || 'Check the values and try again.'
   return `Could not save the rule (HTTP ${error.status}). Try again.`
 }
 
@@ -164,11 +165,7 @@ function RuleEditor({ rule, titleId }: { rule: DetectionRule; titleId: string })
     mutationFn: (request: UpdateDetectionRuleRequest) => updateDetectionRule(rule.serviceId, rule.id, request),
     // The rules also set the health and the meters on Overview. Wait for them, so the old values never flash.
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        predicate: ({ queryKey }: { queryKey: QueryKey }) =>
-          typeof queryKey[0] === 'string' &&
-          (queryKey[0].startsWith(`/services/${rule.serviceId}/`) || queryKey[0] === '/environments'),
-      })
+      await invalidatePaths(queryClient, `/services/${rule.serviceId}/`, '/environments')
       setEdits({})
     },
   })

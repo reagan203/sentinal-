@@ -2,7 +2,7 @@ import { FakeIncidentStream, type FakeIncidentStreamOptions } from './fake-incid
 import type { IncidentStream } from './incident-stream'
 import { SignalRIncidentStream, type SignalRIncidentStreamOptions } from './signalr-incident-stream'
 
-export type IncidentStreamMode = 'fake' | 'real'
+type IncidentStreamMode = 'fake' | 'real'
 
 /**
  * The DEV guard lets production builds drop the fake stream and its fixtures, like MSW.

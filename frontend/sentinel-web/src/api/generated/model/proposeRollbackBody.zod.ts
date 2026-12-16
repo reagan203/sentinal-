@@ -7,13 +7,16 @@
  */
 import * as zod from 'zod';
 
+export const proposeRollbackBodyTargetVersionMax = 50;
+
 export const proposeRollbackBodyReasonMin = 1;
+export const proposeRollbackBodyReasonMax = 2000;
 
 
 export const ProposeRollbackBody = zod.object({
   "environment": zod.enum(['staging', 'production']),
-  "targetVersion": zod.string().nullish(),
-  "reason": zod.string().min(proposeRollbackBodyReasonMin)
+  "targetVersion": zod.string().max(proposeRollbackBodyTargetVersionMax).nullish(),
+  "reason": zod.string().min(proposeRollbackBodyReasonMin).max(proposeRollbackBodyReasonMax)
 })
 
 export type ProposeRollbackBody = zod.input<typeof ProposeRollbackBody>;

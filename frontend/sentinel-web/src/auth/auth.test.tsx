@@ -9,7 +9,7 @@ import { approver, loginResponseFor, registerMockUser, remediation, REMEDIATION_
 import { server } from '@/mocks/server'
 import type { User } from '@/api/generated/model/user.zod'
 import { AuthProvider } from './AuthProvider'
-import { AppProviders } from '@/theme/AppProviders'
+import { ThemeProvider } from '@/theme/ThemeProvider'
 import { returnPath } from './return-path'
 import { SESSION_STORAGE_KEY, sessionStore } from './session-store'
 
@@ -29,7 +29,7 @@ function CurrentPath() {
 
 function renderApp(path: string) {
   return render(
-    <AppProviders>
+    <ThemeProvider>
       <QueryProvider>
         <AuthProvider>
           <MemoryRouter initialEntries={[path]}>
@@ -38,7 +38,7 @@ function renderApp(path: string) {
           </MemoryRouter>
         </AuthProvider>
       </QueryProvider>
-    </AppProviders>,
+    </ThemeProvider>,
   )
 }
 

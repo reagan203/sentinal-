@@ -5,8 +5,11 @@ import { approver, viewer } from '@/mocks/fixtures'
 import { PALETTE_STORAGE_KEY } from '@/theme/theme-context'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 import type { User } from '@/api/generated/model/user.zod'
+import { preloadScreen } from '@/app/screens'
 import Sidebar from './Sidebar'
 import { SidebarProvider } from './SidebarProvider'
+
+vi.mock('@/app/screens', () => ({ preloadScreen: vi.fn() }))
 
 function renderSidebar(user: User = approver, signOut = vi.fn()) {
   const auth: AuthContextValue = { session: null, user, endReason: null, signIn: vi.fn(), signOut }
@@ -60,6 +63,14 @@ describe('Sidebar', () => {
     // The open menu hides the page from role queries, so keep the element from before.
     fireEvent.mouseLeave(aside)
     expect(aside).toHaveAttribute('data-expanded', 'true')
+  })
+
+  it('loads the code of a screen when its link is pointed at or focused', async () => {
+    renderSidebar()
+    fireEvent.pointerEnter(screen.getByRole('link', { name: 'Deployments' }))
+    expect(preloadScreen).toHaveBeenLastCalledWith('/deployments')
+    fireEvent.focus(screen.getByRole('link', { name: 'History' }))
+    expect(preloadScreen).toHaveBeenLastCalledWith('/history')
   })
 
   it('closes after a tab is chosen and stays closed until the pointer leaves', () => {

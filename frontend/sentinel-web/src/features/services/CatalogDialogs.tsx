@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import type { ConnectRepositoryRequest, ProjectDetail, Repository, Service } from '@/api/generated/model'
 import { connectRepository, createProject, createService, disconnectRepository } from '@/api/generated/projects/projects'
@@ -7,9 +7,10 @@ import Field, { fieldClass } from '@/components/Field'
 import FormDialog from '@/components/FormDialog'
 import { Button } from '@/components/ui/button'
 import { describeError } from '@/lib/api-error'
+import { environmentLabel, environmentNames, PRODUCTION } from '@/lib/environments'
+import { invalidatePaths } from '@/lib/query-paths'
 import {
   approvalField,
-  ENVIRONMENT_NAMES,
   LIMITS,
   readDeliveryForm,
   readServiceForm,
@@ -29,12 +30,7 @@ function useCatalogDialog<T>(request: (input: T) => Promise<unknown>) {
   const mutation = useMutation({
     mutationFn: request,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        predicate: ({ queryKey }: { queryKey: QueryKey }) => {
-          const path = queryKey[0]
-          return typeof path === 'string' && CATALOG_PATHS.some((prefix) => path.startsWith(prefix))
-        },
-      })
+      await invalidatePaths(queryClient, ...CATALOG_PATHS)
       setOpen(false)
     },
   })
@@ -250,12 +246,12 @@ function ServiceDialog({
         Give the address of at least one environment. Reviewers are set up in GitHub; the boxes only tell Sentinel about
         them.
       </p>
-      {ENVIRONMENT_NAMES.map((name) => {
+      {environmentNames.map((name) => {
         const current = service?.environments.find((env) => env.name === name)
         return (
           <fieldset key={name} className="grid gap-2">
             <legend className="sr-only">{name}</legend>
-            <Field label={`${name === 'staging' ? 'Staging' : 'Production'} address`} error={errors[name]}>
+            <Field label={`${environmentLabel(name)} address`} error={errors[name]}>
               {(props) => (
                 <input
                   {...props}
@@ -272,7 +268,7 @@ function ServiceDialog({
               <input
                 type="checkbox"
                 name={approvalField(name)}
-                defaultChecked={current?.requiresApproval ?? name === 'production'}
+                defaultChecked={current?.requiresApproval ?? name === PRODUCTION}
                 className="size-4 accent-primary"
               />
               Deploys to {name} need a reviewer in GitHub

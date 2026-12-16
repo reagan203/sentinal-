@@ -1,9 +1,6 @@
 import { getIncidentRemediations, listIncidents } from '@/api/generated/incidents/incidents'
 import type { Remediation } from '@/api/generated/model'
-import { isActive } from '@/lib/incident-state'
-
-/** How many of the newest incidents the sidebar link looks through for a fix. */
-export const LATEST_SEARCH_INCIDENTS = 20
+import { isActive, LATEST_SEARCH_INCIDENTS } from '@/lib/incident-state'
 
 /**
  * The fix to show for one incident: its highest attempt (the only one that can still be decided).

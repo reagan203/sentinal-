@@ -4,9 +4,11 @@ import {
   createServiceRequestNameMax,
   ServiceDeliveryInput,
   serviceDeliveryInputCdWorkflowMax,
+  serviceDeliveryInputPatchFoldersMax,
   type CreateServiceRequest,
   type Service,
 } from '@/api/generated/model'
+import { environmentNames, type EnvironmentName } from '@/lib/environments'
 
 export const LIMITS = {
   project: createProjectRequestNameMax,
@@ -14,10 +16,6 @@ export const LIMITS = {
   language: createServiceRequestLanguageMax,
   workflow: serviceDeliveryInputCdWorkflowMax,
 } as const
-
-type Environments = CreateServiceRequest['environments']
-export type EnvironmentName = Environments[number]['name']
-export const ENVIRONMENT_NAMES: readonly EnvironmentName[] = ['staging', 'production']
 
 export type ServiceErrors = Partial<Record<'name' | 'language' | EnvironmentName, string>>
 
@@ -44,8 +42,8 @@ export function readServiceForm(
   if (!name) errors.name = 'Enter a name.'
   if (!language) errors.language = 'Enter a language.'
 
-  const environments: Environments = []
-  for (const environment of ENVIRONMENT_NAMES) {
+  const environments: CreateServiceRequest['environments'] = []
+  for (const environment of environmentNames) {
     const baseUrl = text(form, urlField(environment))
     if (!baseUrl) {
       if (existing?.environments.some((env) => env.name === environment)) {
@@ -56,8 +54,8 @@ export function readServiceForm(
     if (!isHttpUrl(baseUrl)) errors[environment] = 'Enter a full address that starts with http:// or https://.'
     environments.push({ name: environment, baseUrl, requiresApproval: form.get(approvalField(environment)) === 'on' })
   }
-  if (environments.length === 0 && !errors.staging && !errors.production) {
-    errors.staging = 'Enter the address of at least one environment.'
+  if (environments.length === 0 && !environmentNames.some((environment) => errors[environment])) {
+    errors[environmentNames[0]] = 'Enter the address of at least one environment.'
   }
   if (Object.keys(errors).length > 0) return { errors }
   return { request: { name, language, repositoryId: text(form, 'repository') || null, environments } }
@@ -69,7 +67,7 @@ export type DeliveryErrors = Partial<Record<DeliveryField, string>>
 const FOLDER = 'no leading or trailing slash, no .., no hidden folders'
 const DELIVERY_MESSAGES: Record<DeliveryField, string> = {
   codePath: `Enter a folder such as services/orders, or . for the whole repository: ${FOLDER}.`,
-  patchFolders: `Enter up to 10 folders separated by commas, such as src, tests: ${FOLDER}.`,
+  patchFolders: `Enter up to ${serviceDeliveryInputPatchFoldersMax} folders separated by commas, such as src, tests: ${FOLDER}.`,
   sandboxImage: 'Enter a local image whose name starts with sentinel-sandbox-.',
   databaseConnectionName: 'Use a letter first, then letters, digits or _.',
   ciWorkflow: 'This name is too long.',

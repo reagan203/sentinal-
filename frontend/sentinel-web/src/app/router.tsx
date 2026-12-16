@@ -2,22 +2,23 @@ import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import AppLayout from './AppLayout'
 import { RequireAuth } from '../auth/guards'
+import { ScreenErrorBoundary } from '../components/ScreenErrorBoundary'
+import { screenCode } from './screens'
 
-// Each screen is its own chunk, so the first load carries only the shell and the screen opened.
-const LoginPage = lazy(() => import('../features/auth/LoginPage'))
-const SignupPage = lazy(() => import('../features/auth/SignupPage'))
-const OverviewPage = lazy(() => import('../features/overview/OverviewPage'))
-const LatestIncidentPage = lazy(() => import('../features/investigation/LatestIncidentPage'))
-const InvestigationPage = lazy(() => import('../features/investigation/InvestigationPage'))
-const RemediationPage = lazy(() => import('../features/remediation/RemediationPage'))
-const LatestRemediationPage = lazy(() => import('../features/remediation/LatestRemediationPage'))
-const DeploymentsPage = lazy(() => import('../features/deployments/DeploymentsPage'))
-const HistoryPage = lazy(() => import('../features/history/HistoryPage'))
-const AlertRulesPage = lazy(() => import('../features/alert-rules/AlertRulesPage'))
-const ServicesPage = lazy(() => import('../features/services/ServicesPage'))
-const UsersPage = lazy(() => import('../features/account/UsersPage'))
-const PasswordPage = lazy(() => import('../features/account/PasswordPage'))
-const NotFoundPage = lazy(() => import('../features/NotFoundPage'))
+const LoginPage = lazy(screenCode.login)
+const SignupPage = lazy(screenCode.signup)
+const OverviewPage = lazy(screenCode.overview)
+const LatestIncidentPage = lazy(screenCode.latestIncident)
+const InvestigationPage = lazy(screenCode.investigation)
+const LatestRemediationPage = lazy(screenCode.latestRemediation)
+const RemediationPage = lazy(screenCode.remediation)
+const DeploymentsPage = lazy(screenCode.deployments)
+const HistoryPage = lazy(screenCode.history)
+const AlertRulesPage = lazy(screenCode.alertRules)
+const ServicesPage = lazy(screenCode.services)
+const UsersPage = lazy(screenCode.users)
+const PasswordPage = lazy(screenCode.password)
+const NotFoundPage = lazy(screenCode.notFound)
 
 const block = 'animate-pulse rounded-lg bg-muted/70 motion-reduce:animate-none'
 
@@ -50,7 +51,9 @@ function BlankLoading() {
 }
 
 const screen = (element: ReactNode, fallback: ReactNode = <ScreenLoading />) => (
-  <Suspense fallback={fallback}>{element}</Suspense>
+  <ScreenErrorBoundary>
+    <Suspense fallback={fallback}>{element}</Suspense>
+  </ScreenErrorBoundary>
 )
 
 export default function AppRoutes() {

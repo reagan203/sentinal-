@@ -6,7 +6,7 @@ import type { Shift } from '@/lib/precinct'
  * hand-picked: readableOn() chooses whichever ink has the higher WCAG contrast, and palettes.test.ts
  * checks every palette against AA in both shifts.
  */
-export interface PaletteShade {
+interface PaletteShade {
   /** Buttons, selected states, focus rings. */
   primary: string
   /** Icons, rules and highlights drawn on the page background. */
@@ -17,7 +17,7 @@ export interface PaletteShade {
   trim: string
 }
 
-export interface Palette {
+interface Palette {
   id: string
   name: string
   group: 'Classic' | 'Cyberpunk'
@@ -128,7 +128,7 @@ function channel(value: number): number {
 }
 
 /** WCAG relative luminance of a #rrggbb colour. */
-export function luminance(hex: string): number {
+function luminance(hex: string): number {
   const n = Number.parseInt(hex.slice(1), 16)
   return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255)
 }

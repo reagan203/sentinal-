@@ -6,7 +6,8 @@ import type { Evidence } from '@/api/generated/model'
 import { AuthProvider } from '@/auth/AuthProvider'
 import { buildTimeline, evidence, findings, IDS, incidentDetail, remediation } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
-import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
+import { REFRESH_MS } from '@/lib/refresh'
+import { type CreateStream } from '@/realtime/app-incident-stream'
 import { createIncidentStream } from '@/realtime/create-incident-stream'
 import { parseIncidentEvent, type IncidentEventEnvelope } from '@/realtime/events.schema'
 import { controllableStream } from '@/test/controllable-stream'
@@ -300,7 +301,7 @@ describe('live timeline', () => {
     expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
 
     events = recorded.slice(0, 4)
-    await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS.fallback))
     await eventually(() => expect(timelineItems()).toHaveLength(4))
   })
 

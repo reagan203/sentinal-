@@ -14,7 +14,7 @@ export const ruleText: Record<Kind, { title: string; description: string; unit: 
 }
 
 /** The form's text, so a half-typed number is not changed under the user. */
-export interface RuleForm {
+interface RuleForm {
   threshold: string
   minRequests: string
   windows: string

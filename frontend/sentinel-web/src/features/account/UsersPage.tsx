@@ -1,10 +1,11 @@
-import { keepPreviousData, useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query'
 import { UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import {
   CreateUserRequest,
   createUserRequestEmailMax as EMAIL_MAX,
   createUserRequestNameMax as NAME_MAX,
+  listUsersParamsPageSizeDefault as PAGE_SIZE,
   UserRole,
   type PagedUser,
   type TemporaryPassword,
@@ -21,10 +22,9 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { describeError } from '@/lib/api-error'
 import { screens } from '@/lib/precinct'
+import { invalidatePaths } from '@/lib/query-paths'
 import PageHeader from '../../components/PageHeader'
 import QueryPanel from '../../components/QueryPanel'
-
-const PAGE_SIZE = 20
 
 /** Who can sign in and who may approve (PL-22). Approvers only: the list holds email addresses. */
 export default function UsersPage() {
@@ -58,7 +58,7 @@ function UserList() {
 }
 
 const withArticle = (role: UserRole) => (role === 'Approver' ? 'an Approver' : 'a Viewer')
-const isUsersQuery = ({ queryKey }: { queryKey: QueryKey }) => queryKey[0] === '/users'
+const USERS_PATH = '/users'
 
 interface Change {
   user: User
@@ -99,7 +99,7 @@ function AddUser({ onAdded }: { onAdded: (result: TemporaryPassword) => void }) 
   const add = useMutation({
     mutationFn: (request: CreateUserRequest) => createUser(request),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ predicate: isUsersQuery })
+      void invalidatePaths(queryClient, USERS_PATH)
       setOpen(false)
       onAdded(result)
     },
@@ -170,7 +170,7 @@ function ResetPassword({ user, onReset }: { user: User; onReset: (result: Tempor
   const reset = useMutation({
     mutationFn: () => resetUserPassword(user.id),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ predicate: isUsersQuery })
+      void invalidatePaths(queryClient, USERS_PATH)
       setOpen(false)
       onReset(result)
     },
@@ -204,7 +204,7 @@ function UserTable({ data, onPage }: { data: PagedUser; onPage: (page: number) =
   const [password, setPassword] = useState<TemporaryPassword | null>(null)
   const change = useMutation({
     mutationFn: ({ user, request }: Change) => updateUser(user.id, request),
-    onSettled: () => queryClient.invalidateQueries({ predicate: isUsersQuery }),
+    onSettled: () => invalidatePaths(queryClient, USERS_PATH),
   })
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize))
 

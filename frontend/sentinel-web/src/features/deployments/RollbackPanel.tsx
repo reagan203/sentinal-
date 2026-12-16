@@ -94,7 +94,7 @@ function RollbackControls({ rollbackId }: { rollbackId: string }) {
   const [rejectOpen, setRejectOpen] = useState(false)
   const decided = rollback.approve.isSuccess || rollback.reject.isSuccess
   const rejectError = rollback.reject.error
-  const reasonRejected = rejectError instanceof ApiError && rejectError.status === 400
+  const reasonRejected = rejectError instanceof ApiError && rejectError.isInvalid
   const rejectMessage = rejectError ? rollbackErrorMessage(rejectError, 'reject') : null
   const pending = rollback.approve.isPending
   const error = rollback.approve.error

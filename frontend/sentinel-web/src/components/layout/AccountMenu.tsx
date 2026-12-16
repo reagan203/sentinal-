@@ -1,6 +1,7 @@
 import { Check, Clock, KeyRound, LogOut, Moon, RotateCcw, Server, Sun, Users } from 'lucide-react'
 import { Link } from 'react-router'
 import type { User } from '@/api/generated/model/user.zod'
+import { preloadScreen } from '@/app/screens'
 import { canApprove } from '@/auth/roles'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -183,21 +184,21 @@ export default function AccountMenu({ user, onSignOut, compact, inDrawer = false
         <DropdownMenuSeparator className="mx-0 my-0" />
         <div className="p-1">
           <DropdownMenuItem asChild>
-            <Link to="/services">
+            <Link to="/services" onFocus={() => preloadScreen('/services')}>
               <Server aria-hidden="true" />
               {screens.services.title}
             </Link>
           </DropdownMenuItem>
           {canApprove(user.role) ? (
             <DropdownMenuItem asChild>
-              <Link to="/users">
+              <Link to="/users" onFocus={() => preloadScreen('/users')}>
                 <Users aria-hidden="true" />
                 {screens.users.title}
               </Link>
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem asChild>
-            <Link to="/account/password">
+            <Link to="/account/password" onFocus={() => preloadScreen('/account/password')}>
               <KeyRound aria-hidden="true" />
               {screens.password.title}
             </Link>

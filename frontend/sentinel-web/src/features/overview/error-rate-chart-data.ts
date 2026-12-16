@@ -12,7 +12,7 @@ export function ruleThreshold(rules: readonly DetectionRule[], kind: DetectionRu
   return rules.find((rule) => rule.kind === kind && rule.enabled)?.threshold ?? null
 }
 
-export interface ChartGeometry {
+interface ChartGeometry {
   yMax: number
   /** Position of each point as a percentage of the plot, from the top left. */
   positions: { x: number; y: number }[]

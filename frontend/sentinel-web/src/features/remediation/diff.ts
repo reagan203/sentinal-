@@ -4,7 +4,7 @@
  * interpreted as HTML.
  */
 
-export type DiffLineKind = 'hunk' | 'add' | 'remove' | 'context' | 'note'
+type DiffLineKind = 'hunk' | 'add' | 'remove' | 'context' | 'note'
 
 export interface DiffLine {
   kind: DiffLineKind

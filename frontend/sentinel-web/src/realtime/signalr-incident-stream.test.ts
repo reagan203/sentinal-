@@ -2,7 +2,8 @@ import { buildTimeline, IDS } from '@/mocks/fixtures'
 import { hubConnectionDouble } from '@/test/hub-connection-double'
 import type { IncidentEventEnvelope } from './events.schema'
 import type { ConnectionState } from './incident-stream'
-import { HUB, redactTokens, SignalRIncidentStream, type SignalRIncidentStreamOptions } from './signalr-incident-stream'
+import { redactTokens } from './redact-tokens'
+import { HUB, SignalRIncidentStream, type SignalRIncidentStreamOptions } from './signalr-incident-stream'
 
 const INCIDENT = IDS.incident
 const OTHER = '7b1e3c0a-4d2f-4a8e-9b61-000000000002'

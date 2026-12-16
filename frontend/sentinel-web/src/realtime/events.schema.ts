@@ -70,7 +70,6 @@ export const eventTypes = [
   'IncidentEscalated',
   'IncidentResolved',
 ] as const
-export const EventTypeSchema = z.enum(eventTypes)
 
 const SeveritySchema = z.enum(['Low', 'Medium', 'High', 'Critical'])
 const EvidenceTypeSchema = z.enum(['Metric', 'Log', 'Trace', 'Deployment', 'Commit', 'CodeRef'])

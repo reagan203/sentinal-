@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { approveRollback, rejectRollback } from '@/api/generated/deployments/deployments'
 import { ApiError } from '@/api/http'
+import { invalidatePaths } from '@/lib/query-paths'
 
 /**
  * Approves or rejects a proposed rollback (POST /rollbacks/{id}/approve and /reject). Orval generated the
@@ -15,18 +16,7 @@ export function useRollbackDecision(rollbackId: string) {
 
   // The rollback is a remediation of its incident; deployments and environments change after it.
   const refresh = () =>
-    queryClient.invalidateQueries({
-      predicate: ({ queryKey }: { queryKey: QueryKey }) => {
-        const path = typeof queryKey[0] === 'string' ? queryKey[0] : ''
-        return (
-          path.startsWith('/incidents') ||
-          path.startsWith('/remediations') ||
-          path.startsWith('/services') ||
-          path.startsWith('/deployments') ||
-          path === '/environments'
-        )
-      },
-    })
+    invalidatePaths(queryClient, '/incidents', '/remediations', '/services', '/deployments', '/environments')
 
   const settle = {
     onSettled: (_data: unknown, error: unknown) => {
@@ -66,6 +56,6 @@ export function rollbackErrorMessage(error: unknown, action: 'approve' | 'reject
     const detail = error.problem?.detail ?? 'it was already decided.'
     return `This rollback can no longer be ${action === 'approve' ? 'approved' : 'rejected'}: ${detail} The page has been refreshed.`
   }
-  if (error.status === 400) return Object.values(error.fieldErrors ?? {}).flat().join(' ') || 'Give another reason.'
+  if (error.isInvalid) return error.fieldText || 'Give another reason.'
   return `Could not ${action} the rollback (HTTP ${error.status}). Try again.`
 }

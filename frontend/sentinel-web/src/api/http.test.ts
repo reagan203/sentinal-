@@ -1,6 +1,5 @@
 import {
   ApiError,
-  clearTokenProvider,
   customFetch,
   getApiBaseUrl,
   setTokenProvider,
@@ -42,7 +41,7 @@ async function expectApiError(promise: Promise<unknown>): Promise<ApiError> {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
-  clearTokenProvider()
+  setTokenProvider({ getToken: () => null })
 })
 
 describe('getApiBaseUrl', () => {
@@ -202,7 +201,7 @@ describe('customFetch error handling (RFC 9457)', () => {
     const error = await expectApiError(customFetch('/incidents'))
 
     expect(error.status).toBe(500)
-    expect(error.isServerError).toBe(true)
+    expect(error.isClientError).toBe(false)
     expect(error.message).toBe('upstream exploded')
     expect(error.problem).toBeUndefined()
   })

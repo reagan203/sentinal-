@@ -8,7 +8,8 @@ import type { IncidentState, IncidentSummary } from '@/api/generated/model'
 import { approver, buildHealth, buildMetricSeries, detectionRules, incidentSummary, loginResponseFor } from '@/mocks/fixtures'
 import { server } from '@/mocks/server'
 import type { IncidentEventEnvelope } from '@/realtime/events.schema'
-import { FALLBACK_REFRESH_MS, type CreateStream } from '@/realtime/app-incident-stream'
+import { REFRESH_MS } from '@/lib/refresh'
+import { type CreateStream } from '@/realtime/app-incident-stream'
 import { overviewEventTypes } from '@/realtime/incident-stream'
 import { controllableStream } from '@/test/controllable-stream'
 import { hubConnectionDouble } from '@/test/hub-connection-double'
@@ -455,7 +456,7 @@ describe('live updates', () => {
     await act(() => delay(200))
     expect(screen.getByText('Live updates unavailable, refreshing every 30 s')).toBeInTheDocument()
     source.items = [incident(1, 'Resolved')]
-    await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS.fallback))
     await act(() => delay(200))
     expect(tile('Resolved or closed')).toHaveTextContent(/^1$/)
   })
@@ -599,7 +600,7 @@ describe('UI-17: the SignalR stream on the Overview', () => {
     expect(screen.queryByText('Live updates on')).not.toBeInTheDocument()
 
     source.items = [incident(1, 'Resolved')]
-    await act(() => vi.advanceTimersByTimeAsync(FALLBACK_REFRESH_MS))
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS.fallback))
     await act(() => delay(200))
     expect(source.requests).toBe(3)
     expect(tile('Resolved or closed')).toHaveTextContent(/^1$/)

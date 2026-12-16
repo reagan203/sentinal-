@@ -1,13 +1,18 @@
-import { IncidentState, Severity } from '@/api/generated/model'
-import { listIncidentsParamsQMax, type ListIncidentsParams } from '@/api/generated/model'
+import {
+  IncidentState,
+  listIncidentsParamsPageSizeDefault as DEFAULT_PAGE_SIZE,
+  listIncidentsParamsPageSizeMax as MAX_PAGE_SIZE,
+  listIncidentsParamsQMax,
+  Severity,
+  type ListIncidentsParams,
+} from '@/api/generated/model'
 
 /**
  * History's URL query (UI-10, UI-T31). Only what GET /incidents supports is read: `status` (an
  * IncidentState, repeated to match any of several), `service` (a service id), `severity` (one Severity), `q` (text in the key, title or service), `page` and
  * `pageSize` (1-100). `report` names the incident whose report is open.
  */
-export const PAGE_SIZES = [20, 50, 100] as const
-export const DEFAULT_PAGE_SIZE = 20
+export const PAGE_SIZES = [DEFAULT_PAGE_SIZE, 50, MAX_PAGE_SIZE] as const
 export const SEARCH_MAX = listIncidentsParamsQMax
 
 export interface HistoryQuery {
@@ -56,7 +61,7 @@ export function readHistoryQuery(params: URLSearchParams): HistoryQuery {
   const page = pick('page', (raw) => positiveInt(raw)) ?? 1
   const pageSize = pick('pageSize', (raw) => {
     const n = positiveInt(raw)
-    return n !== undefined && n <= 100 ? n : undefined
+    return n !== undefined && n <= MAX_PAGE_SIZE ? n : undefined
   }) ?? DEFAULT_PAGE_SIZE
   const report = params.get('report') || undefined
 

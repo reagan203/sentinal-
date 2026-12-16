@@ -1,4 +1,3 @@
-import { HubConnectionBuilder, LogLevel, type ILogger } from '@microsoft/signalr'
 import { getIncidentTimeline } from '@/api/generated/incidents/incidents'
 import { safeParseIncidentEvent, type IncidentEventEnvelope } from './events.schema'
 import { IncidentSequencer } from './incident-sequencer'
@@ -10,6 +9,7 @@ import {
   type IncidentStream,
   type Unsubscribe,
 } from './incident-stream'
+import { redactTokens } from './redact-tokens'
 
 /**
  * Names from src/Sentinel.Api/Hubs/IncidentHub.cs (the hub code is the source of truth; see
@@ -30,7 +30,7 @@ export const HUB = {
  * Waits between attempts, for a dropped connection (SignalR's automatic reconnect) and for a first
  * connection that failed (this stream). After the last one the stream gives up and screens poll.
  */
-export const RECONNECT_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_000, 20_000, 30_000]
+const RECONNECT_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_000, 20_000, 30_000]
 
 /** The part of @microsoft/signalr's HubConnection this stream uses, so tests can drive a double. */
 export interface HubConnectionLike {
@@ -64,43 +64,21 @@ export interface SignalRIncidentStreamOptions {
 
 type AnyHandler = (event: IncidentEventEnvelope) => void
 
-/** Removes access tokens from anything that may be logged: SignalR puts them in WebSocket URLs. */
-export function redactTokens(text: string): string {
-  return text
-    .replace(/(access_token=)[^&\s"']+/gi, '$1[redacted]')
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/g, '$1[redacted]')
-}
-
 function safeError(error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error)
   return new Error(redactTokens(message))
 }
 
-/** SignalR's own log lines, warnings and up only, with tokens removed. */
-const redactingLogger: ILogger = {
-  log(level, message) {
-    if (level >= LogLevel.Warning) console.warn('[SignalR]', redactTokens(message))
-  },
-}
-
-function createHubConnection(
-  hubUrl: string,
-  accessTokenFactory: () => Promise<string>,
-  delays: readonly number[],
-): HubConnectionLike {
-  return new HubConnectionBuilder()
-    .withUrl(hubUrl, { accessTokenFactory })
-    .withAutomaticReconnect([...delays])
-    .configureLogging(redactingLogger)
-    .build()
-}
+/** Enough of an invalid event to find it in the server's log, without its payload. */
+const MAX_LOGGED_TYPE_LENGTH = 64
+const MAX_LOGGED_PATHS = 5
 
 /** Describes an envelope that failed validation without repeating its payload. */
 function describeInvalid(candidate: unknown, issues: readonly { path: PropertyKey[] }[]): string {
   const record = typeof candidate === 'object' && candidate !== null ? (candidate as Record<string, unknown>) : {}
-  const type = typeof record.type === 'string' ? record.type.slice(0, 64) : 'unknown'
+  const type = typeof record.type === 'string' ? record.type.slice(0, MAX_LOGGED_TYPE_LENGTH) : 'unknown'
   const sequence = typeof record.sequence === 'number' ? record.sequence : 'unknown'
-  const paths = [...new Set(issues.map((issue) => issue.path.map(String).join('.') || '(root)'))].slice(0, 5)
+  const paths = [...new Set(issues.map((issue) => issue.path.map(String).join('.') || '(root)'))].slice(0, MAX_LOGGED_PATHS)
   return `Dropped an invalid incident event (type ${type}, sequence ${sequence}); invalid at ${paths.join(', ')}`
 }
 
@@ -116,6 +94,7 @@ export class SignalRIncidentStream implements IncidentStream {
   readonly #options: SignalRIncidentStreamOptions
   readonly #fetchTimeline: NonNullable<SignalRIncidentStreamOptions['fetchTimeline']>
   readonly #onError: (error: Error) => void
+  readonly #delays: readonly number[]
 
   readonly #handlers = new Map<IncidentEventType | 'any', Set<AnyHandler>>()
   readonly #reconnectedCallbacks = new Set<(result: { recovered: boolean }) => void>()
@@ -135,6 +114,7 @@ export class SignalRIncidentStream implements IncidentStream {
 
   constructor(options: SignalRIncidentStreamOptions) {
     this.#options = options
+    this.#delays = options.reconnectDelaysMs ?? RECONNECT_DELAYS_MS
     this.#onError = options.onError ?? ((error) => console.warn('[SignalRIncidentStream]', error.message))
     this.#fetchTimeline =
       options.fetchTimeline ?? ((incidentId, afterSequence) => getIncidentTimeline(incidentId, { afterSequence }))
@@ -146,13 +126,15 @@ export class SignalRIncidentStream implements IncidentStream {
 
   async start(): Promise<void> {
     if (this.#running) return
-    const tokenFactory = async () => (await this.#options.accessTokenFactory()) ?? ''
-    const delays = this.#options.reconnectDelaysMs ?? RECONNECT_DELAYS_MS
-    const connection = this.#options.createConnection
-      ? this.#options.createConnection(this.#options.hubUrl, tokenFactory)
-      : createHubConnection(this.#options.hubUrl, tokenFactory, delays)
-    this.#connection = connection
     this.#running = true
+    const tokenFactory = async () => (await this.#options.accessTokenFactory()) ?? ''
+    const { hubUrl, createConnection } = this.#options
+    const connection = createConnection
+      ? createConnection(hubUrl, tokenFactory)
+      : await this.#loadConnection(hubUrl, tokenFactory)
+    // Stopped while the SignalR client was downloading.
+    if (!connection) return
+    this.#connection = connection
     const current = () => this.#connection === connection
 
     connection.on(HUB.eventMethod, (candidate) => {
@@ -177,6 +159,20 @@ export class SignalRIncidentStream implements IncidentStream {
     await this.#connectFirst(connection, 0)
   }
 
+  /** Downloads the SignalR client. Undefined when the stream was stopped meanwhile; throws when it cannot be loaded. */
+  async #loadConnection(hubUrl: string, tokenFactory: () => Promise<string>): Promise<HubConnectionLike | undefined> {
+    const epoch = this.#epoch
+    try {
+      const { createHubConnection } = await import('./signalr-connection')
+      if (epoch !== this.#epoch) return undefined
+      return createHubConnection(hubUrl, tokenFactory, this.#delays)
+    } catch (error) {
+      if (epoch !== this.#epoch) return undefined
+      this.#shutDown()
+      throw safeError(error)
+    }
+  }
+
   /**
    * A failed first connection is retried with the same backoff as a dropped one, showing
    * 'reconnecting' meanwhile; joins made meanwhile are applied once it connects. start() resolves
@@ -189,8 +185,7 @@ export class SignalRIncidentStream implements IncidentStream {
       if (this.#connection !== connection) return
       this.#onError(safeError(error))
       if (attempt === 0) this.#emitConnection('reconnecting')
-      const delays = this.#options.reconnectDelaysMs ?? RECONNECT_DELAYS_MS
-      if (attempt >= delays.length) {
+      if (attempt >= this.#delays.length) {
         this.#shutDown()
         this.#emitConnection('disconnected')
         return
@@ -198,7 +193,7 @@ export class SignalRIncidentStream implements IncidentStream {
       this.#retryTimer = setTimeout(() => {
         this.#retryTimer = undefined
         void this.#connectFirst(connection, attempt + 1)
-      }, delays[attempt])
+      }, this.#delays[attempt])
       return
     }
     if (this.#connection !== connection) return
