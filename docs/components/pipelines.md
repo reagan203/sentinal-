@@ -210,7 +210,7 @@ deployment linked to the fix, a retried PR open queuing nothing new, the rollbac
 | `SENTINEL_TOKEN` | secret | all three environments | `SENTINEL_PIPELINE_TOKEN` |
 | `SENTINEL_URL` | repo variable | | `http://localhost:8080` |
 | `PAYMENTS_SERVICE_ID` | repo variable | | `5e6d0a2b-0000-4000-8000-000000000101` |
-| `GITHUB_TOKEN` | built in | | GHCR push (`packages: write`) |
+| `GITHUB_TOKEN` | built in | | GHCR push (`packages: write`), and the pull in each deploy job: the token of one job stops working when that job ends |
 
 ## Assumptions to confirm with Dev 3
 
