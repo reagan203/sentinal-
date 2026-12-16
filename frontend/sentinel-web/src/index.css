@@ -1,0 +1,315 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+/* Day shift only (UI-07): the night watch keeps its own look. */
+@custom-variant day (&:not(.dark *));
+
+/*
+  Sentinel precinct tokens (UI-07).
+  Day shift (light) = warm case-file paper with navy ink. Night watch (dark) = blue-black streets
+  under sodium streetlight amber. The theme follows the local clock (src/theme/ThemeProvider.tsx).
+  Status colours stay reserved for health; siren red/blue only appears on active critical cases.
+  Text/surface pairs are chosen for WCAG AA.
+*/
+:root {
+  --radius: 0.5rem;
+
+  --background: #f7f5f0;
+  --foreground: #14213d;
+  --card: #ffffff;
+  --card-foreground: #14213d;
+  --popover: #ffffff;
+  --popover-foreground: #14213d;
+  --primary: #1e3a8a;
+  --primary-foreground: #ffffff;
+  --secondary: #ece8df;
+  --secondary-foreground: #14213d;
+  --muted: #ece8df;
+  --muted-foreground: #424b5c;
+  --accent: #e9e1cd;
+  --accent-foreground: #14213d;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --border: #d6cdb9;
+  --input: #c4b9a2;
+  --ring: #1e3a8a;
+
+  /* Status palette: Healthy / Degraded / Critical. */
+  --status-healthy: #047857;
+  --status-degraded: #b45309;
+  --status-critical: #b91c1c;
+
+  /* Precinct accents. shift-accent = daylight brass / night sodium lamp; agent = Sentinel's own work. */
+  --shift-accent: #a16207;
+  /* Day badge and call-to-action trim: precinct navy-black with brass gold. */
+  --badge-ink: #0f1a2e;
+  --badge-gold: #c9a227;
+  --agent: #6d28d9;
+  --siren-red: #dc2626;
+  --siren-blue: #2563eb;
+
+  /* Chart bars; palettes override it (src/theme/palettes.ts). */
+  --chart: #1e3a8a;
+
+  /* In-app terminal (Case log): a light console by day, a dark one by night. Tag colours are
+     tuned per mode so each stays readable on its console. */
+  --term-bg: #fbfaf6;
+  --term-fg: #1f2937;
+  --term-dim: #525a67;
+  --term-border: #d6cdb9;
+  --term-detect: #92400e;
+  --term-state: #1d4ed8;
+  --term-agent: #6d28d9;
+  --term-evidence: #0e7490;
+  --term-sandbox: #0f766e;
+  --term-human: #93560a;
+  --term-ship: #137034;
+  --term-alert: #b91c1c;
+  --term-closed: #047857;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #0b0e14;
+  --foreground: #e6e8ee;
+  --card: #121722;
+  --card-foreground: #e6e8ee;
+  --popover: #121722;
+  --popover-foreground: #e6e8ee;
+  --primary: #3b6fe0;
+  --primary-foreground: #ffffff;
+  --secondary: #1a2130;
+  --secondary-foreground: #e6e8ee;
+  --muted: #1a2130;
+  --muted-foreground: #9aa3b5;
+  --accent: #212a3b;
+  --accent-foreground: #e6e8ee;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: #252e40;
+  --input: #2a3446;
+  --ring: #f5b544;
+
+  /* Lighter status tones read clearly on night surfaces. */
+  --status-healthy: #34d399;
+  --status-degraded: #fbbf24;
+  --status-critical: #f87171;
+
+  --shift-accent: #f5b544;
+  --agent: #a78bfa;
+  --siren-red: #f87171;
+  --siren-blue: #60a5fa;
+
+  --chart: #f5b544;
+
+  --term-bg: #080b11;
+  --term-fg: #dfe3ea;
+  --term-dim: #8b93a3;
+  --term-border: #252e40;
+  --term-detect: #f5b544;
+  --term-state: #93c5fd;
+  --term-agent: #c4b5fd;
+  --term-evidence: #67e8f9;
+  --term-sandbox: #5eead4;
+  --term-human: #fde047;
+  --term-ship: #86efac;
+  --term-alert: #fca5a5;
+  --term-closed: #34d399;
+}
+
+/* Expose the tokens as Tailwind color/radius utilities. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-status-healthy: var(--status-healthy);
+  --color-status-degraded: var(--status-degraded);
+  --color-status-critical: var(--status-critical);
+
+  --color-shift-accent: var(--shift-accent);
+  --color-badge-ink: var(--badge-ink);
+  --color-badge-gold: var(--badge-gold);
+  --color-agent: var(--agent);
+  --color-siren-red: var(--siren-red);
+  --color-siren-blue: var(--siren-blue);
+  --color-chart: var(--chart);
+  --color-term-bg: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --color-term-dim: var(--term-dim);
+  --color-term-border: var(--term-border);
+
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  body {
+    background-color: var(--color-background);
+    /*
+      Ambient colour behind every screen: the palette's primary glows from the top left and its
+      accent from the bottom right. Low strength, so cards and text keep their contrast.
+    */
+    background-image:
+      radial-gradient(ellipse 80% 60% at 0% 0%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 70%),
+      radial-gradient(ellipse 70% 55% at 100% 100%, color-mix(in srgb, var(--shift-accent) 14%, transparent), transparent 70%);
+    background-attachment: fixed;
+    min-height: 100vh;
+    color: var(--color-foreground);
+    font-feature-settings: "rlig" 1, "calt" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/*
+  Smooth day/night handover. Scoped to the brief window ThemeProvider marks with
+  html.shift-changing, so live status updates still switch instantly.
+*/
+@media (prefers-reduced-motion: no-preference) {
+  html.shift-changing body,
+  html.shift-changing body * {
+    transition-property: background-color, border-color, color;
+    transition-duration: 200ms;
+    transition-timing-function: ease-out;
+  }
+}
+
+/* Header wash: morning light by day, streetlight glow by night. */
+.shift-wash {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--shift-accent) 8%, transparent),
+    transparent 70%
+  );
+}
+
+/*
+  Siren: alternating red/blue edge glow for active critical cases only.
+  Static red edge when the user prefers reduced motion.
+*/
+.siren {
+  box-shadow: inset 3px 0 0 var(--siren-red);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .siren {
+    animation: siren 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes siren {
+  0%, 100% {
+    box-shadow: inset 3px 0 0 var(--siren-red), 0 0 18px -6px var(--siren-red);
+  }
+  50% {
+    box-shadow: inset 3px 0 0 var(--siren-blue), 0 0 18px -6px var(--siren-blue);
+  }
+}
+
+/*
+  Hover glow (UI-07, day shift). The colour says what the element is: --glow is set per tone
+  (critical, degraded, healthy, agent, neutral). Kept subtle: a tinted 1px edge and a soft halo.
+*/
+.glow {
+  --glow: var(--primary);
+}
+.glow-critical { --glow: var(--status-critical); }
+.glow-degraded { --glow: var(--status-degraded); }
+.glow-healthy { --glow: var(--status-healthy); }
+.glow-agent { --glow: var(--agent); }
+.glow-gold { --glow: var(--badge-gold); }
+
+:root:not(.dark) .glow {
+  box-shadow: 0 1px 2px rgb(20 33 61 / 0.06);
+}
+:root:not(.dark) .glow:hover,
+:root:not(.dark) .glow:focus-within {
+  border-color: color-mix(in srgb, var(--glow) 45%, var(--border));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--glow) 18%, transparent),
+    0 8px 24px -12px color-mix(in srgb, var(--glow) 55%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glow {
+    transition:
+      box-shadow 180ms ease-out,
+      border-color 180ms ease-out,
+      transform 180ms ease-out,
+      background-color 200ms ease-out,
+      color 200ms ease-out;
+  }
+  :root:not(.dark) .glow:hover {
+    transform: translateY(-1px);
+  }
+
+  /* Page entrance: once per navigation, short, so content never waits on it. */
+  .page-enter {
+    animation: page-enter 240ms ease-out both;
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+  Card glow: a halo in the palette's primary colour while the pointer is on the card, or while
+  focus is inside it, so keyboard users get the same cue.
+*/
+.card-glow {
+  transition: box-shadow 250ms ease-out, border-color 250ms ease-out;
+}
+.card-glow:hover,
+.card-glow:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent),
+    0 0 40px -4px color-mix(in srgb, var(--primary) 50%, transparent),
+    0 0 90px -20px color-mix(in srgb, var(--shift-accent) 45%, transparent);
+}
+
+/* Toasts drop in from the top; they simply appear when the user prefers reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .toast-enter {
+    animation: toast-enter 220ms ease-out;
+  }
+}
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}

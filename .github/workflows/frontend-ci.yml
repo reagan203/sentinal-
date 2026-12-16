@@ -1,0 +1,89 @@
+name: frontend-ci
+
+on:
+  # Runs on every PR to main (no paths filter) so the `frontend-ci / build`
+  # required check always reports and never blocks a merge by staying "Expected".
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - "frontend/sentinel-web/**"
+      - ".github/workflows/frontend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true # safe for CI; never for deploys
+
+jobs:
+  build:
+    name: build
+    # GitHub-hosted only: never the self-hosted runner (deep-end S6).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend/sentinel-web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/sentinel-web/.node-version
+          cache: npm
+          cache-dependency-path: frontend/sentinel-web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+  # UI-T35 (UI-13): axe on every screen and state at 375 and 1440 px, light and dark, against a
+  # production preview of the e2e build with mocks. Fails on serious or critical findings.
+  # The UI-T36 visual baselines are win32-only and are not compared here (see e2e/README.md).
+  a11y:
+    name: a11y
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend/sentinel-web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/sentinel-web/.node-version
+          cache: npm
+          cache-dependency-path: frontend/sentinel-web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Accessibility (UI-T35)
+        run: npm run test:e2e:a11y
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: a11y-report
+          path: frontend/sentinel-web/playwright-report
+          retention-days: 7
