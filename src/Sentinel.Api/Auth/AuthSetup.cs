@@ -18,6 +18,7 @@ using Sentinel.Contracts;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Persistence;
+using Sentinel.Infrastructure.Settings;
 
 namespace Sentinel.Api.Auth;
 
@@ -260,7 +261,7 @@ public static class AuthSetup
             {
                 var section = configuration.GetSection("Sentinel:Auth");
                 o.RegistrationEnabled = section.GetValue(nameof(AuthOptions.RegistrationEnabled), o.RegistrationEnabled);
-                o.RegistrationEmailDomains = section.GetSection(nameof(AuthOptions.RegistrationEmailDomains)).Get<string[]>() ?? [];
+                o.RegistrationEmailDomains = SettingsCatalog.ReadList(configuration, "Sentinel:Auth:RegistrationEmailDomains");
                 o.JwtKey = configuration["SENTINEL_JWT_KEY"] ?? configuration["Sentinel:Auth:JwtKey"] ?? string.Empty;
                 o.PipelineToken = configuration["SENTINEL_PIPELINE_TOKEN"] ?? configuration["Sentinel:Auth:PipelineToken"] ?? string.Empty;
             })

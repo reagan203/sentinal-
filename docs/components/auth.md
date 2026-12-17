@@ -27,7 +27,8 @@ Created by `dotnet run --project src/Sentinel.Api -- seed` (idempotent) with the
 Sign-up is on by default. `SENTINEL_REGISTRATION_ENABLED=false` turns it off in compose (the setting is
 `Sentinel:Auth:RegistrationEnabled`), and `Sentinel__Auth__RegistrationEmailDomains__0=acme.test` limits it to a domain.
 The email address is not verified, so the domain limit alone does not prove who signed up. A Viewer can read all incidents
-and evidence: turn sign-up off on a server that strangers can reach.
+and evidence: turn sign-up off on a server that strangers can reach. An Approver can change both on the Settings page; what
+is saved there wins over the environment ([settings.md](settings.md)).
 
 **Temporary passwords.** Sentinel sends no email, so the Approver passes the password on. The response shows it once; only
 its hash is stored. Until the user replaces it, `mustChangePassword` is true and everything except `/auth/*` answers 403

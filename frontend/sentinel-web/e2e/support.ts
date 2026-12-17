@@ -136,6 +136,15 @@ export const STATES: ScreenState[] = [
     },
   },
   {
+    name: 'settings',
+    open: async (page) => {
+      await signIn(page, '/settings')
+      await settled(page)
+      await heading(page, 'Settings')
+      await expect(page.getByRole('form', { name: 'AI model' })).toBeVisible()
+    },
+  },
+  {
     name: 'services',
     open: async (page) => {
       await signIn(page, '/services')

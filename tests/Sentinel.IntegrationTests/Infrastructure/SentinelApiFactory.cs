@@ -26,6 +26,7 @@ public sealed class SentinelApiFactory(string connectionString, IReadOnlyDiction
         builder.UseSetting("SENTINEL_JWT_KEY", JwtKey);
         builder.UseSetting("SENTINEL_PIPELINE_TOKEN", PipelineToken);
         builder.UseSetting("SENTINEL_SEED_PASSWORD", SeedPassword);
+        builder.UseSetting("Sentinel:Settings:LoadTimeout", "00:00:00"); // one attempt: some tests have no database
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
             builder.UseSetting(key, value);

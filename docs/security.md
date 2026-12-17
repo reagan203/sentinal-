@@ -16,6 +16,7 @@ deep-end S1..S8 and A4. Each row says how the control works today and which test
 | Runaway agents or cost | 40-step guard, 150k tokens, 25 tool calls, 60 s timeouts | Dev 2. Platform side: jobs stop after 3 attempts (then Dead), leases expire | AI-T04, AI-T11, AI-T54; PL-T19 |
 | Unsafe production change | GitHub Environment reviewer; no production credentials in Sentinel | The production job waits for a required reviewer (public repo, deep-end S5). Sentinel only reports deployments and answers the gate; it holds no deploy credentials. Rollbacks are approved in Sentinel and dispatched to `production-rollback` | PL-T28 |
 | Sandbox escape | `--network none` (internal network), non-root, read-only root fs, no Docker socket, limits | `DockerSandboxRunner`: internal per-run network, user 10001, read-only rootfs, 1 GB, 2 CPUs, 180 s, no socket mount | PL-T32 |
+| Settings changed from a browser | Allow-list, Approver only, secrets never returned | `SettingsCatalog` leaves out secrets, the endpoints they are sent to and the Docker endpoint. The API says only whether a secret is set. Each change is stored with the user and logged by name, without the value | PL-T44, PL-T45 |
 | Duplicate incidents | Fingerprint of service + rule, 15 min | Dev 2 (detection) | AI-T14 |
 
 ## Platform limits and budgets

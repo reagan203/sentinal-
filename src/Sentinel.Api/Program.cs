@@ -13,6 +13,7 @@ using Sentinel.Contracts;
 using Sentinel.Infrastructure;
 using Sentinel.Infrastructure.Persistence;
 using Sentinel.Infrastructure.Realtime;
+using Sentinel.Infrastructure.Settings;
 using Sentinel.Infrastructure.Telemetry;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Pipeline;
@@ -29,6 +30,7 @@ if (HealthProbe.IsRequested(args))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+await builder.AddSavedSettingsAsync(SettingHost.Api); // PL-25: before anything reads the configuration
 
 builder.Services.AddControllers(o => o.Conventions.Add(new ApproverWritesConvention()))
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -44,6 +46,7 @@ builder.Services.AddSentinelJobQueue(builder.Configuration);
 builder.Services.AddSentinelWebhookIntake(builder.Configuration);
 builder.Services.AddSentinelDeployments(builder.Configuration);
 builder.Services.AddSentinelWriteSide(builder.Configuration);
+builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddOptions<GitHubWebhookOptions>().Configure(o =>
     o.Secret = builder.Configuration["SENTINEL_GITHUB_WEBHOOK_SECRET"] ?? builder.Configuration["Sentinel:GitHub:WebhookSecret"] ?? string.Empty);
 
