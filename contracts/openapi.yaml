@@ -20,6 +20,8 @@ tags:
     description: "Sign-in, sign-up, the current user and their password."
   - name: "users"
     description: "Accounts, roles, access and password resets (Approver only)."
+  - name: "settings"
+    description: "How Sentinel itself is set up (Approver only)."
   - name: "projects"
     description: "Projects, services registration and repositories."
   - name: "services"
@@ -241,6 +243,51 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /settings:
+    get:
+      operationId: "getSettings"
+      tags:
+        - "settings"
+      summary: "Read the settings"
+      description: "Approver only. The settings with their saved and running values, which secrets are set (never their values), and what the API and the worker last reported."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      operationId: "updateSettings"
+      tags:
+        - "settings"
+      summary: "Change settings"
+      description: "Approver only. Saves all changes or none; a 400 names each refused setting in errors. Changes apply when the processes that use them restart."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSettingsRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
   /projects:
@@ -1782,6 +1829,218 @@ components:
         temporaryPassword:
           type: "string"
           description: "Shown once; only its hash is stored."
+    SettingHost:
+      type: "string"
+      enum:
+        - "Api"
+        - "Worker"
+    SettingKind:
+      type: "string"
+      enum:
+        - "Mode"
+        - "Choice"
+        - "Text"
+        - "Url"
+        - "Number"
+        - "Toggle"
+        - "List"
+    SecretState:
+      type: "string"
+      enum:
+        - "Set"
+        - "Missing"
+        - "Unknown"
+    Setting:
+      type: "object"
+      required:
+        - "key"
+        - "group"
+        - "label"
+        - "description"
+        - "kind"
+        - "hosts"
+        - "value"
+        - "runningValue"
+        - "saved"
+        - "restartRequired"
+        - "options"
+        - "minimum"
+        - "maximum"
+        - "updatedAt"
+        - "updatedBy"
+      properties:
+        key:
+          type: "string"
+        group:
+          type: "string"
+          description: "Section of the Settings page."
+        label:
+          type: "string"
+        description:
+          type: "string"
+        kind:
+          $ref: "#/components/schemas/SettingKind"
+        hosts:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/SettingHost"
+          description: "The processes that use it and must restart after a change."
+        value:
+          type: "string"
+          description: "What applies after the next restart. A Mode is Fake or Real, a Toggle true or false, a List is comma-separated."
+        runningValue:
+          type:
+            - "string"
+            - "null"
+          description: "What is in use now. Null when the process has not reported."
+        saved:
+          type: "boolean"
+          description: "True when it was saved here; false when it comes from the environment or is the default."
+        restartRequired:
+          type: "boolean"
+        options:
+          type: "array"
+          items:
+            type: "string"
+          description: "The allowed values of a Mode or Choice; otherwise empty."
+        minimum:
+          type:
+            - "number"
+            - "null"
+        maximum:
+          type:
+            - "number"
+            - "null"
+        updatedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        updatedBy:
+          type:
+            - "string"
+            - "null"
+          description: "Name of the user who saved it."
+    SecretStatus:
+      type: "object"
+      description: "A secret that stays in the environment. Its value is never returned."
+      required:
+        - "key"
+        - "label"
+        - "variable"
+        - "description"
+        - "host"
+        - "state"
+      properties:
+        key:
+          type: "string"
+        label:
+          type: "string"
+        variable:
+          type: "string"
+          description: "Environment variable it is set with."
+        description:
+          type: "string"
+        host:
+          $ref: "#/components/schemas/SettingHost"
+        state:
+          $ref: "#/components/schemas/SecretState"
+    SettingsCheck:
+      type: "object"
+      required:
+        - "name"
+        - "status"
+        - "description"
+      properties:
+        name:
+          type: "string"
+        status:
+          type: "string"
+          description: "Healthy, Degraded or Unhealthy."
+        description:
+          type:
+            - "string"
+            - "null"
+    SettingsHost:
+      type: "object"
+      description: "What one process last reported about itself."
+      required:
+        - "name"
+        - "online"
+        - "startedAt"
+        - "reportedAt"
+        - "restartRequired"
+        - "checks"
+      properties:
+        name:
+          $ref: "#/components/schemas/SettingHost"
+        online:
+          type: "boolean"
+        startedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        reportedAt:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        restartRequired:
+          type: "boolean"
+        checks:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/SettingsCheck"
+    Settings:
+      type: "object"
+      required:
+        - "settings"
+        - "secrets"
+        - "hosts"
+      properties:
+        settings:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/Setting"
+        secrets:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/SecretStatus"
+        hosts:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/SettingsHost"
+    SettingChange:
+      type: "object"
+      required:
+        - "key"
+        - "value"
+      properties:
+        key:
+          type: "string"
+          minLength: 1
+        value:
+          type:
+            - "string"
+            - "null"
+          maxLength: 500
+          description: "Null removes the saved value, so the one from the environment applies again."
+    UpdateSettingsRequest:
+      type: "object"
+      required:
+        - "changes"
+      properties:
+        changes:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/SettingChange"
+          minItems: 1
+          maxItems: 50
+      example:
+        changes:
+          - key: "llm.mode"
+            value: "Real"
     LoginResponse:
       type: "object"
       required:

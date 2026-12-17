@@ -4,7 +4,7 @@ using Sentinel.Infrastructure.Persistence.Entities;
 
 namespace Sentinel.Infrastructure.Persistence;
 
-/// <summary>EF Core context for the 20 SRS tables plus Jobs, WebhookDeliveries and IdempotencyKeys (PL-03).</summary>
+/// <summary>EF Core context for the 20 SRS tables plus Jobs, WebhookDeliveries, IdempotencyKeys (PL-03), Settings and HostReports (PL-25).</summary>
 public sealed class SentinelDbContext(DbContextOptions<SentinelDbContext> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
@@ -30,14 +30,16 @@ public sealed class SentinelDbContext(DbContextOptions<SentinelDbContext> option
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
     public DbSet<IdempotencyKey> IdempotencyKeys => Set<IdempotencyKey>();
+    public DbSet<SavedSetting> Settings => Set<SavedSetting>();
+    public DbSet<HostReport> HostReports => Set<HostReport>();
 
-    /// <summary>The 23 table names, for tests and tooling.</summary>
+    /// <summary>The 25 table names, for tests and tooling.</summary>
     public static readonly IReadOnlyList<string> TableNames =
     [
         "Users", "Projects", "Services", "Environments", "Repositories", "DetectionRules", "TelemetryLogs",
         "TelemetrySpans", "Incidents", "IncidentEvents", "Evidence", "Investigations", "AgentRuns", "Findings",
         "Remediations", "ValidationRuns", "Approvals", "Deployments", "PipelineRuns", "DeploymentVerifications",
-        "Jobs", "WebhookDeliveries", "IdempotencyKeys",
+        "Jobs", "WebhookDeliveries", "IdempotencyKeys", "Settings", "HostReports",
     ];
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>

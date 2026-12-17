@@ -56,3 +56,21 @@ public class IdempotencyKey
     public string Result { get; set; } = "{}";
     public DateTimeOffset CreatedAt { get; set; }
 }
+
+/// <summary>A value saved on the Settings page, on top of the environment (addition beyond SRS 9; PL-25). Never a secret.</summary>
+public class SavedSetting
+{
+    public string Key { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
+    public DateTimeOffset UpdatedAt { get; set; }
+    public Guid? UpdatedBy { get; set; }
+}
+
+/// <summary>What the API or the worker last said it runs with (addition beyond SRS 9; PL-25). One row per kind of process.</summary>
+public class HostReport
+{
+    public string Host { get; set; } = string.Empty;
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset ReportedAt { get; set; }
+    public string Report { get; set; } = "{}";
+}

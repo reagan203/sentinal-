@@ -1014,6 +1014,27 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Sentinel.Infrastructure.Persistence.Entities.HostReport", b =>
+                {
+                    b.Property<string>("Host")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Report")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("ReportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Host");
+
+                    b.ToTable("HostReports", (string)null);
+                });
+
             modelBuilder.Entity("Sentinel.Infrastructure.Persistence.Entities.IdempotencyKey", b =>
                 {
                     b.Property<string>("Key")
@@ -1106,6 +1127,30 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Jobs_Status", "\"Status\" IN ('Queued', 'Running', 'Done', 'Failed', 'Dead')");
                         });
+                });
+
+            modelBuilder.Entity("Sentinel.Infrastructure.Persistence.Entities.SavedSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("Settings", (string)null);
                 });
 
             modelBuilder.Entity("Sentinel.Infrastructure.Persistence.Entities.WebhookDelivery", b =>
@@ -1365,6 +1410,14 @@ namespace Sentinel.Infrastructure.Persistence.Migrations
                         .HasForeignKey("RemediationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Sentinel.Infrastructure.Persistence.Entities.SavedSetting", b =>
+                {
+                    b.HasOne("Sentinel.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Sentinel.Domain.Entities.Incident", b =>

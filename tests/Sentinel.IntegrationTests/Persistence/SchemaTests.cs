@@ -30,7 +30,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         {
             tables.ShouldContain(table);
         }
-        tables.Except(["__EFMigrationsHistory"]).Count().ShouldBe(23);
+        tables.Except(["__EFMigrationsHistory"]).Count().ShouldBe(25);
         (await db.Database.GetPendingMigrationsAsync(ct)).ShouldBeEmpty();
 
         // Running the migrator again is a no-op (run-once, idempotent).

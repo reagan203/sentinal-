@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
+using Sentinel.Infrastructure.Persistence.Entities;
 
 namespace Sentinel.Infrastructure.Persistence;
 
@@ -17,7 +18,7 @@ public sealed record DemoResetResult(IReadOnlyList<string> TruncatedTables, stri
 /// PL-20 runtime reset (deep-end R3): TRUNCATE incidents and everything hanging off them, the job queue, webhook
 /// deliveries, idempotency records, pipeline runs and telemetry, in one transaction. Never a mass DELETE (the
 /// Evidence table is append-only, and TRUNCATE is instant). Keeps users, the catalog (projects, services, environments,
-/// repositories, detection rules) and the deployment history, because rollbacks only target verified versions.
+/// repositories, detection rules), the settings and the deployment history, because rollbacks only target verified versions.
 /// Git history is never touched.
 /// </summary>
 public static class DemoReset
@@ -26,7 +27,7 @@ public static class DemoReset
     public static readonly IReadOnlySet<Type> Kept = new HashSet<Type>
     {
         typeof(User), typeof(Project), typeof(Service), typeof(ServiceEnvironment), typeof(Repository), typeof(DetectionRule),
-        typeof(Deployment), typeof(DeploymentVerification),
+        typeof(Deployment), typeof(DeploymentVerification), typeof(SavedSetting), typeof(HostReport),
     };
 
     public static async Task<DemoResetResult> ResetAsync(SentinelDbContext db, ILogger logger, CancellationToken ct)

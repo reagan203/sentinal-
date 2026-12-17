@@ -35,6 +35,14 @@ public static class SandboxRegistration
         return services;
     }
 
+    /// <summary>Only a Docker client for the health check, while the sandbox itself is simulated (PL-25).</summary>
+    public static IServiceCollection AddSandboxDockerProbe(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSandboxOptions(configuration);
+        services.TryAddSingleton<IDockerClient>(sp => CreateDockerClient(sp.GetRequiredService<IOptions<SandboxOptions>>().Value));
+        return services;
+    }
+
     /// <summary>The configured endpoint, or the docker CLI's own resolution (DOCKER_HOST, current context).</summary>
     public static IDockerClient CreateDockerClient(SandboxOptions options) =>
         string.IsNullOrWhiteSpace(options.DockerEndpoint)

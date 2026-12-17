@@ -3,8 +3,8 @@
 Owner: Dev 1. Code: `src/Sentinel.Infrastructure/Persistence`. Tests: `tests/Sentinel.IntegrationTests/Persistence`
 (PL-T01..PL-T03).
 
-EF Core 10 on Npgsql 10, one `SentinelDbContext`, one initial migration (`InitialSchema`) that creates all
-23 tables, the CHECK constraints and the evidence trigger.
+EF Core 10 on Npgsql 10, one `SentinelDbContext`, an initial migration (`InitialSchema`) that creates 23
+tables, the CHECK constraints and the evidence trigger, and later ones on top. `SavedSettings` adds two more: 25 tables.
 
 ## Tables by area
 
@@ -15,13 +15,13 @@ EF Core 10 on Npgsql 10, one `SentinelDbContext`, one initial migration (`Initia
 | Incident | Incidents, IncidentEvents, Evidence, Investigations, AgentRuns, Findings |
 | Remediation | Remediations, ValidationRuns, Approvals |
 | Delivery | Deployments, PipelineRuns, DeploymentVerifications |
-| Platform (extra) | Jobs, WebhookDeliveries, IdempotencyKeys |
+| Platform (extra) | Jobs, WebhookDeliveries, IdempotencyKeys, Settings, HostReports |
 
 The 20 SRS tables follow SRS section 9. Enums are stored as text with a `CK_<Table>_<Column>` CHECK constraint
 listing the allowed names, so a typo in hand-written SQL fails loudly. JSON columns are `jsonb` mapped to `string`;
 `Findings.EvidenceIds` is `uuid[]`; `Findings.Confidence` is `numeric(3,2)` with a 0..1 CHECK.
 
-### The three extra tables and why
+### The five extra tables and why
 
 - **Jobs**: the Postgres job queue (deep-end T2/O2, PL-10). `NotBefore` replaces `Task.Delay`; `LeasedUntil`,
   `LeaseOwner` and `FencingToken` give leases with fencing. The partial unique index `UX_Jobs_ActivePerIncident`
@@ -29,6 +29,8 @@ listing the allowed names, so a typo in hand-written SQL fails loudly. JSON colu
 - **WebhookDeliveries**: GitHub `X-GitHub-Delivery` dedup and raw-body audit for PL-15.
 - **IdempotencyKeys**: stored result of external side effects (open PR, dispatch workflow) so a retried job returns
   the first result instead of acting twice.
+- **Settings**: values an Approver saved on the Settings page, with who and when (PL-25, [settings.md](settings.md)).
+- **HostReports**: one row per process (Api, Worker) with the values it runs with, which secrets are set, and its health.
 
 ## Rules the schema enforces
 
@@ -91,6 +93,6 @@ dotnet test tests/Sentinel.IntegrationTests --filter "Id=PL-T01|Id=PL-T02|Id=PL-
 
 | Id | Test |
 | --- | --- |
-| PL-T01 | `Migrate_UpThenDownToZero_CreatesThenRemovesAllTables`: 23 tables up, idempotent re-run, none after migrating to 0 |
+| PL-T01 | `Migrate_UpThenDownToZero_CreatesThenRemovesAllTables`: 25 tables up, idempotent re-run, none after migrating to 0 |
 | PL-T02 | `Evidence_RawUpdateOrDelete_IsRejectedByTrigger`: raw UPDATE and DELETE throw `PostgresException` |
 | PL-T03 | `Jsonb_AgentRunAndValidationReport_RoundTripUnchanged`: nested objects, arrays, unicode, large numbers |

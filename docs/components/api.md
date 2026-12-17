@@ -1,7 +1,7 @@
 # API: reads (PL-05) and writes (PL-18)
 
 Owner: Dev 1. Code: `src/Sentinel.Api/Controllers`, `src/Sentinel.Api/Http`, `src/Sentinel.Infrastructure/Persistence/Queries`.
-Contract: `contracts/openapi.yaml` (52 routes). Requests: `docs/api/bruno` (open the folder in Bruno, pick the `dev` environment).
+Contract: `contracts/openapi.yaml` (54 routes). Requests: `docs/api/bruno` (open the folder in Bruno, pick the `dev` environment).
 
 ## Conventions
 
@@ -89,6 +89,10 @@ project's only repository when none is chosen (`EfServiceDirectory`). Without on
 without both a staging and a production environment to ship through, an incident that needs a code fix is escalated with
 that reason. The same happens while the service's `delivery` settings are incomplete: `delivery.missing` lists what is not
 set. How to fill them in: [add-a-service.md](add-a-service.md).
+
+### Settings (PL-25)
+
+`GET /settings` and `PATCH /settings` are for Approvers only, reads included. See [settings.md](settings.md).
 
 ### Detection and open incidents (PL-24)
 

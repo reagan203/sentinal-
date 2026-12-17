@@ -26,6 +26,7 @@ import type {
   TemporaryPassword,
   UpdateDetectionRuleRequest,
   UpdateServiceRequest,
+  UpdateSettingsRequest,
   UpdateUserRequest,
   User,
 } from '@/api/generated/model'
@@ -62,6 +63,7 @@ import {
   verificationFor,
   buildTimeline,
 } from './fixtures'
+import { mockSettings, resetMockSettings, saveMockSettings } from './settings'
 
 const api = (path: string) => `*/api/v1${path}`
 
@@ -101,6 +103,7 @@ export function resetMockWrites() {
   mockRollback = null
   projects = [structuredClone(seededProject)]
   closed = false
+  resetMockSettings()
 }
 
 /** A fixed stand-in; the real one is random and shown once. */
@@ -293,6 +296,19 @@ export const handlers = [
     }
     const user = changeMockUser(id, { mustChangePassword: true })
     return user ? HttpResponse.json(temporaryPassword(user)) : notFound(`User '${id}'`)
+  }),
+
+  // --- Settings (Approver only, reads included) -------------------------------------------------
+  http.get(api('/settings'), ({ request }) => {
+    const denied = decisionDenied(request)
+    return denied ?? HttpResponse.json(mockSettings(userFromToken(bearer(request))!.name))
+  }),
+  http.patch(api('/settings'), async ({ request }) => {
+    const denied = decisionDenied(request)
+    if (denied) return denied
+    const errors = saveMockSettings(((await request.json()) as UpdateSettingsRequest).changes)
+    if (errors) return problem(400, 'One or more validation errors occurred.', undefined, { errors })
+    return HttpResponse.json(mockSettings(userFromToken(bearer(request))!.name))
   }),
 
   // --- Projects, services and repositories -----------------------------------------------------

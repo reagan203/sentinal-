@@ -4,6 +4,7 @@ export * from './incidents/incidents';
 export * from './projects/projects';
 export * from './remediations/remediations';
 export * from './services/services';
+export * from './settings/settings';
 export * from './system/system';
 export * from './telemetry-ingest/telemetry-ingest';
 export * from './users/users';

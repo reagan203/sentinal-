@@ -15,6 +15,7 @@ export const screenCode = {
   alertRules: () => import('../features/alert-rules/AlertRulesPage'),
   services: () => import('../features/services/ServicesPage'),
   users: () => import('../features/account/UsersPage'),
+  settings: () => import('../features/settings/SettingsPage'),
   password: () => import('../features/account/PasswordPage'),
   notFound: () => import('../features/NotFoundPage'),
 } as const
@@ -30,6 +31,7 @@ const codeByPath: Record<string, readonly ScreenCode[]> = {
   '/history': [screenCode.history],
   '/services': [screenCode.services],
   '/users': [screenCode.users],
+  '/settings': [screenCode.settings],
   '/account/password': [screenCode.password],
 }
 

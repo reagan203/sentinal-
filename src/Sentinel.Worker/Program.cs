@@ -6,6 +6,8 @@ using Sentinel.Contracts;
 using Sentinel.Infrastructure;
 using Sentinel.Infrastructure.Jobs;
 using Sentinel.Infrastructure.Observability;
+using Sentinel.Infrastructure.Sandbox;
+using Sentinel.Infrastructure.Settings;
 using Sentinel.Worker;
 using Sentinel.Worker.Jobs;
 
@@ -17,6 +19,7 @@ if (HealthProbe.IsRequested(args))
 
 // A web host only for /health/live and /health/ready on :8081 (Sentinel:Worker:HealthUrls); no other endpoints.
 var builder = WebApplication.CreateBuilder(args);
+await builder.AddSavedSettingsAsync(SettingHost.Worker); // PL-25: before anything reads the configuration
 builder.WebHost.UseUrls(builder.Configuration["Sentinel:Worker:HealthUrls"] ?? "http://0.0.0.0:8081");
 builder.Services.AddSentinelAdapters(builder.Configuration);
 builder.Services.AddSentinelWorker(builder.Configuration);
@@ -31,6 +34,12 @@ var adapters = builder.Configuration.GetSection(SentinelAdapterOptions.SectionNa
 if (adapters.Sandbox == AdapterMode.Real)
 {
     health.AddCheck<DockerHealthCheck>("docker", HealthStatus.Unhealthy, [SentinelHealthChecks.ReadyTag], SentinelHealthChecks.CheckTimeout);
+}
+else
+{
+    // Not part of readiness: it tells the Settings page whether the real sandbox could be turned on.
+    builder.Services.AddSandboxDockerProbe(builder.Configuration);
+    health.AddCheck<DockerHealthCheck>("docker", HealthStatus.Degraded, [], SentinelHealthChecks.CheckTimeout);
 }
 
 builder.Services.AddHostedService<PlatformGaugeRefresher>();

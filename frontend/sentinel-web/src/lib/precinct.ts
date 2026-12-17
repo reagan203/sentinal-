@@ -11,6 +11,7 @@ export const screens = {
   alertRules: { title: 'Alert rules' },
   services: { title: 'Services' },
   users: { title: 'Users' },
+  settings: { title: 'Settings' },
   password: { title: 'Change password' },
 } as const satisfies Record<string, { title: string }>
 

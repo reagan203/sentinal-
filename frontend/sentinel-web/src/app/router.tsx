@@ -17,6 +17,7 @@ const HistoryPage = lazy(screenCode.history)
 const AlertRulesPage = lazy(screenCode.alertRules)
 const ServicesPage = lazy(screenCode.services)
 const UsersPage = lazy(screenCode.users)
+const SettingsPage = lazy(screenCode.settings)
 const PasswordPage = lazy(screenCode.password)
 const NotFoundPage = lazy(screenCode.notFound)
 
@@ -77,6 +78,7 @@ export default function AppRoutes() {
           <Route path="alert-rules" element={screen(<AlertRulesPage />)} />
           <Route path="services" element={screen(<ServicesPage />)} />
           <Route path="users" element={screen(<UsersPage />)} />
+          <Route path="settings" element={screen(<SettingsPage />)} />
           <Route path="account/password" element={screen(<PasswordPage />)} />
           <Route path="*" element={screen(<NotFoundPage />)} />
         </Route>

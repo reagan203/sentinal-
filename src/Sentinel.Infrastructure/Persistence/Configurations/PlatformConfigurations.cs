@@ -4,6 +4,7 @@ using NpgsqlTypes;
 using Sentinel.Domain;
 using Sentinel.Domain.Entities;
 using Sentinel.Infrastructure.Persistence.Entities;
+using Sentinel.Infrastructure.Settings;
 
 namespace Sentinel.Infrastructure.Persistence.Configurations;
 
@@ -178,5 +179,28 @@ internal sealed class IdempotencyKeyConfiguration : IEntityTypeConfiguration<Ide
         b.Property(x => x.Key).HasMaxLength(200);
         b.Property(x => x.Operation).HasMaxLength(100).IsRequired();
         b.Property(x => x.Result).Jsonb();
+    }
+}
+
+internal sealed class SavedSettingConfiguration : IEntityTypeConfiguration<SavedSetting>
+{
+    public void Configure(EntityTypeBuilder<SavedSetting> b)
+    {
+        b.ToTable("Settings");
+        b.HasKey(x => x.Key);
+        b.Property(x => x.Key).HasMaxLength(100);
+        b.Property(x => x.Value).HasMaxLength(SettingsCatalog.MaxValueLength).IsRequired();
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UpdatedBy).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+internal sealed class HostReportConfiguration : IEntityTypeConfiguration<HostReport>
+{
+    public void Configure(EntityTypeBuilder<HostReport> b)
+    {
+        b.ToTable("HostReports");
+        b.HasKey(x => x.Host);
+        b.Property(x => x.Host).HasMaxLength(20);
+        b.Property(x => x.Report).Jsonb();
     }
 }

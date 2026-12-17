@@ -1,0 +1,19 @@
+meta {
+  name: Update settings
+  type: http
+  seq: 2
+}
+
+patch {
+  url: {{baseUrl}}/settings
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "changes": [
+      { "key": "sandbox.memoryMb", "value": "512" }
+    ]
+  }
+}
