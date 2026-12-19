@@ -14,7 +14,7 @@ services:
       Sentinel__Adapters__Llm: ${SENTINEL_LLM_ADAPTER:-Fake}
       Sentinel__Llm__Provider: ${SENTINEL_LLM_PROVIDER:-Gemini}
       Sentinel__Gemini__cfgApiKey: ${GEMINI_API_KEY:-}
-      Sentinel__Gemini__cfgModel: ${GEMINI_MODEL:-gemini-2.0-flash}
+      Sentinel__Gemini__cfgModel: ${GEMINI_MODEL:-gemini-3.8-flash}
       Sentinel__Anthropic__cfgApiKey: ${ANTHROPIC_API_KEY:-}
       Sentinel__Anthropic__cfgModel: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
       Sentinel__OpenAI__cfgApiKey: ${OPENAI_API_KEY:-}

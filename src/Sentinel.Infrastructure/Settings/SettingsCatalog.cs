@@ -187,7 +187,7 @@ public static partial class SettingsCatalog
 
         Mode(LlmMode, AiModel, "AI answers", "Simulated replays recorded answers. Real calls the provider below, which costs money.", Worker, "Llm"),
         new(LlmProvider, AiModel, "Provider", "Its API key must be set on the worker.", SettingKind.Choice, Worker, LlmProviders[0], "Sentinel:Llm:Provider") { Options = LlmProviders },
-        Model("Gemini", "gemini-2.0-flash"),
+        Model("Gemini", "gemini-3.8-flash"),
         Model("Anthropic", "claude-sonnet-5-5"),
         Model("OpenAI", "gpt-4o-mini"),
 
