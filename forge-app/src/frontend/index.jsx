@@ -10,10 +10,9 @@ import ForgeReconciler, {
   SectionMessage,
   Spinner,
   Tag,
-  TagGroup,
   Lozenge,
   Strong,
-  Link,
+  Textfield,
   Tabs,
   Tab,
   TabList,
@@ -21,32 +20,59 @@ import ForgeReconciler, {
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
 
-const SEVERITY_COLORS = {
-  Critical: "red",
-  High: "orange",
-  Medium: "yellow",
-  Low: "blue",
-  Info: "grey",
+// Badge appearances: see @atlaskit/badge.
+const SEVERITY_APPEARANCES = {
+  Critical: "danger",
+  High: "warning",
+  Medium: "information",
+  Low: "neutral",
 };
 
+// contracts/openapi.yaml IncidentState.
 const STATE_APPEARANCES = {
-  New: "new",
+  Detected: "new",
   Investigating: "inprogress",
-  DiagnosisComplete: "inprogress",
-  RemediationInProgress: "inprogress",
+  Diagnosing: "inprogress",
+  AnalyzingCode: "inprogress",
+  Remediating: "inprogress",
+  Validating: "inprogress",
   AwaitingApproval: "moved",
-  Deploying: "inprogress",
-  Verifying: "inprogress",
+  Approved: "inprogress",
+  PullRequestOpened: "inprogress",
+  CIRunning: "inprogress",
+  DeployingStaging: "inprogress",
+  VerifyingStaging: "inprogress",
+  AwaitingProductionApproval: "moved",
+  DeployingProduction: "inprogress",
+  VerifyingRecovery: "inprogress",
   Resolved: "success",
   Closed: "success",
-  Escalated: "removed",
   NeedsHumanInvestigation: "removed",
+  Escalated: "removed",
+  ValidationFailed: "removed",
+  Rejected: "removed",
+  CIFailed: "removed",
+  StagingRegression: "removed",
+  RollingBack: "moved",
+};
+
+// contracts/openapi.yaml Remediation.status.
+const REMEDIATION_APPEARANCES = {
+  Proposed: "new",
+  Validating: "inprogress",
+  Validated: "moved",
+  ValidationFailed: "removed",
+  Approved: "success",
+  Rejected: "removed",
+  PullRequestOpened: "success",
+  Superseded: "default",
 };
 
 function SentinelPanel() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [actionError, setActionError] = useState(null);
   const [tab, setTab] = useState(0);
 
   useEffect(() => {
@@ -60,16 +86,11 @@ function SentinelPanel() {
     setLoading(false);
   }
 
-  async function handleApprove(remediationId) {
+  async function decide(action, payload) {
     setActionLoading(true);
-    await invoke("approveRemediationAction", { remediationId });
-    await loadData();
-    setActionLoading(false);
-  }
-
-  async function handleReject(remediationId) {
-    setActionLoading(true);
-    await invoke("rejectRemediationAction", { remediationId });
+    setActionError(null);
+    const result = await invoke(action, payload);
+    if (!result?.success) setActionError(result?.error || "Sentinel did not accept the decision.");
     await loadData();
     setActionLoading(false);
   }
@@ -96,7 +117,7 @@ function SentinelPanel() {
   if (!data.linked) {
     return (
       <SectionMessage appearance="information">
-        <Text>This issue is not linked to a Sentinel incident.</Text>
+        <Text>This issue is not linked to a Sentinel incident. Add the label sentinel-trigger to open one.</Text>
       </SectionMessage>
     );
   }
@@ -106,21 +127,23 @@ function SentinelPanel() {
   return (
     <Box padding="space.200">
       <Stack space="space.300">
-        <Heading size="small">🛡️ Sentinel AI SRE</Heading>
+        <Heading size="small">🛡️ Sentinel AI SRE · {incident.key}</Heading>
+
+        {actionError && (
+          <SectionMessage appearance="error">
+            <Text>{actionError}</Text>
+          </SectionMessage>
+        )}
 
         <Box padding="space.100" backgroundColor="color.background.neutral">
           <Stack space="space.100">
             <Inline space="space.200" alignBlock="center">
               <Strong>State:</Strong>
-              <Lozenge appearance={STATE_APPEARANCES[incident.state] || "default"}>
-                {incident.state}
-              </Lozenge>
+              <Lozenge appearance={STATE_APPEARANCES[incident.state] || "default"}>{incident.state}</Lozenge>
             </Inline>
             <Inline space="space.200" alignBlock="center">
               <Strong>Severity:</Strong>
-              <Badge appearance={SEVERITY_COLORS[incident.severity] || "default"}>
-                {incident.severity}
-              </Badge>
+              <Badge appearance={SEVERITY_APPEARANCES[incident.severity] || "default"}>{incident.severity}</Badge>
             </Inline>
             {incident.serviceName && (
               <Inline space="space.200">
@@ -128,23 +151,23 @@ function SentinelPanel() {
                 <Text>{incident.serviceName}</Text>
               </Inline>
             )}
-            {incident.detectedAt && (
+            {incident.startedAt && (
               <Inline space="space.200">
-                <Strong>Detected:</Strong>
-                <Text>{new Date(incident.detectedAt).toLocaleString()}</Text>
+                <Strong>Started:</Strong>
+                <Text>{new Date(incident.startedAt).toLocaleString()}</Text>
               </Inline>
             )}
           </Stack>
         </Box>
 
-        {incident.summary && (
+        {incident.title && (
           <Box>
             <Strong>Summary</Strong>
-            <Text>{incident.summary}</Text>
+            <Text>{incident.title}</Text>
           </Box>
         )}
 
-        <Tabs onChange={setTab} selected={tab}>
+        <Tabs id="sentinel-tabs" onChange={setTab} selected={tab}>
           <TabList>
             <Tab>Findings ({findings.length})</Tab>
             <Tab>Fixes ({remediations.length})</Tab>
@@ -159,8 +182,8 @@ function SentinelPanel() {
             <RemediationsPanel
               remediations={remediations}
               incident={incident}
-              onApprove={handleApprove}
-              onReject={handleReject}
+              onApprove={(id) => decide("approveRemediationAction", { remediationId: id })}
+              onReject={(id, reason) => decide("rejectRemediationAction", { remediationId: id, reason })}
               actionLoading={actionLoading}
             />
           </TabPanel>
@@ -187,22 +210,15 @@ function FindingsPanel({ findings }) {
 
   return (
     <Stack space="space.200">
-      {findings.map((f, i) => (
-        <Box key={i} padding="space.100" backgroundColor="color.background.neutral">
+      {findings.map((f) => (
+        <Box key={f.id} padding="space.100" backgroundColor="color.background.neutral">
           <Stack space="space.050">
             <Inline space="space.100">
-              <Tag>{f.kind || "Finding"}</Tag>
-              {f.confidence && (
-                <Badge>{(f.confidence * 100).toFixed(0)}%</Badge>
-              )}
+              <Tag text={f.kind || "Finding"} />
+              {f.confidence != null && <Badge>{`${(f.confidence * 100).toFixed(0)}%`}</Badge>}
             </Inline>
             <Text>{f.description}</Text>
-            {f.filePath && (
-              <Text>
-                📄 {f.filePath}
-                {f.lineNumber ? `:${f.lineNumber}` : ""}
-              </Text>
-            )}
+            {f.disproof && <Text>Would be disproved if: {f.disproof}</Text>}
           </Stack>
         </Box>
       ))}
@@ -211,57 +227,47 @@ function FindingsPanel({ findings }) {
 }
 
 function RemediationsPanel({ remediations, incident, onApprove, onReject, actionLoading }) {
+  const [reasons, setReasons] = useState({});
+
   if (remediations.length === 0) {
     return <Text>No fixes generated yet.</Text>;
   }
 
   return (
     <Stack space="space.200">
-      {remediations.map((r, i) => (
-        <Box key={i} padding="space.100" backgroundColor="color.background.neutral">
+      {remediations.map((r) => (
+        <Box key={r.id} padding="space.100" backgroundColor="color.background.neutral">
           <Stack space="space.100">
             <Inline space="space.200">
               <Strong>Status:</Strong>
-              <Lozenge
-                appearance={
-                  r.status === "Approved"
-                    ? "success"
-                    : r.status === "Rejected"
-                    ? "removed"
-                    : "inprogress"
-                }
-              >
-                {r.status}
-              </Lozenge>
+              <Lozenge appearance={REMEDIATION_APPEARANCES[r.status] || "default"}>{r.status}</Lozenge>
+              <Text>Attempt {r.attempt}</Text>
             </Inline>
-            {r.description && <Text>{r.description}</Text>}
-            {r.pullRequestUrl && (
-              <Link href={r.pullRequestUrl} openNewTab>
-                View Pull Request
-              </Link>
-            )}
-            {r.validationPassed !== undefined && (
+            {r.explanation && <Text>{r.explanation}</Text>}
+            {r.risks && <Text>Risks: {r.risks}</Text>}
+            {r.branchName && <Text>Branch: {r.branchName}</Text>}
+            {r.filesChanged?.length > 0 && (
               <Text>
-                Sandbox: {r.validationPassed ? "✅ Passed" : "❌ Failed"}
+                Files: {r.filesChanged.join(", ")} ({r.linesChanged} lines)
               </Text>
             )}
-            {incident.state === "AwaitingApproval" && r.status === "Pending" && (
-              <Inline space="space.100">
-                <Button
-                  appearance="primary"
-                  onClick={() => onApprove(r.id)}
-                  isLoading={actionLoading}
-                >
-                  Approve Fix
-                </Button>
-                <Button
-                  appearance="danger"
-                  onClick={() => onReject(r.id)}
-                  isLoading={actionLoading}
-                >
-                  Reject
-                </Button>
-              </Inline>
+            {incident.state === "AwaitingApproval" && r.status === "Validated" && (
+              <Stack space="space.100">
+                <Textfield
+                  name={`reason-${r.id}`}
+                  placeholder="Reason, if you reject (optional)"
+                  value={reasons[r.id] || ""}
+                  onChange={(e) => setReasons((all) => ({ ...all, [r.id]: e.target.value }))}
+                />
+                <Inline space="space.100">
+                  <Button appearance="primary" onClick={() => onApprove(r.id)} isDisabled={actionLoading}>
+                    Approve Fix
+                  </Button>
+                  <Button appearance="danger" onClick={() => onReject(r.id, reasons[r.id])} isDisabled={actionLoading}>
+                    Reject
+                  </Button>
+                </Inline>
+              </Stack>
             )}
           </Stack>
         </Box>
@@ -277,12 +283,15 @@ function AgentRunsPanel({ agentRuns }) {
 
   return (
     <Stack space="space.200">
-      {agentRuns.map((r, i) => (
-        <Box key={i} padding="space.100" backgroundColor="color.background.neutral">
+      {agentRuns.map((r) => (
+        <Box key={r.id} padding="space.100" backgroundColor="color.background.neutral">
           <Stack space="space.050">
             <Inline space="space.200">
-              <Strong>{r.agentName || "Agent"}</Strong>
-              <Badge>{r.inputTokens + r.outputTokens} tokens</Badge>
+              <Strong>{r.agent || "Agent"}</Strong>
+              <Lozenge appearance={r.status === "Succeeded" ? "success" : r.status === "Failed" ? "removed" : "inprogress"}>
+                {r.status}
+              </Lozenge>
+              <Badge>{`${(r.inputTokens || 0) + (r.outputTokens || 0)} tokens`}</Badge>
             </Inline>
             <Text>
               Model: {r.model || "unknown"} | Duration: {r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}s` : "unknown"}

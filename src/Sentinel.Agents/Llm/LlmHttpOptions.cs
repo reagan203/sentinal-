@@ -15,7 +15,7 @@ public abstract class LlmHttpOptions
     public abstract string cfgModel { get; set; }
     public abstract string cfgEndpoint { get; set; }
     public int cfgTimeoutSecs { get; set; } = 60;
-    public int cfgMaxTkn { get; set; } = 65_536;
+    public int cfgMaxTkn { get; set; } = 4096;
     public double cfgTemperature { get; set; } = 0.2;
     public int cfgMaxAttempts { get; set; } = 3;
     public int cfgRetryBaseMs { get; set; } = 500;
@@ -42,6 +42,10 @@ public abstract class LlmHttpOptions
 public sealed class GeminiOptions : LlmHttpOptions
 {
     public const string SectionName = "Sentinel:Gemini";
+
+    // gemini-3.8-flash is a thinking model: thinking tokens count against maxOutputTokens, so 4096 truncates answers.
+    public GeminiOptions() => cfgMaxTkn = 65_536;
+
     public override string cfgModel { get; set; } = "gemini-3.8-flash";
     public override string cfgEndpoint { get; set; } = "https://generativelanguage.googleapis.com/v1beta/";
     protected override string Section => SectionName;

@@ -40,11 +40,23 @@ forge install         # installs on your Jira site
 
 ### Configure
 
-After installing, open any Jira issue and find the "Sentinel AI SRE" panel. Use the configure resolver to set:
+After installing, a Jira administrator opens **Jira settings → Apps → Sentinel AI SRE** and sets:
 
-- **Sentinel URL**: The base URL of your Sentinel API (e.g., `https://your-tunnel.ngrok-free.app/api/v1`)
-- **Jira Project Key**: The project where incidents are created (default: `SRE`)
-- **Issue Type**: The issue type for incidents (default: `Bug`)
+- **Sentinel API URL**: the base URL of your Sentinel API (e.g., `https://your-tunnel.trycloudflare.com/api/v1`). The host must match `permissions.external.fetch.backend` in `manifest.yml`.
+- **Sentinel account email and password**: an **Approver** account. The app opens incidents and records approvals with it; the password and token are kept in Forge secret storage.
+- **Project key for incidents**: the Jira project where incidents are created (default: `KAN`)
+- **Issue type**: the issue type for incidents (default: `Bug`)
+- **Service for incidents raised from Jira**: the Sentinel service a `sentinel-trigger` issue is opened against. Automatic picks the only service when Sentinel monitors just one.
+
+Then press **Sync now**, or wait for the 5-minute scheduled sync.
+
+### Raise an incident from Jira
+
+Add the label `sentinel-trigger` (or `sre-incident`) to an issue. The app opens a Sentinel incident for it, starts the investigation, links the issue, and comments with the incident key. Findings, fixes and the final report arrive as comments on that issue.
+
+### Approve or reject a fix
+
+When an incident reaches **AwaitingApproval** with a **Validated** fix, the issue panel shows **Approve Fix** and **Reject**. Sentinel records the decision against the app's Sentinel account, with the Jira issue and the Atlassian account id in the approval note.
 
 ### Development
 

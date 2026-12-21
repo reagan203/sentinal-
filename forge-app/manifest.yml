@@ -13,6 +13,14 @@ modules:
       resolver:
         function: resolver
 
+  jira:adminPage:
+    - key: sentinel-admin-page
+      title: Sentinel AI SRE
+      resource: adminPage
+      render: native
+      resolver:
+        function: adminResolver
+
   scheduledTrigger:
     - key: sentinel-scheduled-sync
       function: scheduledSync
@@ -36,6 +44,8 @@ modules:
   function:
     - key: resolver
       handler: index.issuePanelHandler
+    - key: adminResolver
+      handler: index.adminPageHandler
     - key: scheduledSync
       handler: index.scheduledSyncHandler
     - key: webhookReceiver
@@ -48,6 +58,8 @@ modules:
 resources:
   - key: issuePanel
     path: src/frontend/index.jsx
+  - key: adminPage
+    path: src/frontend/admin.jsx
 
 permissions:
   scopes:

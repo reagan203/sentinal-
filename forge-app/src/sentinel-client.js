@@ -4,16 +4,19 @@ import { kvs } from "@forge/kvs";
 const SENTINEL_URL_KEY = "sentinel:baseUrl";
 const SENTINEL_TOKEN_KEY = "sentinel:authToken";
 const SENTINEL_CREDS_KEY = "sentinel:credentials";
+const DEFAULT_BASE_URL = "http://localhost:8080/api/v1";
 
 export async function getSentinelBaseUrl() {
-  return (await kvs.get(SENTINEL_URL_KEY)) || "http://localhost:8080/api/v1";
+  return (await kvs.get(SENTINEL_URL_KEY)) || DEFAULT_BASE_URL;
 }
 
-async function getAuthToken() {
-  let token = await kvs.get(SENTINEL_TOKEN_KEY);
-  if (token) return token;
+export async function hasCredentials() {
+  return !!(await kvs.getSecret(SENTINEL_CREDS_KEY));
+}
 
-  const creds = await kvs.get(SENTINEL_CREDS_KEY);
+// POST /auth/login answers { accessToken, expiresAt, user } (contracts/openapi.yaml LoginResponse).
+async function login() {
+  const creds = await kvs.getSecret(SENTINEL_CREDS_KEY);
   if (!creds) return null;
 
   const baseUrl = await getSentinelBaseUrl();
@@ -23,12 +26,19 @@ async function getAuthToken() {
     body: JSON.stringify({ email: creds.email, password: creds.password }),
   });
 
-  if (!resp.ok) return null;
+  if (!resp.ok) {
+    console.error(`Sentinel login failed: ${resp.status}`);
+    return null;
+  }
 
   const data = await resp.json();
-  token = data.token;
-  await kvs.set(SENTINEL_TOKEN_KEY, token);
-  return token;
+  if (!data.accessToken) return null;
+  await kvs.setSecret(SENTINEL_TOKEN_KEY, data.accessToken);
+  return data.accessToken;
+}
+
+async function getAuthToken() {
+  return (await kvs.getSecret(SENTINEL_TOKEN_KEY)) || login();
 }
 
 async function sentinelFetch(path, options = {}) {
@@ -43,9 +53,10 @@ async function sentinelFetch(path, options = {}) {
 
   const resp = await fetch(`${baseUrl}${path}`, { ...options, headers });
 
-  if (resp.status === 401) {
-    await kvs.delete(SENTINEL_TOKEN_KEY);
-    const freshToken = await getAuthToken();
+  // The token expired: sign in again once.
+  if (resp.status === 401 && token) {
+    await kvs.deleteSecret(SENTINEL_TOKEN_KEY);
+    const freshToken = await login();
     if (freshToken) {
       headers.Authorization = `Bearer ${freshToken}`;
       return fetch(`${baseUrl}${path}`, { ...options, headers });
@@ -53,6 +64,21 @@ async function sentinelFetch(path, options = {}) {
   }
 
   return resp;
+}
+
+// Errors are application/problem+json; return the most useful line of one.
+async function problemMessage(resp) {
+  try {
+    const problem = await resp.json();
+    return problem.detail || problem.title || `Sentinel answered ${resp.status}`;
+  } catch {
+    return `Sentinel answered ${resp.status}`;
+  }
+}
+
+async function decision(resp) {
+  if (resp.ok) return { success: true };
+  return { success: false, status: resp.status, error: await problemMessage(resp) };
 }
 
 export async function listIncidents(page = 1, pageSize = 20) {
@@ -80,9 +106,10 @@ export async function getIncidentRemediations(id) {
   return resp.ok ? resp.json() : [];
 }
 
+// The report is text/markdown, not JSON.
 export async function getIncidentReport(id) {
-  const resp = await sentinelFetch(`/incidents/${id}/report`);
-  return resp.ok ? resp.json() : null;
+  const resp = await sentinelFetch(`/incidents/${id}/report`, { headers: { Accept: "text/markdown" } });
+  return resp.ok ? resp.text() : null;
 }
 
 export async function getIncidentAgentRuns(id) {
@@ -105,22 +132,56 @@ export async function getRemediationDiff(id) {
   return resp.ok ? resp.json() : null;
 }
 
-export async function approveRemediation(id) {
-  const resp = await sentinelFetch(`/remediations/${id}/approve`, { method: "POST" });
-  return resp.ok;
+// Approver role and a Validated remediation are required; the comment goes on the approval record.
+export async function approveRemediation(id, comment) {
+  const resp = await sentinelFetch(`/remediations/${id}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ comment: comment || null }),
+  });
+  return decision(resp);
 }
 
-export async function rejectRemediation(id) {
-  const resp = await sentinelFetch(`/remediations/${id}/reject`, { method: "POST" });
-  return resp.ok;
+// RejectRequest.reason is required: at least 10 characters.
+export async function rejectRemediation(id, reason) {
+  const resp = await sentinelFetch(`/remediations/${id}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+  return decision(resp);
 }
 
+// CreateIncidentRequest: { serviceId, title, severity, fingerprint? }. Approver role.
 export async function createIncident(payload) {
   const resp = await sentinelFetch("/incidents", {
     method: "POST",
     body: JSON.stringify(payload),
   });
-  return resp.ok ? resp.json() : null;
+  if (resp.ok) return resp.json();
+  console.error(`Sentinel create incident failed: ${resp.status} ${await problemMessage(resp)}`);
+  return null;
+}
+
+// A manual incident stays Detected until its investigation is started.
+export async function startInvestigation(id) {
+  const resp = await sentinelFetch(`/incidents/${id}/investigate`, { method: "POST" });
+  if (!resp.ok) console.error(`Sentinel investigate failed for ${id}: ${resp.status}`);
+  return resp.ok;
+}
+
+// Every monitored service, for choosing where Jira-raised incidents go.
+export async function listServices() {
+  const resp = await sentinelFetch("/projects?page=1&pageSize=100");
+  if (!resp.ok) return [];
+  const { items = [] } = await resp.json();
+  const projects = await Promise.all(
+    items.map(async (p) => {
+      const r = await sentinelFetch(`/projects/${p.id}`);
+      return r.ok ? r.json() : null;
+    })
+  );
+  return projects
+    .filter(Boolean)
+    .flatMap((p) => (p.services || []).map((s) => ({ id: s.id, name: s.name, project: p.name })));
 }
 
 export async function getHealth() {
@@ -139,9 +200,9 @@ export async function getIncidentOverview() {
 }
 
 export async function configureConnection(baseUrl, email, password) {
-  await kvs.set(SENTINEL_URL_KEY, baseUrl);
-  await kvs.set(SENTINEL_CREDS_KEY, { email, password });
-  await kvs.delete(SENTINEL_TOKEN_KEY);
-  const token = await getAuthToken();
+  await kvs.set(SENTINEL_URL_KEY, baseUrl.replace(/\/+$/, ""));
+  await kvs.setSecret(SENTINEL_CREDS_KEY, { email, password });
+  await kvs.deleteSecret(SENTINEL_TOKEN_KEY);
+  const token = await login();
   return !!token;
 }
