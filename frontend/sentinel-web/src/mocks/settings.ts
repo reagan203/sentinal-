@@ -32,7 +32,7 @@ const defaults: readonly Setting[] = [
   setting('sandbox.memoryMb', 'Sandbox', 'Memory (MB)', 'For one test run.', 'Number', '1024', { minimum: 256, maximum: 1024 }),
   setting('llm.mode', 'AI model', 'AI answers', 'Simulated replays recorded answers. Real calls the provider below, which costs money.', 'Mode', 'Fake'),
   setting('llm.provider', 'AI model', 'Provider', 'Its API key must be set on the worker.', 'Choice', 'Gemini', { options: ['Gemini', 'Anthropic', 'OpenAI'] }),
-  setting('llm.geminiModel', 'AI model', 'Gemini model', 'The model to call when the provider is Gemini.', 'Text', 'gemini-2.0-flash'),
+  setting('llm.geminiModel', 'AI model', 'Gemini model', 'The model to call when the provider is Gemini.', 'Text', 'gemini-3.8-flash'),
   setting('llm.anthropicModel', 'AI model', 'Anthropic model', 'The model to call when the provider is Anthropic.', 'Text', 'claude-sonnet-5-5'),
   setting('llm.openaiModel', 'AI model', 'OpenAI model', 'The model to call when the provider is OpenAI.', 'Text', 'gpt-4o-mini'),
   setting('auth.registrationEnabled', 'Sign-up', 'Anyone can sign up', 'New accounts are Viewers: they can read every incident. When off, an Approver adds people.', 'Toggle', 'true', { hosts: ['Api'] }),

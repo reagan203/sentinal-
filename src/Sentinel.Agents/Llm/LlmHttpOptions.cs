@@ -42,7 +42,11 @@ public abstract class LlmHttpOptions
 public sealed class GeminiOptions : LlmHttpOptions
 {
     public const string SectionName = "Sentinel:Gemini";
-    public override string cfgModel { get; set; } = "gemini-2.0-flash";
+
+    // gemini-3.8-flash is a thinking model: thinking tokens count against maxOutputTokens, so 4096 truncates answers.
+    public GeminiOptions() => cfgMaxTkn = 65_536;
+
+    public override string cfgModel { get; set; } = "gemini-3.8-flash";
     public override string cfgEndpoint { get; set; } = "https://generativelanguage.googleapis.com/v1beta/";
     protected override string Section => SectionName;
 }
