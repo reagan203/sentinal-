@@ -1,0 +1,30 @@
+{
+  "name": "sentinel-forge-app",
+  "version": "1.0.0",
+  "description": "Forge integration for Sentinel AI SRE — syncs incidents, findings and remediations with Jira",
+  "main": "src/index.js",
+  "scripts": {
+    "lint": "eslint src/",
+    "deploy": "forge deploy",
+    "install:app": "forge install",
+    "tunnel": "forge tunnel"
+  },
+  "dependencies": {
+    "@atlaskit/adf-utils": "^20.9.90",
+    "@forge/api": "^4.0.0",
+    "@forge/bridge": "^4.0.0",
+    "@forge/events": "^2.0.0",
+    "@forge/kvs": "^2.1.5",
+    "@forge/react": "^11.0.0",
+    "@forge/resolver": "^2.0.0",
+    "iframe-resizer": "^5.5.9",
+    "react": "^19.3.1",
+    "react-hook-form": "^7.94.0",
+    "react-reconciler": "^0.34.0",
+    "uuid": "^14.0.3"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0"
+  },
+  "license": "Proprietary"
+}
